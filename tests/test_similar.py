@@ -224,6 +224,50 @@ async def test_platform_tracks_uses_cache(session, monkeypatch):
     assert first == second
     assert calls == ["abcdefghijk"]
 
+    third = await similar.platform_tracks(
+        session,
+        source_url=source_url,
+        platform="youtube",
+        title="Seed",
+        artist="Artist",
+        limit=10,
+        refresh=True,
+    )
+    assert third == first
+    assert calls == ["abcdefghijk", "abcdefghijk"]
+
+
+async def test_platform_tracks_falls_back_to_artist_search(session, monkeypatch):
+    monkeypatch.setattr(similar, "youtube_mix", lambda *_: [])
+    monkeypatch.setattr(similar, "find_youtube_seed", lambda *_: None)
+
+    def fake_search(source, query):
+        assert source == "youtube"
+        assert query == "Artist"
+        return [
+            {
+                "id": "youtube:klmnopqrstu",
+                "source": "youtube",
+                "source_id": "klmnopqrstu",
+                "source_url": "https://www.youtube.com/watch?v=klmnopqrstu",
+                "title": "Other track",
+                "artist": "Artist",
+                "duration": 100,
+                "thumbnail": "",
+            }
+        ]
+
+    monkeypatch.setattr(similar.online, "search", fake_search)
+    rows = await similar.platform_tracks(
+        session,
+        source_url="https://www.youtube.com/watch?v=abcdefghijk",
+        platform="youtube",
+        title="Seed",
+        artist="Artist",
+        limit=10,
+    )
+    assert [row["source_id"] for row in rows] == ["klmnopqrstu"]
+
 
 async def test_for_track_merges_local_and_online(session, monkeypatch):
     library = [

@@ -57,6 +57,7 @@ const MESSAGES = {
     "similar.inLibrary": "В библиотеке",
     "similar.download": "Скачать",
     "similar.failed": "Не удалось загрузить похожие",
+    "similar.retry": "Повторить",
     "library.rescan": "Пересканировать папку",
     "library.export": "Экспорт библиотеки для телефона",
     "sync.exported": "Экспортировано треков: {count}. Файл: {path}",
@@ -278,6 +279,7 @@ const MESSAGES = {
     "similar.inLibrary": "In library",
     "similar.download": "Download",
     "similar.failed": "Could not load similar tracks",
+    "similar.retry": "Retry",
     "library.rescan": "Rescan folder",
     "library.export": "Export library for phone",
     "sync.exported": "Exported {count} tracks. File: {path}",
@@ -954,7 +956,13 @@ function closeSimilar({ restore = true } = {}) {
   }
 }
 
-async function openSimilar(track) {
+function similarRetry() {
+  return `<p class="similar-retry"><button type="button" class="ghost" data-similar-retry="1">${esc(
+    t("similar.retry"),
+  )}</button></p>`;
+}
+
+async function openSimilar(track, { refresh = false } = {}) {
   if (!track?.relative_path) return;
   closeTrackMenu();
   closeSimilar({ restore: false });
@@ -972,10 +980,14 @@ async function openSimilar(track) {
   syncSearchView();
   $(".main").scrollTop = 0;
 
-  similarRequest = new AbortController();
+  const controller = new AbortController();
+  similarRequest = controller;
+  // YouTube иногда отвечает десятки секунд; не держим экран вечно.
+  const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const query = new URLSearchParams({ path: track.relative_path, limit: "20" });
-    const data = await api(`/api/similar?${query}`, { signal: similarRequest.signal });
+    const params = new URLSearchParams({ path: track.relative_path, limit: "20" });
+    if (refresh) params.set("refresh", "1");
+    const data = await api(`/api/similar?${params}`, { signal: controller.signal });
     if (generation !== similarGeneration) return;
 
     similarItems = (data.items || []).map((item) => ({
@@ -983,14 +995,20 @@ async function openSimilar(track) {
       state: item.in_library ? "local" : item.track ? "ready" : "missing",
     }));
     if (!similarItems.length) {
-      $("#similar-list").innerHTML = similarMessage(t("similar.empty"));
+      $("#similar-list").innerHTML = `${similarMessage(t("similar.empty"))}${similarRetry()}`;
       return;
     }
     renderSimilarList();
   } catch (error) {
-    if (generation !== similarGeneration || error.name === "AbortError") return;
+    if (generation !== similarGeneration) return;
+    if (error.name === "AbortError") {
+      $("#similar-list").innerHTML = `${similarMessage(t("similar.failed"), true)}${similarRetry()}`;
+      return;
+    }
     $("#similar-list").innerHTML = `${similarMessage(t("similar.failed"), true)}
-      <p class="similar-message"><small>${esc(error.message)}</small></p>`;
+      <p class="similar-message"><small>${esc(error.message)}</small></p>${similarRetry()}`;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -1089,6 +1107,10 @@ function manualSimilar(index) {
 }
 
 function similarAction(event) {
+  if (event.target.closest("[data-similar-retry]")) {
+    if (similarSeed) openSimilar(similarSeed, { refresh: true });
+    return;
+  }
   const play = event.target.closest("[data-similar-play]");
   if (play) return playSimilar(Number(play.dataset.similarPlay));
   const download = event.target.closest("[data-similar-download]");

@@ -77,7 +77,7 @@ def search(source: Source, query: str) -> list[dict]:
     return _search(source, query, int(time.monotonic() // 120))
 
 
-def best_match(results: list[dict], artist: str, title: str) -> dict | None:
+def best_match(results: list[dict], artist: str, title: str, threshold: float = 0.55) -> dict | None:
     """Выбирает из выдачи поиска наиболее похожий на искомый трек."""
     best: dict | None = None
     best_score = 0.0
@@ -90,7 +90,7 @@ def best_match(results: list[dict], artist: str, title: str) -> dict | None:
         score = title_score * 0.7 + artist_score * 0.3
         if score > best_score:
             best, best_score = row, score
-    return best if best is not None and best_score >= 0.55 else None
+    return best if best is not None and best_score >= threshold else None
 
 
 def resolve_audio(source: Source, url: str) -> dict:

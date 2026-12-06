@@ -102,6 +102,7 @@ async def online_stream(
 async def similar_tracks(
     path: str = Query(min_length=1, max_length=2048),
     limit: int = Query(default=20, ge=1, le=50),
+    refresh: bool = Query(default=False),
     session: AsyncSession = Depends(get_session),
 ) -> SimilarResponse:
     audio = resolve_track_path(path)
@@ -124,6 +125,7 @@ async def similar_tracks(
             sources=sources,
             library=library,
             limit=limit,
+            refresh=refresh,
         )
     except (YoutubeDLError, OSError) as exc:
         raise HTTPException(502, "Не удалось получить рекомендации") from exc

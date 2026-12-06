@@ -3055,6 +3055,7 @@ input#crossfade-duration {
 }
 .similar-status { color: var(--dim); font-size: 12px; white-space: nowrap; }
 .similar-badge { color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.similar-retry { margin-top: 12px; }
 #similar-list .empty { display: grid; justify-items: center; gap: 14px; }
 @keyframes similar-pulse {
   0%, 100% { opacity: 0.45; }

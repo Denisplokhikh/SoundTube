@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import re
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
@@ -23,8 +24,9 @@ from app.core.ytdlp import base_options
 from app.models import LibrarySource, PlaylistTrack
 
 CACHE_TTL = 12 * 60 * 60
-NEGATIVE_TTL = 60 * 60
-MAX_LIMIT = 50
+NEGATIVE_TTL = 10 * 60
+
+logger = logging.getLogger(__name__)
 
 _YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _SOUNDCLOUD_ID = re.compile(r"(\d+)$")
@@ -151,9 +153,27 @@ def soundcloud_related(source_url: str, limit: int) -> list[dict]:
 
 
 def find_youtube_seed(title: str, artist: str) -> str | None:
-    results = online.search("youtube", f"{artist} {title}".strip())
-    seed = online.best_match(results, artist, title)
-    return seed["source_id"] if seed else None
+    for query in (f"{artist} {title}".strip(), f"{title} {artist}".strip()):
+        if not query:
+            continue
+        results = online.search("youtube", query)
+        seed = online.best_match(results, artist, title, threshold=0.35)
+        if seed:
+            return seed["source_id"]
+    return None
+
+
+def _cache_key(title: str, artist: str) -> str | None:
+    """Стабильный ключ по самому треку, а не по найденному видео.
+
+    Поиск YouTube может выдавать разные видео для одного и того же названия,
+    из-за чего кэш по video id не срабатывал и каждый запрос снова тянул микс.
+    """
+    key = text_match.key(artist, title)
+    if not key.strip("|"):
+        return None
+    digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
+    return f"similar:track:{digest}"
 
 
 async def platform_tracks(
@@ -164,22 +184,21 @@ async def platform_tracks(
     title: str,
     artist: str,
     limit: int,
+    refresh: bool = False,
 ) -> list[dict]:
     provider = provider_for(source_url, platform)
     video_id = youtube_video_id(source_url or "") if provider == "youtube" else None
-    cache_key: str | None = None
-    if provider == "youtube" and video_id:
-        cache_key = f"similar:youtube:{video_id}"
-    elif provider == "soundcloud" and source_url:
-        digest = hashlib.sha1(source_url.encode("utf-8")).hexdigest()[:16]
-        cache_key = f"similar:soundcloud:{digest}"
+    cache_key = _cache_key(title, artist)
 
-    if cache_key:
+    if cache_key and not refresh:
         cached = await external_cache.get(session, cache_key)
         if cached is not None:
             return cached
 
     tracks: list[dict] = []
+    failed = False
+    fallback = False
+    seed_id: str | None = None
     try:
         if provider == "youtube" and video_id:
             tracks = await asyncio.to_thread(youtube_mix, video_id, limit)
@@ -190,17 +209,49 @@ async def platform_tracks(
             seed_id = await asyncio.to_thread(find_youtube_seed, title, artist)
             if seed_id:
                 tracks = await asyncio.to_thread(youtube_mix, seed_id, limit)
-                cache_key = f"similar:youtube:{seed_id}"
-    except (yt_dlp.utils.YoutubeDLError, OSError):
-        tracks = []
+    except (yt_dlp.utils.YoutubeDLError, OSError) as exc:
+        failed = True
+        logger.warning("similar: %s mix failed for %r: %s", provider, title, exc)
+
+    # Если микса нет (удалённое видео, возрастное ограничение, редкий трек),
+    # показываем другие треки этого же артиста из поиска платформы.
+    if not tracks and artist.strip() and text_match.normalize(artist) != "unknown artist":
+        for fallback_source in dict.fromkeys(item for item in (provider, "youtube") if item):
+            try:
+                results = await asyncio.to_thread(online.search, fallback_source, artist)
+            except (yt_dlp.utils.YoutubeDLError, OSError) as exc:
+                logger.warning("similar: %s artist search failed for %r: %s", fallback_source, artist, exc)
+                continue
+            blocked = {value for value in (video_id, seed_id) if value}
+            tracks = [
+                item
+                for item in results
+                if item.get("source_id") not in blocked and item.get("source_url") != source_url
+            ][:limit]
+            if tracks:
+                fallback = True
+                logger.info("similar: artist fallback %s for %r (%d tracks)", fallback_source, title, len(tracks))
+                break
 
     if cache_key:
-        await external_cache.put(
-            session,
-            cache_key,
-            tracks,
-            CACHE_TTL if tracks else NEGATIVE_TTL,
-        )
+        if tracks:
+            await external_cache.put(
+                session,
+                cache_key,
+                tracks,
+                60 * 60 if fallback else CACHE_TTL,
+            )
+        elif not failed:
+            await external_cache.put(session, cache_key, [], NEGATIVE_TTL)
+
+    logger.info(
+        "similar: provider=%s title=%r tracks=%d failed=%s fallback=%s",
+        provider,
+        title,
+        len(tracks),
+        failed,
+        fallback,
+    )
     return tracks
 
 
@@ -276,6 +327,7 @@ async def for_track(
     sources: dict[str, LibrarySource],
     library: list[LibraryTrack],
     limit: int = 20,
+    refresh: bool = False,
 ) -> list[dict]:
     local_limit = max(3, limit // 3)
     items = await local_tracks(
@@ -295,6 +347,7 @@ async def for_track(
         title=title,
         artist=artist,
         limit=limit,
+        refresh=refresh,
     )
 
     library_by_key: dict[str, str] = {}
