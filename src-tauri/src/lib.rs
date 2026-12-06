@@ -651,6 +651,18 @@ pub fn run() {
             if handle.config().plugins.0.contains_key("updater") {
                 handle.plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            // Повторный запуск (ярлык, меню Пуск) будит первый экземпляр:
+            // событие приходит в фоновый поток, а окно показывает main thread
+            // штатным show(), иначе кнопки окна начинают работать неправильно.
+            #[cfg(windows)]
+            {
+                let listener = handle.clone();
+                single_instance::on_activate(move || {
+                    let handle = listener.clone();
+                    let for_main = handle.clone();
+                    let _ = handle.run_on_main_thread(move || show_main_window(&for_main));
+                });
+            }
             build_tray(&handle).unwrap_or_else(|error| {
                 append_log(&log_path(&handle), &format!("[tray] {error}\n"));
             });
