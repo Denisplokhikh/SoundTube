@@ -67,7 +67,7 @@ MAX_LIBRARY_ENTRIES = 5000
 # src-tauri/src/lib.rs и не переиспользует сервер с другим значением:
 # иначе новый интерфейс открывается поверх старого бэкенда без нужных роутов.
 # Меняйте вместе с константой в lib.rs.
-API_REVISION = 12
+API_REVISION = 14
 
 
 @router.get("/search")
@@ -103,6 +103,8 @@ async def similar_tracks(
     path: str = Query(min_length=1, max_length=2048),
     limit: int = Query(default=20, ge=1, le=50),
     refresh: bool = Query(default=False),
+    preview: bool = Query(default=False),
+    poll: bool = Query(default=False),
     session: AsyncSession = Depends(get_session),
 ) -> SimilarResponse:
     audio = resolve_track_path(path)
@@ -115,7 +117,7 @@ async def similar_tracks(
     library = await asyncio.to_thread(scan_library, False)
     sources = await sources_by_relative(session)
     try:
-        rows = await similar.for_track(
+        rows, online_status = await similar.for_track(
             session,
             relative_path=path,
             title=title,
@@ -126,12 +128,14 @@ async def similar_tracks(
             library=library,
             limit=limit,
             refresh=refresh,
+            preview=preview,
+            poll=poll,
         )
     except (YoutubeDLError, OSError) as exc:
         raise HTTPException(502, "Не удалось получить рекомендации") from exc
 
     items = [SimilarTrack(**row) for row in rows]
-    return SimilarResponse(title=title, artist=artist, items=items)
+    return SimilarResponse(title=title, artist=artist, items=items, online_status=online_status)
 
 
 @router.get("/health")

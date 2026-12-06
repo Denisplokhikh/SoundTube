@@ -601,6 +601,7 @@ function applyLanguage() {
     $("#similar-title").textContent = t("similar.title", { title: similarSeed.title });
     $("#similar-subtitle").textContent = similarSeed.artist || "";
     renderSimilarList();
+    setSimilarFeedback(similarFeedback);
   }
 
   $("#tracks-title").textContent = state.view === "playlist" ? state.playlistName : t("views.library");
@@ -796,8 +797,8 @@ const searchTracks = {};
 let similarOpen = false;
 let similarSeed = null;
 let similarItems = [];
+let similarFeedback = null;
 let similarRequest = null;
-let similarGeneration = 0;
 let similarOriginScroll = 0;
 
 function prepareOnlineTrack(track) {
@@ -936,14 +937,18 @@ async function onlineAction(event) {
   }
 }
 
-function similarMessage(text, isError = false) {
-  return `<p class="similar-message${isError ? " is-error" : ""}">${esc(text)}</p>`;
+function setSimilarFeedback(message) {
+  similarFeedback = message;
+  const status = $("#similar-status");
+  status.textContent = message ? t(`similar.${message}`) : "";
+  status.hidden = !message;
+  status.classList.toggle("is-error", message === "failed" || message === "timeout");
+  $("#similar-retry").hidden = !message || message === "loading";
 }
 
 function closeSimilar({ restore = true } = {}) {
   if (!similarOpen) return;
   similarOpen = false;
-  similarGeneration += 1;
   similarRequest?.abort();
   similarRequest = null;
   similarSeed = null;
@@ -956,60 +961,73 @@ function closeSimilar({ restore = true } = {}) {
   }
 }
 
-function similarRetry() {
-  return `<p class="similar-retry"><button type="button" class="ghost" data-similar-retry="1">${esc(
-    t("similar.retry"),
-  )}</button></p>`;
-}
-
-async function openSimilar(track, { refresh = false } = {}) {
+function openSimilar(track) {
   if (!track?.relative_path) return;
   closeTrackMenu();
   closeSimilar({ restore: false });
 
   similarOpen = true;
   similarSeed = track;
-  similarItems = [];
   similarOriginScroll = $(".main").scrollTop;
-  similarGeneration += 1;
-  const generation = similarGeneration;
-
   $("#similar-title").textContent = t("similar.title", { title: track.title });
   $("#similar-subtitle").textContent = track.artist || "";
-  $("#similar-list").innerHTML = similarMessage(t("similar.loading"));
   syncSearchView();
   $(".main").scrollTop = 0;
+  return loadSimilar(track);
+}
 
+async function loadSimilar(track, { refresh = false } = {}) {
+  similarRequest?.abort();
   const controller = new AbortController();
   similarRequest = controller;
-  // YouTube иногда отвечает десятки секунд; не держим экран вечно.
-  const timeout = setTimeout(() => controller.abort(), 20000);
-  try {
-    const params = new URLSearchParams({ path: track.relative_path, limit: "20" });
-    if (refresh) params.set("refresh", "1");
-    const data = await api(`/api/similar?${params}`, { signal: controller.signal });
-    if (generation !== similarGeneration) return;
+  const timeout = setTimeout(() => controller.abort(), 55000);
+  setSimilarFeedback("loading");
 
-    similarItems = (data.items || []).map((item) => ({
-      ...item,
-      state: item.in_library ? "local" : item.track ? "ready" : "missing",
-    }));
-    if (!similarItems.length) {
-      $("#similar-list").innerHTML = `${similarMessage(t("similar.empty"))}${similarRetry()}`;
+  const params = new URLSearchParams({ path: track.relative_path, limit: "20", preview: "1" });
+  const request = () => api(`/api/similar?${params}`, { signal: controller.signal });
+  try {
+    let data = await request();
+    if (similarRequest !== controller) return;
+    if (data.online_status === "pending") {
+      showSimilarItems(data.items);
+      params.delete("preview");
+      if (refresh) params.set("refresh", "1");
+      data = await request();
+      if (similarRequest !== controller) return;
+    }
+
+    params.delete("refresh");
+    params.set("poll", "1");
+    while (data.online_status === "pending") {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (similarRequest !== controller) return;
+      data = await request();
+      if (similarRequest !== controller) return;
+    }
+
+    if (data.online_status === "timeout" || data.online_status === "failed") {
+      if (!similarItems.length) showSimilarItems(data.items);
+      setSimilarFeedback(data.online_status);
       return;
     }
-    renderSimilarList();
+    showSimilarItems(data.items);
+    setSimilarFeedback(similarItems.length ? null : "empty");
   } catch (error) {
-    if (generation !== similarGeneration) return;
-    if (error.name === "AbortError") {
-      $("#similar-list").innerHTML = `${similarMessage(t("similar.failed"), true)}${similarRetry()}`;
-      return;
+    if (similarRequest === controller) {
+      setSimilarFeedback(error.name === "AbortError" ? "timeout" : "failed");
     }
-    $("#similar-list").innerHTML = `${similarMessage(t("similar.failed"), true)}
-      <p class="similar-message"><small>${esc(error.message)}</small></p>${similarRetry()}`;
   } finally {
     clearTimeout(timeout);
+    if (similarRequest === controller) similarRequest = null;
   }
+}
+
+function showSimilarItems(items) {
+  similarItems = (items || []).map((item) => ({
+    ...item,
+    state: item.in_library ? "local" : item.track ? "ready" : "missing",
+  }));
+  renderSimilarList();
 }
 
 function similarRow(item, index) {
@@ -1056,7 +1074,6 @@ function similarRow(item, index) {
 }
 
 function renderSimilarList() {
-  if (!similarItems.length) return;
   $("#similar-list").innerHTML = similarItems.map(similarRow).join("");
 }
 
@@ -1108,7 +1125,7 @@ function manualSimilar(index) {
 
 function similarAction(event) {
   if (event.target.closest("[data-similar-retry]")) {
-    if (similarSeed) openSimilar(similarSeed, { refresh: true });
+    if (similarSeed) loadSimilar(similarSeed, { refresh: true });
     return;
   }
   const play = event.target.closest("[data-similar-play]");
@@ -3920,6 +3937,7 @@ function bindEvents() {
   });
   $("#online-results").addEventListener("click", onlineAction);
   $("#similar-list").addEventListener("click", similarAction);
+  $("#similar-feedback").addEventListener("click", similarAction);
   $("#similar-back").addEventListener("click", () => closeSimilar());
   for (const type of ["pointerover", "focusin"]) {
     $("#online-results").addEventListener(type, event => {

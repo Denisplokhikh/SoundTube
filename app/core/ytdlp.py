@@ -9,6 +9,12 @@ import yt_dlp
 
 from app.config import settings
 
+RECOMMENDATION_NETWORK_OPTIONS = {
+    "socket_timeout": 10,
+    "retries": 0,
+    "extractor_retries": 1,
+}
+
 
 def base_options(platform: str, *, flat: bool = False, limit: int | None = None) -> dict[str, Any]:
     options: dict[str, Any] = {

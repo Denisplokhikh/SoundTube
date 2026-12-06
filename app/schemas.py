@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -99,10 +100,14 @@ class SimilarTrack(BaseModel):
     track: dict | None = None
 
 
+SimilarOnlineStatus = Literal["complete", "pending", "timeout", "failed"]
+
+
 class SimilarResponse(BaseModel):
     title: str
     artist: str
     items: list[SimilarTrack]
+    online_status: SimilarOnlineStatus = "complete"
 
 
 class PlaylistSummary(BaseModel):

@@ -20,7 +20,7 @@ from starlette.responses import StreamingResponse
 
 from app.config import settings
 from app.core import text_match
-from app.core.ytdlp import base_options
+from app.core.ytdlp import RECOMMENDATION_NETWORK_OPTIONS, base_options
 
 Source = Literal["youtube", "soundcloud"]
 STREAM_CACHE_TTL = 120
@@ -39,10 +39,12 @@ def track_url(source: Source, identifier: str) -> str:
 
 
 @lru_cache(maxsize=64)
-def _search(source: Source, query: str, interval: int) -> list[dict]:
+def _search(source: Source, query: str, interval: int, quick: bool = False) -> list[dict]:
     prefix = "ytsearch" if source == "youtube" else "scsearch"
     options = base_options(source, flat=True, limit=10)
     options["ignoreerrors"] = False
+    if quick:
+        options.update(RECOMMENDATION_NETWORK_OPTIONS)
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(f"{prefix}10:{query}", download=False)
     results = []
@@ -73,8 +75,8 @@ def _search(source: Source, query: str, interval: int) -> list[dict]:
     return results
 
 
-def search(source: Source, query: str) -> list[dict]:
-    return _search(source, query, int(time.monotonic() // 120))
+def search(source: Source, query: str, *, quick: bool = False) -> list[dict]:
+    return _search(source, query, int(time.monotonic() // 120), quick)
 
 
 def best_match(results: list[dict], artist: str, title: str, threshold: float = 0.55) -> dict | None:

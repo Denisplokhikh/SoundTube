@@ -12,19 +12,36 @@ import asyncio
 import hashlib
 import logging
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 import yt_dlp
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core import external_cache, online, text_match
 from app.core.library import LibraryTrack
-from app.core.ytdlp import base_options
+from app.core.ytdlp import RECOMMENDATION_NETWORK_OPTIONS, base_options
 from app.models import LibrarySource, PlaylistTrack
+from app.schemas import SimilarOnlineStatus
 
 CACHE_TTL = 12 * 60 * 60
-NEGATIVE_TTL = 10 * 60
+SEED_CACHE_TTL = 30 * 24 * 60 * 60
+ONLINE_RESPONSE_WAIT = 2.0
+ONLINE_SEARCH_BUDGET = 45.0
+FINISHED_LOOKUP_TTL = 60.0
+
+OnlineResult = tuple[list[dict], SimilarOnlineStatus]
+
+
+@dataclass(frozen=True)
+class PlatformLookup:
+    task: asyncio.Task[OnlineResult]
+    deadline: float
+
+
+_lookups: dict[tuple, PlatformLookup] = {}
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +105,7 @@ def _soundcloud_track(entry: dict) -> dict | None:
     if match is None or not title or entry.get("is_live"):
         return None
     identifier = match.group(1)
-    page = entry.get("webpage_url") or ""
+    page = entry.get("webpage_url") or entry.get("url") or ""
     return {
         "id": f"soundcloud:{identifier}",
         "source": "soundcloud",
@@ -103,7 +120,7 @@ def _soundcloud_track(entry: dict) -> dict | None:
 
 def _extract(url: str, source: str, limit: int) -> list[dict]:
     options = base_options(source, flat=True, limit=max(1, limit + 5))
-    options["ignoreerrors"] = True
+    options.update(RECOMMENDATION_NETWORK_OPTIONS, ignoreerrors=False)
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=False)
     if not isinstance(info, dict):
@@ -152,17 +169,6 @@ def soundcloud_related(source_url: str, limit: int) -> list[dict]:
     return tracks
 
 
-def find_youtube_seed(title: str, artist: str) -> str | None:
-    for query in (f"{artist} {title}".strip(), f"{title} {artist}".strip()):
-        if not query:
-            continue
-        results = online.search("youtube", query)
-        seed = online.best_match(results, artist, title, threshold=0.35)
-        if seed:
-            return seed["source_id"]
-    return None
-
-
 def _cache_key(title: str, artist: str) -> str | None:
     """Стабильный ключ по самому треку, а не по найденному видео.
 
@@ -185,74 +191,152 @@ async def platform_tracks(
     artist: str,
     limit: int,
     refresh: bool = False,
-) -> list[dict]:
+    preview: bool = False,
+    poll: bool = False,
+) -> OnlineResult:
+    cache_key = _cache_key(title, artist)
+    seed_key = f"{cache_key}:youtube" if cache_key else None
+    lookup_limit = 20 if limit <= 20 else 50
+    if cache_key and lookup_limit > 20:
+        cache_key = f"{cache_key}:{lookup_limit}"
+
+    if cache_key and (preview or not (refresh or poll)):
+        cached = await external_cache.get(session, cache_key)
+        if cached:
+            return cached[:limit], "complete"
+    if preview:
+        return [], "pending"
+
+    # The shared lookup can outlive a request, so it opens its own DB sessions.
+    engine = session.bind
+    key = (engine, cache_key or (artist, title, lookup_limit))
+    lookup = _lookups.get(key)
+    if poll and lookup is None:
+        return [], "failed"
+
+    loop = asyncio.get_running_loop()
+    if lookup is None or (not poll and lookup.task.done()):
+        deadline = loop.time() + ONLINE_SEARCH_BUDGET
+        task = asyncio.create_task(
+            _fetch_platform_tracks(
+                engine, cache_key, seed_key, source_url, platform, title, artist, lookup_limit, deadline
+            )
+        )
+        lookup = PlatformLookup(task, deadline)
+        _lookups[key] = lookup
+
+        def expire() -> None:
+            if _lookups.get(key) is lookup:
+                _lookups.pop(key)
+
+        def finish(done: asyncio.Task[OnlineResult]) -> None:
+            if done.cancelled():
+                expire()
+                return
+            loop.call_later(FINISHED_LOOKUP_TTL, expire)
+            if (error := done.exception()) is not None:
+                logger.error("similar: background lookup failed for %r", title, exc_info=error)
+
+        task.add_done_callback(finish)
+
+    task = lookup.task
+    remaining = max(0, lookup.deadline - loop.time())
+    done, _ = await asyncio.wait({task}, timeout=min(remaining, ONLINE_RESPONSE_WAIT))
+    if not done:
+        return [], "timeout" if loop.time() >= lookup.deadline else "pending"
+    tracks, status = task.result()
+    return tracks[:limit], status
+
+
+async def _fetch_platform_tracks(
+    engine: AsyncEngine,
+    cache_key: str | None,
+    seed_key: str | None,
+    source_url: str | None,
+    platform: str,
+    title: str,
+    artist: str,
+    limit: int,
+    deadline: float,
+) -> OnlineResult:
     provider = provider_for(source_url, platform)
     video_id = youtube_video_id(source_url or "") if provider == "youtube" else None
-    cache_key = _cache_key(title, artist)
+    if seed_key and not video_id:
+        async with AsyncSession(engine) as session:
+            cached = await external_cache.get(session, seed_key)
+            if isinstance(cached, str) and _YOUTUBE_ID.fullmatch(cached):
+                video_id = cached
 
-    if cache_key and not refresh:
-        cached = await external_cache.get(session, cache_key)
-        if cached is not None:
-            return cached
+    failures = 0
+    timed_out = False
+
+    async def fetch(function: Callable[..., list[dict]], *args, **kwargs) -> list[dict]:
+        nonlocal failures, timed_out
+        if asyncio.get_running_loop().time() >= deadline:
+            timed_out = True
+            return []
+        try:
+            return await asyncio.to_thread(function, *args, **kwargs)
+        except (yt_dlp.utils.YoutubeDLError, OSError) as exc:
+            failures += 1
+            logger.warning("similar: %s failed for %r: %s", function.__name__, title, exc)
+            return []
 
     tracks: list[dict] = []
-    failed = False
     fallback = False
     seed_id: str | None = None
-    try:
-        if provider == "youtube" and video_id:
-            tracks = await asyncio.to_thread(youtube_mix, video_id, limit)
-        elif provider == "soundcloud" and source_url:
-            tracks = await asyncio.to_thread(soundcloud_related, source_url, limit)
+    if provider == "soundcloud" and source_url:
+        tracks = await fetch(soundcloud_related, source_url, limit)
+    if not tracks and video_id:
+        tracks = await fetch(youtube_mix, video_id, limit)
+    if not tracks:
+        for query in dict.fromkeys((f"{artist} {title}".strip(), f"{title} {artist}".strip())):
+            # Reordering words can help a poor match; it doesn't help a broken connection.
+            failures_before = failures
+            results = await fetch(online.search, "youtube", query, quick=True)
+            seed = online.best_match(results, artist, title, threshold=0.35)
+            if seed:
+                seed_id = seed["source_id"]
+                break
+            if timed_out or failures > failures_before:
+                break
+        if seed_id and seed_id != video_id:
+            if seed_key:
+                async with AsyncSession(engine) as session:
+                    await external_cache.put(session, seed_key, seed_id, SEED_CACHE_TTL)
+            tracks = await fetch(youtube_mix, seed_id, limit)
 
-        if not tracks:
-            seed_id = await asyncio.to_thread(find_youtube_seed, title, artist)
-            if seed_id:
-                tracks = await asyncio.to_thread(youtube_mix, seed_id, limit)
-    except (yt_dlp.utils.YoutubeDLError, OSError) as exc:
-        failed = True
-        logger.warning("similar: %s mix failed for %r: %s", provider, title, exc)
-
-    # Если микса нет (удалённое видео, возрастное ограничение, редкий трек),
-    # показываем другие треки этого же артиста из поиска платформы.
     if not tracks and artist.strip() and text_match.normalize(artist) != "unknown artist":
+        blocked = {value for value in (video_id, seed_id) if value}
         for fallback_source in dict.fromkeys(item for item in (provider, "youtube") if item):
-            try:
-                results = await asyncio.to_thread(online.search, fallback_source, artist)
-            except (yt_dlp.utils.YoutubeDLError, OSError) as exc:
-                logger.warning("similar: %s artist search failed for %r: %s", fallback_source, artist, exc)
-                continue
-            blocked = {value for value in (video_id, seed_id) if value}
+            results = await fetch(online.search, fallback_source, artist, quick=True)
             tracks = [
                 item
                 for item in results
                 if item.get("source_id") not in blocked and item.get("source_url") != source_url
             ][:limit]
-            if tracks:
-                fallback = True
-                logger.info("similar: artist fallback %s for %r (%d tracks)", fallback_source, title, len(tracks))
+            fallback = bool(tracks)
+            if fallback or timed_out:
                 break
 
-    if cache_key:
-        if tracks:
-            await external_cache.put(
-                session,
-                cache_key,
-                tracks,
-                60 * 60 if fallback else CACHE_TTL,
-            )
-        elif not failed:
-            await external_cache.put(session, cache_key, [], NEGATIVE_TTL)
+    if cache_key and tracks and not (fallback and failures):
+        async with AsyncSession(engine) as session:
+            await external_cache.put(session, cache_key, tracks, 60 * 60 if fallback else CACHE_TTL)
 
     logger.info(
-        "similar: provider=%s title=%r tracks=%d failed=%s fallback=%s",
+        "similar: provider=%s title=%r tracks=%d failed=%s fallback=%s timed_out=%s",
         provider,
         title,
         len(tracks),
-        failed,
+        bool(failures),
         fallback,
+        timed_out,
     )
-    return tracks
+    if tracks:
+        return tracks, "complete"
+    if timed_out:
+        return [], "timeout"
+    return [], "failed" if failures else "complete"
 
 
 async def local_tracks(
@@ -328,7 +412,9 @@ async def for_track(
     library: list[LibraryTrack],
     limit: int = 20,
     refresh: bool = False,
-) -> list[dict]:
+    preview: bool = False,
+    poll: bool = False,
+) -> OnlineResult:
     local_limit = max(3, limit // 3)
     items = await local_tracks(
         session,
@@ -340,7 +426,7 @@ async def for_track(
     )
     seen = {text_match.key(item["artist"], item["title"]) for item in items}
 
-    online_tracks = await platform_tracks(
+    online_tracks, online_status = await platform_tracks(
         session,
         source_url=source.source_url if source else None,
         platform=source.platform if source else "",
@@ -348,6 +434,8 @@ async def for_track(
         artist=artist,
         limit=limit,
         refresh=refresh,
+        preview=preview,
+        poll=poll,
     )
 
     library_by_key: dict[str, str] = {}
@@ -376,4 +464,4 @@ async def for_track(
         if len(items) >= limit:
             break
 
-    return items[:limit]
+    return items[:limit], online_status

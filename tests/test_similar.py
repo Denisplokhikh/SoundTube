@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event
 
 import pytest
 import pytest_asyncio
@@ -84,7 +85,8 @@ def test_youtube_mix_skips_seed_and_invalid_entries(monkeypatch):
     assert rows[0]["thumbnail"] == "https://example.com/cover.jpg"
 
 
-def test_soundcloud_related_builds_url_and_maps(monkeypatch):
+@pytest.mark.parametrize("permalink_field", ["webpage_url", "url"])
+def test_soundcloud_related_builds_url_and_maps(monkeypatch, permalink_field):
     def fake_extract(url, source, limit):
         assert url == "https://soundcloud.com/artist/track/recommended"
         return [
@@ -92,7 +94,7 @@ def test_soundcloud_related_builds_url_and_maps(monkeypatch):
                 "id": 123456,
                 "title": "Next",
                 "uploader": "Someone",
-                "webpage_url": "https://soundcloud.com/someone/next",
+                permalink_field: "https://soundcloud.com/someone/next",
             }
         ]
 
@@ -180,7 +182,7 @@ def test_similar_returns_platform_items_without_keys(api_client, isolated_dirs, 
                     "thumbnail": "",
                 },
             },
-        ]
+        ], "complete"
 
     monkeypatch.setattr(similar, "for_track", fake_for_track)
     response = api_client.get("/api/similar", params={"path": "Artist/Album/Song.mp3"})
@@ -193,6 +195,22 @@ def test_similar_returns_platform_items_without_keys(api_client, isolated_dirs, 
 def test_similar_returns_404_for_missing_track(api_client):
     response = api_client.get("/api/similar", params={"path": "missing.mp3"})
     assert response.status_code == 404
+
+
+def test_preview_shows_local_items_without_starting_an_online_lookup(api_client, isolated_dirs, monkeypatch):
+    music = isolated_dirs / "music"
+    _track_file(music, "Artist/Album/Seed.mp3")
+    _track_file(music, "Artist/Album/Other.mp3")
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("A preview must not start a search")
+
+    monkeypatch.setattr(similar.online, "search", unexpected_search)
+    response = api_client.get("/api/similar", params={"path": "Artist/Album/Seed.mp3", "preview": "1"})
+
+    assert response.status_code == 200
+    assert response.json()["online_status"] == "pending"
+    assert [item["path"] for item in response.json()["items"]] == ["Artist/Album/Other.mp3"]
 
 
 async def test_platform_tracks_uses_cache(session, monkeypatch):
@@ -224,6 +242,18 @@ async def test_platform_tracks_uses_cache(session, monkeypatch):
     assert first == second
     assert calls == ["abcdefghijk"]
 
+    preview = await similar.platform_tracks(
+        session,
+        source_url=source_url,
+        platform="youtube",
+        title="Seed",
+        artist="Artist",
+        limit=10,
+        preview=True,
+    )
+    assert preview == first
+    assert calls == ["abcdefghijk"]
+
     third = await similar.platform_tracks(
         session,
         source_url=source_url,
@@ -239,11 +269,12 @@ async def test_platform_tracks_uses_cache(session, monkeypatch):
 
 async def test_platform_tracks_falls_back_to_artist_search(session, monkeypatch):
     monkeypatch.setattr(similar, "youtube_mix", lambda *_: [])
-    monkeypatch.setattr(similar, "find_youtube_seed", lambda *_: None)
 
-    def fake_search(source, query):
+    def fake_search(source, query, *, quick):
+        assert quick
         assert source == "youtube"
-        assert query == "Artist"
+        if query != "Artist":
+            return []
         return [
             {
                 "id": "youtube:klmnopqrstu",
@@ -258,7 +289,7 @@ async def test_platform_tracks_falls_back_to_artist_search(session, monkeypatch)
         ]
 
     monkeypatch.setattr(similar.online, "search", fake_search)
-    rows = await similar.platform_tracks(
+    rows, status = await similar.platform_tracks(
         session,
         source_url="https://www.youtube.com/watch?v=abcdefghijk",
         platform="youtube",
@@ -266,7 +297,109 @@ async def test_platform_tracks_falls_back_to_artist_search(session, monkeypatch)
         artist="Artist",
         limit=10,
     )
+    assert status == "complete"
     assert [row["source_id"] for row in rows] == ["klmnopqrstu"]
+
+
+async def test_platform_tracks_retries_mix_after_temporary_failure(session, monkeypatch):
+    fallback = [{"title": "Other track", "source_id": "klmnopqrstu"}]
+    recovered_mix = [{"title": "Mix track", "source_id": "zyxwvutsrqp"}]
+
+    def failed_mix(video_id, limit):
+        raise OSError("temporary failure")
+
+    monkeypatch.setattr(similar, "youtube_mix", failed_mix)
+    monkeypatch.setattr(similar.online, "search", lambda source, query, **_: fallback if query == "Artist" else [])
+    seed = {
+        "source_url": "https://www.youtube.com/watch?v=abcdefghijk",
+        "platform": "youtube",
+        "title": "Seed",
+        "artist": "Artist",
+        "limit": 10,
+    }
+
+    assert await similar.platform_tracks(session, **seed) == (fallback, "complete")
+    monkeypatch.setattr(similar, "youtube_mix", lambda *_: recovered_mix)
+    assert await similar.platform_tracks(session, **seed) == (recovered_mix, "complete")
+
+
+async def test_slow_lookup_remains_pending_and_adds_recommendations_without_retry(session, monkeypatch):
+    calls = []
+    release = Event()
+    tracks = [{"title": "Mixed track", "source_id": "klmnopqrstu"}]
+
+    def slow_search(source, query, *, quick):
+        calls.append(query)
+        assert release.wait(timeout=3)
+        return [{"title": "Seed", "artist": "Artist", "source_id": "abcdefghijk"}]
+
+    def mix(video_id, limit):
+        calls.append(video_id)
+        return tracks
+
+    monkeypatch.setattr(similar, "ONLINE_RESPONSE_WAIT", 0.1)
+    monkeypatch.setattr(similar.online, "search", slow_search)
+    monkeypatch.setattr(similar, "youtube_mix", mix)
+    seed = {
+        "source_url": None,
+        "platform": "",
+        "title": "Seed",
+        "artist": "Artist",
+        "limit": 10,
+    }
+
+    try:
+        assert await similar.platform_tracks(session, **seed) == ([], "pending")
+        assert await similar.platform_tracks(session, **seed, poll=True) == ([], "pending")
+        assert await similar.platform_tracks(session, **seed, refresh=True) == ([], "pending")
+        assert calls == ["Artist Seed"]
+    finally:
+        release.set()
+
+    async with asyncio.timeout(3):
+        while (result := await similar.platform_tracks(session, **seed, poll=True)) == ([], "pending"):
+            pass
+    assert result == (tracks, "complete")
+    assert calls == ["Artist Seed", "abcdefghijk"]
+    assert await similar.platform_tracks(session, **seed, preview=True) == (tracks, "complete")
+
+
+async def test_poll_reads_empty_result_without_restarting_lookup(session, monkeypatch):
+    searches = []
+
+    def search(source, query, *, quick):
+        searches.append(query)
+        return []
+
+    monkeypatch.setattr(similar.online, "search", search)
+    seed = {"source_url": None, "platform": "", "title": "Seed", "artist": "Artist", "limit": 10}
+
+    assert await similar.platform_tracks(session, **seed) == ([], "complete")
+    assert await similar.platform_tracks(session, **seed, poll=True) == ([], "complete")
+    assert searches == ["Artist Seed", "Seed Artist", "Artist"]
+
+
+async def test_refresh_reuses_saved_seed_without_searching_youtube_again(session, monkeypatch):
+    searches = []
+    mixes = []
+    tracks = [{"title": "Mixed track", "source_id": "klmnopqrstu"}]
+
+    def search(source, query, *, quick):
+        searches.append(query)
+        return [{"title": "Seed", "artist": "Artist", "source_id": "abcdefghijk"}]
+
+    def mix(video_id, limit):
+        mixes.append(video_id)
+        return tracks
+
+    monkeypatch.setattr(similar.online, "search", search)
+    monkeypatch.setattr(similar, "youtube_mix", mix)
+    seed = {"source_url": None, "platform": "", "title": "Seed", "artist": "Artist", "limit": 10}
+
+    assert await similar.platform_tracks(session, **seed) == (tracks, "complete")
+    assert await similar.platform_tracks(session, **seed, refresh=True) == (tracks, "complete")
+    assert searches == ["Artist Seed"]
+    assert mixes == ["abcdefghijk", "abcdefghijk"]
 
 
 async def test_for_track_merges_local_and_online(session, monkeypatch):
@@ -288,10 +421,10 @@ async def test_for_track_merges_local_and_online(session, monkeypatch):
                 "duration": 120,
                 "thumbnail": "",
             }
-        ]
+        ], "complete"
 
     monkeypatch.setattr(similar, "platform_tracks", fake_platform)
-    items = await similar.for_track(
+    items, status = await similar.for_track(
         session,
         relative_path="Artist/Album/Seed.mp3",
         title="Seed",
@@ -302,6 +435,7 @@ async def test_for_track_merges_local_and_online(session, monkeypatch):
         library=library,
         limit=10,
     )
+    assert status == "complete"
     assert items[0]["path"] == "Artist/Album/Other.mp3"
     assert items[-1]["title"] == "Online"
     assert items[-1]["in_library"] is False
