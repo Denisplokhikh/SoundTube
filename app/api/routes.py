@@ -5,7 +5,9 @@ import hashlib
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from httpx import HTTPError
+from yt_dlp.utils import YoutubeDLError
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -13,10 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import __version__
 from app.config import settings
-from app.core import lan_auth
+from app.core import lan_auth, online
 from app.core.artwork import extract_cover
 from app.core.library import invalidate_cache, resolve_track_path, scan_library
-from app.core.lyrics import get_track_lyrics, lrc_path_for
+from app.core.lyrics import get_track_lyrics, lookup_track_lyrics, lrc_path_for
 from app.core.runner import runner
 from app.core.sync_export import build_export, export_target
 from app.core.tagging import guess_image_mime
@@ -57,7 +59,35 @@ MAX_LIBRARY_ENTRIES = 5000
 # src-tauri/src/lib.rs и не переиспользует сервер с другим значением:
 # иначе новый интерфейс открывается поверх старого бэкенда без нужных роутов.
 # Меняйте вместе с константой в lib.rs.
-API_REVISION = 8
+API_REVISION = 11
+
+
+@router.get("/search")
+async def search_tracks(source: online.Source, q: str = Query(min_length=1, max_length=200)):
+    query = q.strip()
+    if not query:
+        raise HTTPException(422, "Введите название трека")
+    try:
+        return await asyncio.to_thread(online.search, source, query)
+    except (YoutubeDLError, OSError) as exc:
+        raise HTTPException(502, f"{source}: поиск временно недоступен") from exc
+
+
+@router.post("/online/{source}/{identifier}/prepare", status_code=204)
+async def prepare_online_stream(source: online.Source, identifier: str):
+    online.prepare_audio(source, identifier)
+    return Response(status_code=204)
+
+
+@router.get("/online/{source}/{identifier}")
+async def online_stream(
+    source: online.Source, identifier: str, request: Request,
+    start: float = Query(default=0, ge=0, le=86400),
+):
+    try:
+        return await online.stream_audio(source, identifier, request.headers.get("range"), start=start)
+    except (YoutubeDLError, OSError, HTTPError) as exc:
+        raise HTTPException(502, f"{source}: не удалось открыть аудиопоток") from exc
 
 
 @router.get("/health")
@@ -286,9 +316,13 @@ async def delete_job(job_id: str, session: AsyncSession = Depends(get_session)) 
 
 
 @router.get("/library", response_model=LibraryResponse)
-async def library(refresh: bool = False) -> LibraryResponse:
+async def library(refresh: bool = False, session: AsyncSession = Depends(get_session)) -> LibraryResponse:
     tracks = await asyncio.to_thread(scan_library, refresh)
     entries = [LibraryEntry.model_validate(track) for track in tracks[:MAX_LIBRARY_ENTRIES]]
+    sources = await sources_by_relative(session)
+    for entry in entries:
+        if source := sources.get(entry.relative_path):
+            entry.source_url = source.source_url
     return LibraryResponse(
         root=str(settings.music_dir),
         total=len(tracks),
@@ -643,6 +677,21 @@ async def lyrics(
         path,
         refresh=refresh,
         source_url=source.source_url if source is not None else None,
+    )
+    return LyricsResponse.model_validate(result)
+
+
+@router.get("/online/{source}/{identifier}/lyrics", response_model=LyricsResponse)
+async def online_lyrics(
+    source: online.Source,
+    identifier: str,
+    title: str = Query(min_length=1, max_length=500),
+    artist: str = Query(default="", max_length=500),
+    duration: float | None = Query(default=None, gt=0, le=86400),
+) -> LyricsResponse:
+    url = online.playback_url(source, identifier)
+    result = await lookup_track_lyrics(
+        f"{source}:{identifier}", title=title, artist=artist, duration=duration, source_url=url,
     )
     return LyricsResponse.model_validate(result)
 

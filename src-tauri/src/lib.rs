@@ -22,6 +22,7 @@ use tauri_plugin_shell::{
 };
 
 mod single_instance;
+mod updates;
 
 const HOST: &str = "127.0.0.1";
 /// Заголовок окна. По нему же второй экземпляр находит окно первого.
@@ -33,7 +34,7 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
 /// иначе новый интерфейс может открыться поверх старого сервера на том же
 /// порту (например, забытого `uv run uvicorn` из репозитория), и запросы
 /// к новым ручкам будут отдавать 404.
-const API_REVISION: u32 = 8;
+const API_REVISION: u32 = 11;
 /// Сколько портов после основного пробовать, если он занят чужим сервером.
 const PORT_PROBES: u16 = 20;
 
@@ -620,7 +621,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(ServerState::default())
-        .invoke_handler(tauri::generate_handler![get_lan_mode, set_lan_mode])
+        .manage(updates::UpdateState::default())
+        .invoke_handler(tauri::generate_handler![
+            get_lan_mode,
+            set_lan_mode,
+            updates::prepare_desktop_update,
+            updates::install_desktop_update
+        ])
         .on_window_event(|window, event| {
             // Крестик скрывает окно в трей на Windows/macOS. На Linux иконка
             // в трее часто недоступна (GNOME без расширения), поэтому закрытие
@@ -641,6 +648,9 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
+            if handle.config().plugins.0.contains_key("updater") {
+                handle.plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             build_tray(&handle).unwrap_or_else(|error| {
                 append_log(&log_path(&handle), &format!("[tray] {error}\n"));
             });

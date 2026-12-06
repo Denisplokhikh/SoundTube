@@ -69,6 +69,7 @@ class JobOut(JobSummary):
 
 
 class LibraryEntry(BaseModel):
+    source_url: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: str

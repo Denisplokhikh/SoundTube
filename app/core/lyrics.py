@@ -718,6 +718,24 @@ async def get_track_lyrics(
             )
 
     title, artist, album, duration = read_track_meta(audio_path)
+    result = await lookup_track_lyrics(
+        relative_path, title=title, artist=artist, album=album, duration=duration,
+        source_url=source_url,
+    )
+    if result.found:
+        _miss_cache.pop(relative_path, None)
+        save_lrc_file(audio_path, result.lrc or result.plain or "")
+    else:
+        _miss_cache[relative_path] = (time.monotonic(), result.instrumental)
+        if refresh and not result.instrumental:
+            return read_local_lyrics(audio_path, relative_path) or result
+    return result
+
+
+async def lookup_track_lyrics(
+    key: str, *, title: str, artist: str | None,
+    album: str | None = None, duration: float | None = None, source_url: str | None = None,
+) -> LyricsResult:
     payload = await fetch_lrclib(
         title=title,
         artist=artist,
@@ -748,24 +766,16 @@ async def get_track_lyrics(
             raw_lyrics, source = fallback, "lyrics.ovh"
 
     if instrumental:
-        _miss_cache[relative_path] = (time.monotonic(), True)
         return LyricsResult(
-            path=relative_path,
+            path=key,
             found=False,
             instrumental=True,
             source="lrclib",
         )
 
     if not raw_lyrics:
-        _miss_cache[relative_path] = (time.monotonic(), False)
-        if not refresh:
-            return LyricsResult(path=relative_path, found=False)
-        local = read_local_lyrics(audio_path, relative_path)
-        return local or LyricsResult(path=relative_path, found=False)
-
-    _miss_cache.pop(relative_path, None)
-    save_lrc_file(audio_path, raw_lyrics)
-    return _build_result(relative_path, raw_lyrics, source=source)
+        return LyricsResult(path=key, found=False)
+    return _build_result(key, raw_lyrics, source=source)
 
 
 def clear_lyrics_cache() -> None:

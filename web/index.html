@@ -25,7 +25,7 @@
       } catch (error) {}
     </script>
     <link rel="stylesheet" href="/themes.css" />
-    <link rel="stylesheet" href="/styles.css?v=1.5.0" />
+    <link rel="stylesheet" href="/styles.css?v=1.6.0" />
     <link rel="stylesheet" href="/mobile.css" />
   </head>
   <body>
@@ -211,7 +211,10 @@
               id="search"
               type="search"
               data-i18n-placeholder="search.placeholder"
-              placeholder="Трек, артист, альбом"
+              data-i18n-aria-label="search.placeholder"
+              placeholder="Поиск по библиотеке и интернету"
+              aria-label="Поиск по библиотеке и интернету"
+              maxlength="200"
               autocomplete="off"
               spellcheck="false"
             />
@@ -228,10 +231,10 @@
                 <path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6" />
               </svg>
             </button>
-            <a
+            <button
               id="update-badge"
               class="update-badge"
-              href="https://github.com/Denisplokhikh/SoundTube/releases"
+              type="button"
               data-i18n-title="update.checking"
               title="Проверяю обновления…"
               hidden
@@ -240,10 +243,27 @@
                 <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" />
               </svg>
               <span id="update-badge-text">Обновление</span>
-            </a>
+            </button>
           </div>
         </header>
 
+        <section id="view-online" class="view" hidden>
+          <header class="view-head"><h1 data-i18n="search.title">Результаты поиска</h1></header>
+          <div id="online-results">
+            <section data-search-group="library">
+              <h2 data-i18n="views.library">Библиотека</h2>
+              <div id="search-library"></div>
+            </section>
+            <section data-search-group="youtube">
+              <h2>YouTube</h2>
+              <div id="search-youtube" aria-live="polite"></div>
+            </section>
+            <section data-search-group="soundcloud">
+              <h2>SoundCloud</h2>
+              <div id="search-soundcloud" aria-live="polite"></div>
+            </section>
+          </div>
+        </section>
         <section id="view-tracks" class="view">
           <header class="view-head">
             <div class="view-title">
@@ -940,7 +960,7 @@
     </nav>
 
     <script src="/auth.js"></script>
-    <script src="/app.js?v=1.5.0"></script>
-    <script src="/mobile.js?v=1.5.0"></script>
+    <script src="/app.js?v=1.6.0"></script>
+    <script src="/mobile.js?v=1.6.0"></script>
   </body>
 </html>

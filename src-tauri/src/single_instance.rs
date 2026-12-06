@@ -114,9 +114,12 @@ mod platform {
 
 #[cfg(unix)]
 mod platform {
-    use std::fs::OpenOptions;
+    use std::fs::{File, OpenOptions};
     use std::os::unix::io::AsRawFd;
     use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    static INSTANCE_LOCK: Mutex<Option<File>> = Mutex::new(None);
 
     fn lock_path() -> PathBuf {
         // uid в имени файла: у каждого пользователя своя блокировка, даже если
@@ -142,10 +145,13 @@ mod platform {
         let locked =
             unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
         if locked {
-            // fd живёт до конца процесса, а вместе с ним — и блокировка.
-            std::mem::forget(file);
+            *INSTANCE_LOCK.lock().unwrap() = Some(file);
         }
         locked
+    }
+
+    pub fn release() {
+        drop(INSTANCE_LOCK.lock().unwrap().take());
     }
 
     pub fn focus_existing(_window_title: &str) {
@@ -167,6 +173,11 @@ mod platform {
 /// конца процесса и отпускается ОС при любом варианте выхода.
 pub fn acquire() -> bool {
     platform::acquire()
+}
+
+#[cfg(unix)]
+pub fn release() {
+    platform::release();
 }
 
 /// Показывает окно уже запущенного экземпляра (Windows; на остальных

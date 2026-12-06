@@ -1,6 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const audioElements = [$("#audio"), $("#audio-next")];
 let [audio, spareAudio] = audioElements;
+let playbackOffset = null;
 const crossfadeGains = new Map();
 let crossfade = null;
 let crossfadeTimer = null;
@@ -37,7 +38,15 @@ const MESSAGES = {
     "playlists.create": "Создать плейлист",
     "stats.tracks": "треков",
     "stats.onDisk": "на диске",
-    "search.placeholder": "Трек, артист, альбом",
+    "search.placeholder": "Поиск по библиотеке и интернету",
+    "search.title": "Результаты поиска",
+    "search.more": "Показать ещё",
+    "online.loading": "Ищу…",
+    "online.download": "Скачать",
+    "online.saved": "В библиотеке",
+    "online.queued": "В очереди загрузок",
+    "online.failed": "Ошибка поиска. Повторить",
+    "online.playError": "{source} не предоставил аудио для «{title}». Нажмите на трек, чтобы повторить.",
     "library.rescan": "Пересканировать папку",
     "library.export": "Экспорт библиотеки для телефона",
     "sync.exported": "Экспортировано треков: {count}. Файл: {path}",
@@ -51,6 +60,10 @@ const MESSAGES = {
     "update.titleVersion": "Доступна версия {version} — открыть страницу загрузки",
     "update.title": "Доступна новая версия — открыть страницу загрузки",
     "update.opening": "Открываю страницу загрузки в браузере…",
+    "update.downloading": "Скачиваю обновление…",
+    "update.installTitle": "Установить версию {version} и перезапустить SoundTube",
+    "update.installing": "Устанавливаю обновление…",
+    "update.failed": "Не удалось установить обновление. Попробуйте ещё раз.",
     "views.library": "Библиотека",
     "views.downloads": "Загрузки",
     "columns.title": "Название",
@@ -235,7 +248,15 @@ const MESSAGES = {
     "playlists.create": "Create playlist",
     "stats.tracks": "tracks",
     "stats.onDisk": "on disk",
-    "search.placeholder": "Track, artist, album",
+    "search.placeholder": "Search library and internet",
+    "search.title": "Search results",
+    "search.more": "Show more",
+    "online.loading": "Searching…",
+    "online.download": "Download",
+    "online.saved": "In library",
+    "online.queued": "Added to downloads",
+    "online.failed": "Search failed. Retry",
+    "online.playError": "{source} could not play “{title}”. Select the track to retry.",
     "library.rescan": "Rescan folder",
     "library.export": "Export library for phone",
     "sync.exported": "Exported {count} tracks. File: {path}",
@@ -249,6 +270,10 @@ const MESSAGES = {
     "update.titleVersion": "Version {version} is available — open the download page",
     "update.title": "A new version is available — open the download page",
     "update.opening": "Opening the download page in your browser…",
+    "update.downloading": "Downloading update…",
+    "update.installTitle": "Install version {version} and restart SoundTube",
+    "update.installing": "Installing update…",
+    "update.failed": "Could not install the update. Please try again.",
     "views.library": "Library",
     "views.downloads": "Downloads",
     "columns.title": "Title",
@@ -460,7 +485,9 @@ const state = {
   seeking: false,
   jobs: [],
   jobDetails: new Map(),
+  jobDetailRequests: new Map(),
   jobDetailSignatures: new Map(),
+  jobsRequest: 0,
   jobsSignature: "",
   expandedJobs: new Set(),
   previousJobStatuses: new Map(),
@@ -654,10 +681,12 @@ function formatSize(bytes) {
 }
 
 function streamUrl(track) {
+  if (track.source_id && !track.relative_path) return `/api/online/${track.source}/${encodeURIComponent(track.source_id)}`;
   return `/api/stream?path=${encodeURIComponent(track.relative_path)}`;
 }
 
 function artworkUrl(track) {
+  if (!track.relative_path) return track.thumbnail || "/icons/icon-192.png";
   return `/api/artwork?path=${encodeURIComponent(track.relative_path)}&v=2`;
 }
 
@@ -722,13 +751,152 @@ function activeTracks() {
   return state.view === "playlist" ? state.playlistTracks : state.tracks;
 }
 
-function filteredTracks() {
-  const query = $("#search").value.trim().toLowerCase();
-  const source = activeTracks();
-  if (!query) return source;
-  return source.filter((track) =>
+const onlineSources = { youtube: "YouTube", soundcloud: "SoundCloud" };
+let onlineGroups = {};
+let onlineQuery = "";
+let onlineRequest;
+let onlineSearchTimer = null;
+let composingSearch = false;
+let searchOriginScroll = 0;
+const LIBRARY_SEARCH_PAGE_SIZE = 20;
+let librarySearchLimit = LIBRARY_SEARCH_PAGE_SIZE;
+let preparedNextId;
+const savingOnline = new Set();
+const searchTracks = {};
+
+function prepareOnlineTrack(track) {
+  if (!track?.source_id || track.relative_path) return;
+  fetch(`${streamUrl(track)}/prepare`, { method: "POST" }).catch(() => {});
+}
+
+function searchRow(track, action = "") {
+  const current = track.id === state.currentId ? " current" : "";
+  const metadata = [track.artist, track.album].filter(Boolean).join(" · ");
+  return `<div class="online-row"><button type="button" class="online-play${current}" data-play="${esc(track.id)}">
+    <img src="${esc(artworkUrl(track))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">
+    <span class="online-meta"><strong>${esc(track.title)}</strong><small>${esc(metadata)}</small></span>
+    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}</div>`;
+}
+
+function renderLibrarySearch() {
+  const query = onlineQuery.toLowerCase();
+  const tracks = state.tracks.filter(track =>
     `${track.title} ${track.artist} ${track.album || ""}`.toLowerCase().includes(query),
   );
+  searchTracks.library = tracks;
+  const rows = tracks.slice(0, librarySearchLimit).map(track => searchRow(track));
+  if (tracks.length > librarySearchLimit) {
+    rows.push(`<button type="button" class="ghost" data-search-more>${esc(t("search.more"))}</button>`);
+  }
+  $("#search-library").innerHTML = rows.join("") || esc(t(state.libraryLoaded ? "empty.notFound" : "online.loading"));
+}
+
+function renderOnlineGroup(source) {
+  const group = onlineGroups[source];
+  const saved = new Map(state.tracks.filter(track => track.source_url).map(track => [track.source_url, track]));
+  const tracks = (group?.rows || []).map(result => saved.get(result.source_url) || result);
+  searchTracks[source] = tracks;
+  let content;
+  if (group?.error) {
+    content = `<button type="button" class="ghost" data-retry="${source}">${esc(t("online.failed"))}</button>`;
+  } else if (!group?.rows) content = esc(t("online.loading"));
+  else if (!tracks.length) content = esc(t("empty.notFound"));
+  else content = tracks.map(track => {
+    const action = track.relative_path ? esc(t("online.saved")) :
+      `<button type="button" class="ghost" data-save="${esc(track.id)}" ${savingOnline.has(track.id) ? "disabled" : ""}>${esc(t("online.download"))}</button>`;
+    return searchRow(track, action);
+  }).join("");
+  $(`#search-${source}`).innerHTML = content;
+}
+
+async function fetchOnlineGroup(source, query, signal, retry = false) {
+  const group = {};
+  onlineGroups[source] = group;
+  if (retry) renderOnlineGroup(source);
+  try {
+    group.rows = await api(`/api/search?${new URLSearchParams({ source, q: query })}`, { signal });
+  } catch {
+    group.error = true;
+  }
+  if (!signal.aborted) {
+    renderOnlineGroup(source);
+    if (source === "youtube") prepareOnlineTrack(searchTracks.youtube[0]);
+  }
+}
+
+function clearSearchRequest() {
+  clearTimeout(onlineSearchTimer);
+  onlineSearchTimer = null;
+  onlineRequest?.abort();
+  onlineRequest = null;
+  onlineQuery = "";
+  onlineGroups = {};
+  for (const source of ["library", ...Object.keys(onlineSources)]) searchTracks[source] = [];
+}
+
+function updateSearch(immediate = false) {
+  const query = $("#search").value.trim();
+  if (query === onlineQuery) {
+    if (immediate && onlineSearchTimer !== null) {
+      clearTimeout(onlineSearchTimer);
+      startOnlineSearch(onlineQuery, onlineRequest.signal);
+    }
+    return;
+  }
+  const wasSearching = Boolean(onlineQuery);
+  if (!wasSearching) {
+    searchOriginScroll = $(".main").scrollTop;
+    closeTrackMenu();
+    if (state.libraryDirty) loadLibrary(true);
+  }
+  clearSearchRequest();
+  onlineQuery = query;
+  librarySearchLimit = LIBRARY_SEARCH_PAGE_SIZE;
+  syncSearchView();
+  $(".main").scrollTop = query ? 0 : searchOriginScroll;
+  renderTracks();
+  if (!query) return;
+  onlineRequest = new AbortController();
+  const { signal } = onlineRequest;
+  if (immediate) startOnlineSearch(query, signal);
+  else onlineSearchTimer = setTimeout(() => startOnlineSearch(query, signal), 350);
+}
+
+function startOnlineSearch(query, signal) {
+  onlineSearchTimer = null;
+  if (signal.aborted) return;
+  for (const source of Object.keys(onlineSources)) fetchOnlineGroup(source, query, signal);
+}
+
+async function onlineAction(event) {
+  const button = event.target.closest("button");
+  if (!button || !onlineQuery) return;
+  const source = button.closest("[data-search-group]").dataset.searchGroup;
+  const tracks = searchTracks[source];
+  const { play, save, retry } = button.dataset;
+  if (button.hasAttribute("data-search-more")) {
+    const firstNewRow = librarySearchLimit;
+    librarySearchLimit += LIBRARY_SEARCH_PAGE_SIZE;
+    renderLibrarySearch();
+    $("#search-library").querySelectorAll("[data-play]")[firstNewRow]?.focus();
+    return;
+  }
+  if (retry) return fetchOnlineGroup(source, onlineQuery, onlineRequest.signal, true);
+  if (play) return playFromList(play, tracks);
+  const track = tracks.find(track => track.id === save);
+  if (!track || savingOnline.has(save)) return;
+  savingOnline.add(save);
+  button.disabled = true;
+  try {
+    await importSource(track.source_url);
+    showToast(t("online.queued"));
+    await loadJobs();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    savingOnline.delete(save);
+    if (onlineQuery && searchTracks[source].some(item => item.id === save)) renderOnlineGroup(source);
+  }
 }
 
 function emptyState(title, hint = "") {
@@ -739,7 +907,12 @@ let virtualRange = { start: -1, end: -1 };
 let pendingScrollUpdate = false;
 
 function renderTracks() {
-  const list = filteredTracks();
+  if (onlineQuery) {
+    renderLibrarySearch();
+    for (const source of Object.keys(onlineSources)) renderOnlineGroup(source);
+    return;
+  }
+  const list = activeTracks();
   state.visible = list;
   const container = $("#track-list");
   container.classList.toggle("is-playing", state.playing);
@@ -770,6 +943,7 @@ function setMobileRowHeight(height) {
 }
 
 function updateVisibleRows(force = false) {
+  if (onlineQuery) return;
   const container = $("#track-list");
   const list = state.visible;
   if (!list.length) {
@@ -861,6 +1035,7 @@ function trackRow(track, index, style = "") {
 
 function resetNowPlaying() {
   clearCrossfade();
+  playbackOffset = null;
   state.currentId = null;
   state.queue = [];
   state.queueIndex = -1;
@@ -879,11 +1054,13 @@ function resetNowPlaying() {
   $("#total-time").textContent = "0:00";
   $("#fs-total-time").textContent = "0:00";
 
+  ++state.lyricsToken;
   state.lyricsPath = null;
   state.lyricsLoading = false;
   state.lyricsData = null;
   state.lyricsActiveIndex = -1;
   renderLyrics();
+  updateLyricsUI();
 
   setPlaying(false);
   updateTimeline();
@@ -960,8 +1137,11 @@ function startTrack(track) {
 }
 
 function showPlayingTrack(track) {
+  playbackOffset = null;
+  preparedNextId = null;
   state.currentId = track.id;
   updateNowPlaying(track);
+  syncAudioDuration();
   markCurrentRow();
   document.title = `${track.title} — ${track.artist}`;
 }
@@ -999,6 +1179,16 @@ function clearCrossfade() {
 }
 
 function updateCrossfade() {
+  if (crossfade?.start != null) {
+    const progress = clamp(
+      (spareAudio.currentTime - crossfade.start) / (spareAudio.duration - crossfade.start), 0, 1,
+    );
+    const now = vis.ctx.currentTime;
+    crossfadeGains.get(spareAudio).setTargetAtTime(1 - progress, now, 0.02);
+    crossfadeGains.get(audio).setTargetAtTime(progress, now, 0.02);
+    return;
+  }
+
   if (!crossfadeEnabled || audio.paused || audio.seeking || state.seeking ||
       vis.ctx?.state !== "running" || !Number.isFinite(audio.duration)) return;
 
@@ -1006,7 +1196,8 @@ function updateCrossfade() {
   if (remaining <= 0 || (!crossfade && remaining > crossfadeDuration + 5)) return;
   if (!crossfade) {
     const index = nextQueueIndex(true);
-    if (state.repeat === "one" || index === null || state.queue[index].id === state.currentId) return;
+    if (state.repeat === "one" || index === null || state.queue[index].id === state.currentId ||
+        !state.queue[index].relative_path) return;
     crossfade = { index, attempted: false, start: null };
     spareAudio.src = streamUrl(state.queue[index]);
   }
@@ -1019,24 +1210,24 @@ function updateCrossfade() {
     spareAudio.play().then(() => {
       if (crossfade !== transition) return;
       transition.start = audio.currentTime;
+      state.queueIndex = transition.index;
+      // Управление плеером сразу переходит к новому треку, предыдущий ещё затихает.
+      [audio, spareAudio] = [spareAudio, audio];
+      showPlayingTrack(state.queue[state.queueIndex]);
+      setPlaying(true);
       crossfadeTimer = setInterval(updateCrossfade, 25);
     }).catch(() => {
       if (crossfade === transition) interruptCrossfade();
     });
   }
-
-  if (transition.start !== null) {
-    const progress = clamp(
-      (audio.currentTime - transition.start) / (audio.duration - transition.start), 0, 1,
-    );
-    const now = vis.ctx.currentTime;
-    crossfadeGains.get(audio).setTargetAtTime(1 - progress, now, 0.02);
-    crossfadeGains.get(spareAudio).setTargetAtTime(progress, now, 0.02);
-  }
 }
 
 function interruptCrossfade() {
   if (!crossfade?.attempted) return;
+  if (crossfade.start !== null) {
+    clearCrossfade();
+    return;
+  }
   const index = crossfade.index;
   clearCrossfade();
   // При сбое следующая песня всё равно запускается обычным способом.
@@ -1044,22 +1235,14 @@ function interruptCrossfade() {
 }
 
 function finishTrack() {
-  if (crossfade?.start != null && !spareAudio.paused && !spareAudio.ended) {
-    state.queueIndex = crossfade.index;
-    [audio, spareAudio] = [spareAudio, audio];
-    clearCrossfade();
-    showPlayingTrack(state.queue[state.queueIndex]);
-    syncAudioDuration();
-    setPlaying(true);
-    return;
-  }
+  if (crossfade?.start != null) clearCrossfade();
   nextTrack(true);
 }
 
 /** Обновляет подсветку текущего трека без перерисовки всего списка. */
 function markCurrentRow() {
-  for (const row of document.querySelectorAll("#track-list .track-row")) {
-    row.classList.toggle("current", row.dataset.id === state.currentId);
+  for (const row of document.querySelectorAll("#track-list .track-row, #online-results [data-play]")) {
+    row.classList.toggle("current", (row.dataset.id || row.dataset.play) === state.currentId);
   }
 }
 
@@ -1083,6 +1266,7 @@ function updateNowPlaying(track) {
   $("#fs-title").title = track.title;
 
   updateTitlebarTrack(track);
+  updateLyricsUI();
 
   if (state.fullscreen) refreshVisualPalette(track);
 
@@ -1098,7 +1282,7 @@ function updateNowPlaying(track) {
   // метаданные меняют высоту скрытых блоков — центрируем обложку заново
   updateZenShift();
 
-  if (state.lyricsOpen || state.lyricsPath === track.relative_path) {
+  if (state.lyricsOpen || state.lyricsPath === (track.relative_path || track.id)) {
     ensureTrackLyrics(track);
   }
 }
@@ -1120,7 +1304,6 @@ function updateLyricsUI() {
   const panel = $("#fs-lyrics-panel");
   const fsBtn = $("#fs-lyrics");
   const barBtn = $("#lyrics-toggle");
-
   if (fsPlayer) fsPlayer.classList.toggle("has-lyrics", state.lyricsOpen);
   if (panel) panel.setAttribute("aria-hidden", state.lyricsOpen ? "false" : "true");
 
@@ -1166,6 +1349,7 @@ function toggleLyricsFromBar() {
 
 async function ensureTrackLyrics(track, { refresh = false } = {}) {
   if (!track) {
+    ++state.lyricsToken;
     state.lyricsPath = null;
     state.lyricsLoading = false;
     state.lyricsData = null;
@@ -1174,12 +1358,13 @@ async function ensureTrackLyrics(track, { refresh = false } = {}) {
     return;
   }
 
-  const path = track.relative_path;
+  const path = track.relative_path || track.id;
   if (!refresh && state.lyricsPath === path && (state.lyricsLoading || state.lyricsData)) {
     return;
   }
 
   if (!refresh && LYRICS_CACHE.has(path)) {
+    ++state.lyricsToken;
     state.lyricsPath = path;
     state.lyricsLoading = false;
     state.lyricsData = LYRICS_CACHE.get(path);
@@ -1198,7 +1383,18 @@ async function ensureTrackLyrics(track, { refresh = false } = {}) {
   renderLyrics();
 
   try {
-    const query = `/api/lyrics?path=${encodeURIComponent(path)}${refresh ? "&refresh=true" : ""}`;
+    const params = new URLSearchParams();
+    let endpoint = "/api/lyrics";
+    if (track.relative_path) {
+      params.set("path", track.relative_path);
+      if (refresh) params.set("refresh", "true");
+    } else {
+      endpoint = `${streamUrl(track)}/lyrics`;
+      params.set("title", track.title);
+      params.set("artist", track.artist || "");
+      if (track.duration > 0) params.set("duration", track.duration);
+    }
+    const query = `${endpoint}?${params}`;
     const data = await api(query);
     if (token !== state.lyricsToken) return;
     state.lyricsLoading = false;
@@ -1349,7 +1545,7 @@ function syncLyricsProgress(forceScroll = false) {
   if (!data || !data.synced || !Array.isArray(data.lines) || !data.lines.length) return;
 
   const lines = data.lines;
-  const current = (audio.currentTime || 0) + 0.08;
+  const current = playbackTime() + 0.08;
 
   let activeIndex = -1;
   for (let i = 0; i < lines.length; i += 1) {
@@ -1913,7 +2109,7 @@ function syncFullscreen() {
     if (track) ensureTrackLyrics(track);
     else renderLyrics();
   }
-  $("#fs-total-time").textContent = formatTime(audio.duration);
+  $("#fs-total-time").textContent = formatTime(playbackDuration());
   updateTimeline();
 }
 
@@ -2020,27 +2216,30 @@ function noteActivity() {
   scheduleZen();
 }
 
-function playFromList(trackId) {
-  const index = state.visible.findIndex((track) => track.id === trackId);
+function playFromList(trackId, tracks = state.visible) {
+  const index = tracks.findIndex((track) => track.id === trackId);
   if (index < 0) return;
 
-  if (trackId === state.currentId && audio.src) {
+  if (trackId === state.currentId && audio.src && !audio.error) {
     if (audio.paused) audio.play();
     else audio.pause();
     return;
   }
 
-  state.queue = state.visible.slice();
+  state.queue = tracks.slice();
   state.queueIndex = index;
   startTrack(state.queue[index]);
 }
 
 function playAll() {
-  if (!state.visible.length) {
+  const tracks = onlineQuery
+    ? Object.values(searchTracks).find(group => group.length)
+    : state.visible;
+  if (!tracks?.length) {
     showToast(t("queue.noTracks"));
     return;
   }
-  state.queue = state.visible.slice();
+  state.queue = tracks.slice();
   state.queueIndex = 0;
   startTrack(state.queue[0]);
 }
@@ -2074,7 +2273,7 @@ function nextTrack(auto = false) {
   }
 
   if (auto && state.repeat === "one") {
-    audio.currentTime = 0;
+    seekPlayback(0);
     audio.play();
     return;
   }
@@ -2083,7 +2282,7 @@ function nextTrack(auto = false) {
   if (index === null) {
     clearCrossfade();
     audio.pause();
-    audio.currentTime = 0;
+    seekPlayback(0);
     setPlaying(false);
     return;
   }
@@ -2096,8 +2295,8 @@ function prevTrack() {
     showToast(t("queue.empty"));
     return;
   }
-  if (audio.currentTime > 3) {
-    audio.currentTime = 0;
+  if (playbackTime() > 3) {
+    seekPlayback(0);
     return;
   }
 
@@ -2172,9 +2371,9 @@ function renderTimeline(ratio, current) {
 }
 
 function updateTimeline() {
-  const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
-  const current = audio.currentTime || 0;
-  const ratio = duration ? current / duration : 0;
+  const duration = playbackDuration();
+  const current = playbackTime();
+  const ratio = duration ? clamp(current / duration, 0, 1) : 0;
 
   renderTimeline(ratio, current);
   $("#player").style.setProperty("--progress", String(ratio));
@@ -2182,9 +2381,40 @@ function updateTimeline() {
 }
 
 function syncAudioDuration() {
-  const total = formatTime(audio.duration);
+  const total = formatTime(playbackDuration());
   $("#total-time").textContent = total;
   $("#fs-total-time").textContent = total;
+  updateTimeline();
+}
+
+function playbackDuration() {
+  const track = state.queue[state.queueIndex];
+  if (track?.source_id && !track.relative_path && track.duration > 0) return track.duration;
+  return Number.isFinite(audio.duration) ? audio.duration : 0;
+}
+
+function playbackTime() {
+  return (playbackOffset || 0) + (audio.currentTime || 0);
+}
+
+function seekPlayback(seconds, resume = !audio.paused) {
+  if (!audio.src) return;
+  const duration = playbackDuration();
+  const target = clamp(seconds, 0, duration || Infinity);
+  const track = state.queue[state.queueIndex];
+  const online = track?.source_id && !track.relative_path;
+  const ranges = audio.seekable;
+  const canSeek = Number.isFinite(audio.duration) && ranges.length &&
+    target >= ranges.start(0) && target <= ranges.end(ranges.length - 1);
+  if (online && (playbackOffset !== null || !canSeek)) {
+    clearCrossfade();
+    playbackOffset = duration ? Math.min(target, Math.max(0, duration - 0.25)) : target;
+    audio.src = `${streamUrl(track)}?start=${playbackOffset.toFixed(3)}`;
+    audio.load();
+  } else {
+    audio.currentTime = target;
+  }
+  if (resume && audio.paused) audio.play().catch(() => {});
   updateTimeline();
 }
 
@@ -2329,10 +2559,18 @@ function schedulePoll() {
 }
 
 async function loadJobs(silent = false) {
+  const request = ++state.jobsRequest;
   try {
     const jobs = await api("/api/jobs?limit=50");
+    if (request !== state.jobsRequest) return;
+    const statuses = new Map(jobs.map((job) => [job.id, job.status]));
+    for (const id of state.expandedJobs) {
+      if (!statuses.has(id)) closeJobDetail(id);
+    }
+    const previousStatuses = state.previousJobStatuses;
+    state.previousJobStatuses = statuses;
     for (const job of jobs) {
-      const previous = state.previousJobStatuses.get(job.id);
+      const previous = previousStatuses.get(job.id);
       if (previous && previous !== job.status && ["done", "partial"].includes(job.status)) {
         state.libraryDirty = true;
         showToast(
@@ -2343,7 +2581,6 @@ async function loadJobs(silent = false) {
         if (state.view !== "downloads") loadLibrary(true);
         loadPlaylists();
       }
-      state.previousJobStatuses.set(job.id, job.status);
     }
 
     state.jobs = jobs;
@@ -2353,35 +2590,49 @@ async function loadJobs(silent = false) {
       state.jobsSignature = signature;
       renderJobs();
     }
-    schedulePoll();
-
     for (const jobId of state.expandedJobs) {
       const job = state.jobs.find((item) => item.id === jobId);
-      if (job && (job.status === "running" || job.status === "pending")) {
+      if (request !== state.jobsRequest) break;
+      if (job && (job.status === "running" || job.status === "pending" ||
+          previousStatuses.get(jobId) !== job.status || !state.jobDetails.has(jobId))) {
         await loadJobDetail(jobId);
       }
     }
+    if (request === state.jobsRequest) schedulePoll();
   } catch (error) {
     if (!silent) showToast(error.message);
   }
 }
 
 async function loadJobDetail(jobId) {
+  if (!state.expandedJobs.has(jobId)) return;
+  const request = Symbol();
+  state.jobDetailRequests.set(jobId, request);
   try {
     const detail = await api(`/api/jobs/${jobId}`);
+    if (state.jobDetailRequests.get(jobId) !== request) return;
     const signature = (detail.tracks || []).map((track) => track.status).join(",");
     const changed = state.jobDetailSignatures.get(jobId) !== signature;
     state.jobDetails.set(jobId, detail);
     state.jobDetailSignatures.set(jobId, signature);
-    if (changed && state.expandedJobs.has(jobId)) renderJobs();
+    if (changed) renderJobs();
   } catch (error) {
-    showToast(error.message);
+    if (state.jobDetailRequests.get(jobId) === request) showToast(error.message);
+  } finally {
+    if (state.jobDetailRequests.get(jobId) === request) state.jobDetailRequests.delete(jobId);
   }
+}
+
+function closeJobDetail(jobId) {
+  state.expandedJobs.delete(jobId);
+  state.jobDetails.delete(jobId);
+  state.jobDetailSignatures.delete(jobId);
+  state.jobDetailRequests.delete(jobId);
 }
 
 function toggleJob(jobId) {
   if (state.expandedJobs.has(jobId)) {
-    state.expandedJobs.delete(jobId);
+    closeJobDetail(jobId);
   } else {
     state.expandedJobs.add(jobId);
     if (!state.jobDetails.has(jobId)) loadJobDetail(jobId);
@@ -2392,6 +2643,7 @@ function toggleJob(jobId) {
 async function retryJob(jobId) {
   try {
     await api(`/api/jobs/${jobId}/retry`, { method: "POST" });
+    state.jobDetailRequests.delete(jobId);
     state.jobDetails.delete(jobId);
     state.jobDetailSignatures.delete(jobId);
     await loadJobs();
@@ -2404,13 +2656,18 @@ async function deleteJob(jobId) {
   if (!window.confirm(t("jobs.deleteConfirm"))) return;
   try {
     await api(`/api/jobs/${jobId}`, { method: "DELETE" });
-    state.expandedJobs.delete(jobId);
-    state.jobDetails.delete(jobId);
-    state.jobDetailSignatures.delete(jobId);
+    closeJobDetail(jobId);
     await loadJobs();
   } catch (error) {
     showToast(error.message);
   }
+}
+
+function importSource(url) {
+  return api("/api/import", {
+    method: "POST",
+    body: JSON.stringify({ url, audio_format: $("#format").value || null }),
+  });
 }
 
 async function submitImport(event) {
@@ -2425,12 +2682,8 @@ async function submitImport(event) {
   button.textContent = t("downloads.submitting");
 
   try {
-    const job = await api("/api/import", {
-      method: "POST",
-      body: JSON.stringify({ url, audio_format: $("#format").value || null }),
-    });
+    await importSource(url);
     input.value = "";
-    state.jobDetails.set(job.id, job);
     await loadJobs();
   } catch (error) {
     const node = $("#error");
@@ -3114,7 +3367,6 @@ async function runSettingsImport() {
       state.expandedJobs.add(result.job_id);
       switchView("downloads");
       await loadJobs();
-      await loadJobDetail(result.job_id);
     }
 
     await loadPlaylists();
@@ -3152,14 +3404,22 @@ window.addEventListener("popstate", (event) => {
   historyLock = false;
 });
 
+function syncSearchView() {
+  $("#view-online").hidden = !onlineQuery;
+  $("#view-tracks").hidden = Boolean(onlineQuery) ||
+    (state.view !== "library" && state.view !== "playlist");
+}
+
 function switchView(view) {
+  clearSearchRequest();
+  $("#search").value = "";
   state.view = view;
+  syncSearchView();
 
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
   });
 
-  $("#view-tracks").hidden = view !== "library" && view !== "playlist";
   $("#view-downloads").hidden = view !== "downloads";
   $("#view-playlists").hidden = view !== "playlists";
   $("#view-settings").hidden = view !== "settings";
@@ -3195,11 +3455,35 @@ function switchView(view) {
   }
 }
 
+let updateChecking = false;
+let updateInstalling = false;
+
 async function checkForUpdates() {
+  if (updateChecking || updateInstalling) return;
+  updateChecking = true;
   try {
-    renderUpdateBadge(await api("/api/update"));
+    const info = await api("/api/update");
+    if (updateInstalling) return;
+    if (!info.update_available || !window.__TAURI__?.core?.invoke) {
+      renderUpdateBadge(info);
+      return;
+    }
+
+    const ready = state.updateInfo?.installVersion ? state.updateInfo : null;
+    if (ready?.installVersion === String(info.latest).replace(/^v/i, "")) return;
+    renderUpdateBadge({ ...info, downloading: true });
+
+    try {
+      const version = await tauriInvoke("prepare_desktop_update");
+      renderUpdateBadge(version ? { ...info, latest: version, installVersion: version } : info);
+    } catch (error) {
+      console.warn("Could not prepare desktop update", error);
+      renderUpdateBadge(ready || info);
+    }
   } catch {
-    /* нет связи с сервером — молчим, бейдж просто останется скрытым */
+    /* A failed check can be retried on the next poll. */
+  } finally {
+    updateChecking = false;
   }
 }
 
@@ -3215,14 +3499,37 @@ function renderUpdateBadge(info) {
   }
 
   const version = String(info.latest || "").replace(/^v/i, "");
-  $("#update-badge-text").textContent = version
-    ? t("update.badgeVersion", { version })
-    : t("update.badge");
-  badge.href = info.url || RELEASES_URL;
-  badge.title = version
-    ? t("update.titleVersion", { version })
-    : t("update.title");
+  const status = updateInstalling ? "update.installing" : info.downloading ? "update.downloading" : null;
+  badge.disabled = Boolean(status);
+  $("#update-badge-text").textContent = status
+    ? t(status)
+    : version ? t("update.badgeVersion", { version }) : t("update.badge");
+  if (status) badge.title = t(status);
+  else if (info.installVersion) badge.title = t("update.installTitle", { version });
+  else badge.title = version ? t("update.titleVersion", { version }) : t("update.title");
   badge.hidden = false;
+}
+
+async function activateUpdate() {
+  const info = state.updateInfo;
+  if (!info?.update_available || info.downloading || updateInstalling) return;
+  if (!info.installVersion) {
+    showToast(t("update.opening"));
+    window.location.assign(info.url || RELEASES_URL);
+    return;
+  }
+
+  updateInstalling = true;
+  renderUpdateBadge(info);
+  try {
+    await tauriInvoke("install_desktop_update", { version: info.installVersion });
+  } catch (error) {
+    console.warn("Could not install desktop update", error);
+    updateInstalling = false;
+    renderUpdateBadge(info);
+    showToast(t("update.failed"));
+    checkForUpdates();
+  }
 }
 
 function setupMediaSession() {
@@ -3234,10 +3541,10 @@ function setupMediaSession() {
     previoustrack: () => prevTrack(),
     nexttrack: () => nextTrack(),
     seekbackward: (details) => {
-      audio.currentTime = Math.max(0, audio.currentTime - (details.seekOffset || 5));
+      seekPlayback(playbackTime() - (details.seekOffset || 5));
     },
     seekforward: (details) => {
-      audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (details.seekOffset || 5));
+      seekPlayback(playbackTime() + (details.seekOffset || 5));
     },
   };
 
@@ -3262,16 +3569,15 @@ function togglePlay() {
 function bindSeek(node) {
   node.addEventListener("input", () => {
     state.seeking = true;
-    const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+    const duration = playbackDuration();
     const ratio = Number(node.value) / 1000;
     renderTimeline(ratio, ratio * duration);
   });
 
   node.addEventListener("change", () => {
-    const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
-    if (duration) audio.currentTime = (Number(node.value) / 1000) * duration;
     state.seeking = false;
-    updateTimeline();
+    const duration = playbackDuration();
+    if (duration) seekPlayback((Number(node.value) / 1000) * duration);
   });
 }
 
@@ -3343,7 +3649,7 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.code !== "Escape") return;
+    if (event.code !== "Escape" || event.isComposing || composingSearch) return;
     if (nameDialogResolve) {
       closeNameDialog(null);
       return;
@@ -3356,10 +3662,41 @@ function bindEvents() {
       exitZen();
       return;
     }
-    if (state.fullscreen) setFullscreen(false);
+    if (state.fullscreen) {
+      setFullscreen(false);
+    } else if (onlineQuery) {
+      event.preventDefault();
+      $("#search").value = "";
+      updateSearch();
+      $("#search").focus();
+    }
   });
 
-  $("#search").addEventListener("input", renderTracks);
+  $("#search").addEventListener("compositionstart", () => {
+    composingSearch = true;
+  });
+  $("#search").addEventListener("compositionend", () => {
+    composingSearch = false;
+    updateSearch();
+  });
+  $("#search").addEventListener("input", event => {
+    if (!event.isComposing && !composingSearch) updateSearch();
+  });
+  $("#search").addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing && !composingSearch) {
+      event.preventDefault();
+      updateSearch(true);
+    }
+  });
+  $("#online-results").addEventListener("click", onlineAction);
+  for (const type of ["pointerover", "focusin"]) {
+    $("#online-results").addEventListener(type, event => {
+      const row = event.target.closest("[data-play]");
+      if (!row || row.contains(event.relatedTarget)) return;
+      const source = row.closest("[data-search-group]").dataset.searchGroup;
+      prepareOnlineTrack(searchTracks[source].find(track => track.id === row.dataset.play));
+    });
+  }
   $("#play-all").addEventListener("click", playAll);
   $("#library-refresh").addEventListener("click", () => loadLibrary(true));
 
@@ -3388,9 +3725,7 @@ function bindEvents() {
     });
   });
 
-  $("#update-badge").addEventListener("click", () => {
-    showToast(t("update.opening"));
-  });
+  $("#update-badge").addEventListener("click", activateUpdate);
 
   $("#playlist-new").addEventListener("click", () => promptNewPlaylist());
   $("#settings-music-save").addEventListener("click", saveMusicDir);
@@ -3526,11 +3861,7 @@ function bindEvents() {
     if (!Number.isFinite(time)) return;
 
     state.lyricsUserScrollUntil = 0;
-    audio.currentTime = time;
-    if (audio.paused && audio.src) {
-      audio.play().catch(() => {});
-    }
-    updateTimeline();
+    seekPlayback(time, true);
     syncLyricsProgress(true);
   });
 
@@ -3604,15 +3935,30 @@ function bindEvents() {
     onCurrent("timeupdate", () => {
       if (!state.seeking) updateTimeline();
       updateCrossfade();
+      const duration = playbackDuration();
+      if (!state.shuffle && state.repeat !== "one" && duration && duration - playbackTime() <= 15) {
+        const index = nextQueueIndex(true);
+        const next = index === state.queueIndex ? null : state.queue[index];
+        if (next?.source_id && next.id !== preparedNextId) {
+          preparedNextId = next.id;
+          prepareOnlineTrack(next);
+        }
+      }
     });
     onCurrent("loadedmetadata", syncAudioDuration);
+    element.addEventListener("ended", () => {
+      if (element === spareAudio && crossfade?.start != null) clearCrossfade();
+    });
     element.addEventListener("waiting", () => {
       if (element !== audio && crossfade?.start != null) interruptCrossfade();
     });
     element.addEventListener("error", () => {
       if (element === audio && element.src) {
         clearCrossfade();
-        showToast(t("error.playFile"));
+        const track = currentTrack();
+        showToast(track?.source_id && !track.relative_path
+          ? t("online.playError", { source: onlineSources[track.source], title: track.title })
+          : t("error.playFile"));
       } else if (element === spareAudio) {
         interruptCrossfade();
       }
@@ -3645,10 +3991,10 @@ function bindEvents() {
       if (!audio.src) playAll();
       else if (audio.paused) audio.play();
       else audio.pause();
-    } else if (event.code === "ArrowRight" && audio.duration) {
-      audio.currentTime = Math.min(audio.duration, audio.currentTime + 5);
+    } else if (event.code === "ArrowRight" && playbackDuration()) {
+      seekPlayback(playbackTime() + 5);
     } else if (event.code === "ArrowLeft") {
-      audio.currentTime = Math.max(0, audio.currentTime - 5);
+      seekPlayback(playbackTime() - 5);
     } else if (event.code === "KeyN") {
       nextTrack();
     } else if (event.code === "KeyP") {

@@ -121,6 +121,19 @@ New-NetFirewallRule -DisplayName "SoundTube LAN" -Direction Inbound -Protocol TC
 
 Everything ships through **[GitHub Releases](https://github.com/Denisplokhikh/SoundTube/releases/latest)**. CI builds desktop packages and attaches the third-party sources and licenses to a draft. The draft is published after the packages are verified.
 
+Signed Windows and Linux packages download new desktop releases in the background. Click **Update** once the package is ready to install it and restart SoundTube. Linux system packages may ask for administrator approval. Install the first build with updater support manually.
+
+<details>
+<summary>Configure update signing for desktop releases</summary>
+
+Generate a signing key once with `npm run tauri signer generate -- --write-keys ~/.tauri/soundtube.key`. Keep a secure backup of the private key for future releases.
+
+In the repository's **Settings → Secrets and variables → Actions**, set the variable `TAURI_UPDATER_PUBLIC_KEY` to the contents of the `.pub` file. Set the secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key file. If you set a password, add it as the `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secret.
+
+The desktop release workflow signs the installers and adds `latest.json` to the draft after both builds finish. Publish the release as the latest stable desktop release after the manifest job succeeds.
+
+</details>
+
 ### 🪟 Windows
 
 | File | What it is |
