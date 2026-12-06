@@ -90,6 +90,21 @@ class LibraryResponse(BaseModel):
     entries: list[LibraryEntry]
 
 
+class SimilarTrack(BaseModel):
+    title: str
+    artist: str
+    match: float = 0
+    in_library: bool = False
+    path: str | None = None
+    track: dict | None = None
+
+
+class SimilarResponse(BaseModel):
+    title: str
+    artist: str
+    items: list[SimilarTrack]
+
+
 class PlaylistSummary(BaseModel):
     id: str
     name: str

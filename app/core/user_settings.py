@@ -50,15 +50,14 @@ def apply_saved_settings() -> None:
     """
     saved = _read_saved()
     raw = saved.get("music_dir")
-    if not raw:
-        return
-    try:
-        candidate = Path(str(raw).strip()).expanduser()
-        candidate.mkdir(parents=True, exist_ok=True)
-    except (OSError, ValueError):
-        return
-    settings.music_dir = candidate
-    invalidate_cache()
+    if raw:
+        try:
+            candidate = Path(str(raw).strip()).expanduser()
+            candidate.mkdir(parents=True, exist_ok=True)
+            settings.music_dir = candidate
+            invalidate_cache()
+        except (OSError, ValueError):
+            pass
 
 
 def set_music_dir(raw: str) -> Path:

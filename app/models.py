@@ -113,6 +113,20 @@ class Playlist(Base):
     )
 
 
+class ExternalCache(Base):
+    """Кэш ответов внешних API: рекомендаций и онлайн-поиска.
+
+    Ключ — нормализованный запрос, значение — JSON. Строки с истёкшим
+    `expires_at` удаляются при чтении.
+    """
+
+    __tablename__ = "external_cache"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
 class PlaylistTrack(Base):
     __tablename__ = "playlist_tracks"
     __table_args__ = (

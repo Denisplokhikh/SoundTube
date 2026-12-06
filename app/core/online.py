@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from starlette.responses import StreamingResponse
 
 from app.config import settings
+from app.core import text_match
 from app.core.ytdlp import base_options
 
 Source = Literal["youtube", "soundcloud"]
@@ -74,6 +75,22 @@ def _search(source: Source, query: str, interval: int) -> list[dict]:
 
 def search(source: Source, query: str) -> list[dict]:
     return _search(source, query, int(time.monotonic() // 120))
+
+
+def best_match(results: list[dict], artist: str, title: str) -> dict | None:
+    """Выбирает из выдачи поиска наиболее похожий на искомый трек."""
+    best: dict | None = None
+    best_score = 0.0
+    for row in results:
+        if not row.get("source_id") or not row.get("title"):
+            continue
+        title_score = text_match.similarity(title, row["title"])
+        row_artist = row.get("artist") or ""
+        artist_score = text_match.similarity(artist, row_artist) if row_artist else 0.0
+        score = title_score * 0.7 + artist_score * 0.3
+        if score > best_score:
+            best, best_score = row, score
+    return best if best is not None and best_score >= 0.55 else None
 
 
 def resolve_audio(source: Source, url: str) -> dict:

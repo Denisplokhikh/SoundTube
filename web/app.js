@@ -47,6 +47,16 @@ const MESSAGES = {
     "online.queued": "В очереди загрузок",
     "online.failed": "Ошибка поиска. Повторить",
     "online.playError": "{source} не предоставил аудио для «{title}». Нажмите на трек, чтобы повторить.",
+    "similar.defaultTitle": "Похожие",
+    "similar.title": "Похожие на «{title}»",
+    "similar.back": "Назад",
+    "similar.loading": "Ищу похожие…",
+    "similar.empty": "Похожих треков не найдено",
+    "similar.missing": "Не найдено онлайн",
+    "similar.manual": "Искать вручную",
+    "similar.inLibrary": "В библиотеке",
+    "similar.download": "Скачать",
+    "similar.failed": "Не удалось загрузить похожие",
     "library.rescan": "Пересканировать папку",
     "library.export": "Экспорт библиотеки для телефона",
     "sync.exported": "Экспортировано треков: {count}. Файл: {path}",
@@ -206,6 +216,7 @@ const MESSAGES = {
     "jobs.deleteConfirm": "Удалить задачу из списка? Скачанные файлы останутся.",
     "menu.addToPlaylist": "Добавить в плейлист",
     "menu.newPlaylist": "+ Новый плейлист",
+    "menu.similar": "Показать похожие",
     "menu.deleteFromDisk": "Удалить с диска",
     "status.pending": "в очереди",
     "status.running": "качает",
@@ -257,6 +268,16 @@ const MESSAGES = {
     "online.queued": "Added to downloads",
     "online.failed": "Search failed. Retry",
     "online.playError": "{source} could not play “{title}”. Select the track to retry.",
+    "similar.defaultTitle": "Similar tracks",
+    "similar.title": "Similar to “{title}”",
+    "similar.back": "Back",
+    "similar.loading": "Looking for similar tracks…",
+    "similar.empty": "No similar tracks found",
+    "similar.missing": "Not found online",
+    "similar.manual": "Search manually",
+    "similar.inLibrary": "In library",
+    "similar.download": "Download",
+    "similar.failed": "Could not load similar tracks",
     "library.rescan": "Rescan folder",
     "library.export": "Export library for phone",
     "sync.exported": "Exported {count} tracks. File: {path}",
@@ -416,6 +437,7 @@ const MESSAGES = {
     "jobs.deleteConfirm": "Delete this task from the list? Downloaded files will stay.",
     "menu.addToPlaylist": "Add to playlist",
     "menu.newPlaylist": "+ New playlist",
+    "menu.similar": "Show similar",
     "menu.deleteFromDisk": "Delete from disk",
     "status.pending": "queued",
     "status.running": "downloading",
@@ -572,6 +594,12 @@ function applyLanguage() {
   syncVolumeUI();
   syncCrossfadeSettings();
   if (state.updateInfo !== null) renderUpdateBadge(state.updateInfo);
+
+  if (similarOpen && similarSeed) {
+    $("#similar-title").textContent = t("similar.title", { title: similarSeed.title });
+    $("#similar-subtitle").textContent = similarSeed.artist || "";
+    renderSimilarList();
+  }
 
   $("#tracks-title").textContent = state.view === "playlist" ? state.playlistName : t("views.library");
   if (state.view === "playlist") updatePlaylistSubtitle();
@@ -763,6 +791,12 @@ let librarySearchLimit = LIBRARY_SEARCH_PAGE_SIZE;
 let preparedNextId;
 const savingOnline = new Set();
 const searchTracks = {};
+let similarOpen = false;
+let similarSeed = null;
+let similarItems = [];
+let similarRequest = null;
+let similarGeneration = 0;
+let similarOriginScroll = 0;
 
 function prepareOnlineTrack(track) {
   if (!track?.source_id || track.relative_path) return;
@@ -835,6 +869,7 @@ function clearSearchRequest() {
 }
 
 function updateSearch(immediate = false) {
+  closeSimilar();
   const query = $("#search").value.trim();
   if (query === onlineQuery) {
     if (immediate && onlineSearchTimer !== null) {
@@ -899,6 +934,169 @@ async function onlineAction(event) {
   }
 }
 
+function similarMessage(text, isError = false) {
+  return `<p class="similar-message${isError ? " is-error" : ""}">${esc(text)}</p>`;
+}
+
+function closeSimilar({ restore = true } = {}) {
+  if (!similarOpen) return;
+  similarOpen = false;
+  similarGeneration += 1;
+  similarRequest?.abort();
+  similarRequest = null;
+  similarSeed = null;
+  similarItems = [];
+  $("#similar-list").innerHTML = "";
+  $("#view-similar").hidden = true;
+  if (restore) {
+    syncSearchView();
+    $(".main").scrollTop = similarOriginScroll;
+  }
+}
+
+async function openSimilar(track) {
+  if (!track?.relative_path) return;
+  closeTrackMenu();
+  closeSimilar({ restore: false });
+
+  similarOpen = true;
+  similarSeed = track;
+  similarItems = [];
+  similarOriginScroll = $(".main").scrollTop;
+  similarGeneration += 1;
+  const generation = similarGeneration;
+
+  $("#similar-title").textContent = t("similar.title", { title: track.title });
+  $("#similar-subtitle").textContent = track.artist || "";
+  $("#similar-list").innerHTML = similarMessage(t("similar.loading"));
+  syncSearchView();
+  $(".main").scrollTop = 0;
+
+  similarRequest = new AbortController();
+  try {
+    const query = new URLSearchParams({ path: track.relative_path, limit: "20" });
+    const data = await api(`/api/similar?${query}`, { signal: similarRequest.signal });
+    if (generation !== similarGeneration) return;
+
+    similarItems = (data.items || []).map((item) => ({
+      ...item,
+      state: item.in_library ? "local" : item.track ? "ready" : "missing",
+    }));
+    if (!similarItems.length) {
+      $("#similar-list").innerHTML = similarMessage(t("similar.empty"));
+      return;
+    }
+    renderSimilarList();
+  } catch (error) {
+    if (generation !== similarGeneration || error.name === "AbortError") return;
+    $("#similar-list").innerHTML = `${similarMessage(t("similar.failed"), true)}
+      <p class="similar-message"><small>${esc(error.message)}</small></p>`;
+  }
+}
+
+function similarRow(item, index) {
+  if (item.state === "local" && !state.tracks.some((track) => track.relative_path === item.path)) {
+    item.state = "missing";
+  }
+
+  const local =
+    item.state === "local"
+      ? state.tracks.find((track) => track.relative_path === item.path)
+      : null;
+  const track = item.state === "ready" ? item.track : local;
+  const current = track && track.id === state.currentId ? " current" : "";
+  const title = esc(track?.title || item.title);
+  const artist = esc(track?.artist || item.artist || "");
+  const cover = track
+    ? `<img src="${esc(artworkUrl(track))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+    : `<span class="similar-cover" aria-hidden="true"></span>`;
+
+  let right = "";
+  let action = "";
+  if (item.state === "local") {
+    right = `<span class="similar-badge">${esc(t("similar.inLibrary"))}</span>`;
+  } else if (item.state === "ready") {
+    right = `<span>${item.track.duration ? esc(formatTime(item.track.duration)) : ""}</span>`;
+    action = `<button type="button" class="ghost" data-similar-download="${index}" ${
+      savingOnline.has(item.track.id) ? "disabled" : ""
+    }>${esc(t("similar.download"))}</button>`;
+  } else {
+    right = `<span class="similar-status">${esc(t("similar.missing"))}</span>`;
+    action = `<button type="button" class="ghost small" data-similar-manual="${index}">${esc(
+      t("similar.manual"),
+    )}</button>`;
+  }
+
+  const disabled = item.state === "missing" ? " disabled" : "";
+  return `<div class="online-row">
+    <button type="button" class="online-play${current}" data-similar-play="${index}"${disabled}>
+      ${cover}
+      <span class="online-meta"><strong>${title}</strong><small>${artist}</small></span>
+      ${right}
+    </button>${action}
+  </div>`;
+}
+
+function renderSimilarList() {
+  if (!similarItems.length) return;
+  $("#similar-list").innerHTML = similarItems.map(similarRow).join("");
+}
+
+function playSimilar(index) {
+  const item = similarItems[index];
+  if (!item) return;
+  if (item.state === "local") {
+    const tracks = similarItems
+      .filter((entry) => entry.state === "local")
+      .map((entry) => state.tracks.find((track) => track.relative_path === entry.path))
+      .filter(Boolean);
+    const track = tracks.find((entry) => entry.relative_path === item.path);
+    if (track) playFromList(track.id, tracks);
+    return;
+  }
+  if (item.state === "ready") {
+    const tracks = similarItems
+      .filter((entry) => entry.state === "ready" && entry.track)
+      .map((entry) => entry.track);
+    playFromList(item.track.id, tracks);
+  }
+}
+
+async function downloadSimilar(index) {
+  const item = similarItems[index];
+  if (item?.state !== "ready" || savingOnline.has(item.track.id)) return;
+  savingOnline.add(item.track.id);
+  renderSimilarList();
+  try {
+    await importSource(item.track.source_url);
+    showToast(t("online.queued"));
+    await loadJobs();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    savingOnline.delete(item.track.id);
+    if (similarOpen) renderSimilarList();
+  }
+}
+
+function manualSimilar(index) {
+  const item = similarItems[index];
+  if (!item) return;
+  $("#search").value = `${item.artist} ${item.title}`.trim();
+  closeSimilar({ restore: false });
+  updateSearch(true);
+  $("#search").focus();
+}
+
+function similarAction(event) {
+  const play = event.target.closest("[data-similar-play]");
+  if (play) return playSimilar(Number(play.dataset.similarPlay));
+  const download = event.target.closest("[data-similar-download]");
+  if (download) return downloadSimilar(Number(download.dataset.similarDownload));
+  const manual = event.target.closest("[data-similar-manual]");
+  if (manual) return manualSimilar(Number(manual.dataset.similarManual));
+}
+
 function emptyState(title, hint = "") {
   return `<div class="empty"><strong>${esc(title)}</strong>${esc(hint)}</div>`;
 }
@@ -907,6 +1105,7 @@ let virtualRange = { start: -1, end: -1 };
 let pendingScrollUpdate = false;
 
 function renderTracks() {
+  if (similarOpen) return;
   if (onlineQuery) {
     renderLibrarySearch();
     for (const source of Object.keys(onlineSources)) renderOnlineGroup(source);
@@ -943,7 +1142,7 @@ function setMobileRowHeight(height) {
 }
 
 function updateVisibleRows(force = false) {
-  if (onlineQuery) return;
+  if (onlineQuery || similarOpen) return;
   const container = $("#track-list");
   const list = state.visible;
   if (!list.length) {
@@ -3063,6 +3262,10 @@ function openTrackMenu(button, trackId) {
       t("menu.newPlaylist"),
     )}</button>
     <div class="menu-sep"></div>
+    <button class="menu-item" type="button" role="menuitem" data-similar="${esc(track.id)}">${esc(
+      t("menu.similar"),
+    )}</button>
+    <div class="menu-sep"></div>
     <button class="menu-item danger" type="button" role="menuitem" data-delete-disk="${esc(track.id)}">${esc(
       t("menu.deleteFromDisk"),
     )}</button>
@@ -3109,6 +3312,7 @@ function renderSettings() {
   $("#settings-music-current").textContent = data.music_dir;
   const input = $("#settings-music-dir");
   if (document.activeElement !== input) input.value = data.music_dir;
+
   for (const button of document.querySelectorAll("[data-lang-choice]")) {
     button.classList.toggle("active", button.dataset.langChoice === state.lang);
   }
@@ -3405,12 +3609,14 @@ window.addEventListener("popstate", (event) => {
 });
 
 function syncSearchView() {
-  $("#view-online").hidden = !onlineQuery;
-  $("#view-tracks").hidden = Boolean(onlineQuery) ||
+  $("#view-online").hidden = !onlineQuery || similarOpen;
+  $("#view-similar").hidden = !similarOpen;
+  $("#view-tracks").hidden = Boolean(onlineQuery) || similarOpen ||
     (state.view !== "library" && state.view !== "playlist");
 }
 
 function switchView(view) {
+  closeSimilar({ restore: false });
   clearSearchRequest();
   $("#search").value = "";
   state.view = view;
@@ -3664,6 +3870,8 @@ function bindEvents() {
     }
     if (state.fullscreen) {
       setFullscreen(false);
+    } else if (similarOpen) {
+      closeSimilar();
     } else if (onlineQuery) {
       event.preventDefault();
       $("#search").value = "";
@@ -3689,6 +3897,8 @@ function bindEvents() {
     }
   });
   $("#online-results").addEventListener("click", onlineAction);
+  $("#similar-list").addEventListener("click", similarAction);
+  $("#similar-back").addEventListener("click", () => closeSimilar());
   for (const type of ["pointerover", "focusin"]) {
     $("#online-results").addEventListener(type, event => {
       const row = event.target.closest("[data-play]");
@@ -3800,7 +4010,7 @@ function bindEvents() {
       return;
     }
 
-    const item = event.target.closest("[data-add-to], [data-new-playlist], [data-delete-disk]");
+    const item = event.target.closest("[data-add-to], [data-new-playlist], [data-similar], [data-delete-disk]");
     if (!item) return;
 
     const trackId = menu.dataset.track;
@@ -3811,6 +4021,9 @@ function bindEvents() {
       if (track) addTrackToPlaylist(item.dataset.addTo, track);
     } else if (item.dataset.newPlaylist) {
       promptNewPlaylist(trackId);
+    } else if (item.dataset.similar) {
+      const track = state.tracks.find((entry) => entry.id === item.dataset.similar);
+      if (track) openSimilar(track);
     } else if (item.dataset.deleteDisk) {
       deleteTrack(item.dataset.deleteDisk);
     }

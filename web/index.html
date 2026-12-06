@@ -264,6 +264,30 @@
             </section>
           </div>
         </section>
+        <section id="view-similar" class="view" hidden>
+          <header class="view-head">
+            <div class="view-title similar-head">
+              <button
+                id="similar-back"
+                class="ghost small"
+                type="button"
+                data-i18n-title="similar.back"
+                data-i18n-aria-label="similar.back"
+                title="Назад"
+                aria-label="Назад"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 5l-7 7 7 7" />
+                </svg>
+              </button>
+              <div>
+                <h1 id="similar-title" data-i18n="similar.defaultTitle">Похожие</h1>
+                <p class="sub" id="similar-subtitle"></p>
+              </div>
+            </div>
+          </header>
+          <div id="similar-list"></div>
+        </section>
         <section id="view-tracks" class="view">
           <header class="view-head">
             <div class="view-title">

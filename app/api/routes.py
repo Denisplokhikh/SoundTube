@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from httpx import HTTPError
@@ -15,9 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import __version__
 from app.config import settings
-from app.core import lan_auth, online
+from app.core import lan_auth, online, similar
 from app.core.artwork import extract_cover
-from app.core.library import invalidate_cache, resolve_track_path, scan_library
+from app.core.library import (
+    invalidate_cache,
+    read_track_meta,
+    resolve_track_path,
+    scan_library,
+)
 from app.core.lyrics import get_track_lyrics, lookup_track_lyrics, lrc_path_for
 from app.core.runner import runner
 from app.core.sync_export import build_export, export_target
@@ -45,6 +51,8 @@ from app.schemas import (
     PlaylistSummary,
     SettingsOut,
     SettingsUpdate,
+    SimilarResponse,
+    SimilarTrack,
     SyncImportRequest,
     SyncImportResponse,
     TrackOut,
@@ -59,7 +67,7 @@ MAX_LIBRARY_ENTRIES = 5000
 # src-tauri/src/lib.rs и не переиспользует сервер с другим значением:
 # иначе новый интерфейс открывается поверх старого бэкенда без нужных роутов.
 # Меняйте вместе с константой в lib.rs.
-API_REVISION = 11
+API_REVISION = 12
 
 
 @router.get("/search")
@@ -88,6 +96,40 @@ async def online_stream(
         return await online.stream_audio(source, identifier, request.headers.get("range"), start=start)
     except (YoutubeDLError, OSError, HTTPError) as exc:
         raise HTTPException(502, f"{source}: не удалось открыть аудиопоток") from exc
+
+
+@router.get("/similar", response_model=SimilarResponse)
+async def similar_tracks(
+    path: str = Query(min_length=1, max_length=2048),
+    limit: int = Query(default=20, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+) -> SimilarResponse:
+    audio = resolve_track_path(path)
+    if audio is None:
+        raise HTTPException(404, "Трек не найден")
+    title, artist, album, _ = read_track_meta(audio, Path(path))
+    if not title.strip() or not artist.strip():
+        raise HTTPException(422, "У трека не заполнены название или исполнитель")
+
+    library = await asyncio.to_thread(scan_library, False)
+    sources = await sources_by_relative(session)
+    try:
+        rows = await similar.for_track(
+            session,
+            relative_path=path,
+            title=title,
+            artist=artist,
+            album=album or "",
+            source=sources.get(path),
+            sources=sources,
+            library=library,
+            limit=limit,
+        )
+    except (YoutubeDLError, OSError) as exc:
+        raise HTTPException(502, "Не удалось получить рекомендации") from exc
+
+    items = [SimilarTrack(**row) for row in rows]
+    return SimilarResponse(title=title, artist=artist, items=items)
 
 
 @router.get("/health")
@@ -617,14 +659,16 @@ async def read_settings() -> SettingsOut:
 
 @router.patch("/settings", response_model=SettingsOut)
 async def update_settings(payload: SettingsUpdate) -> SettingsOut:
-    """Меняет папку музыки. `music_dir: null` — сброс на значение по умолчанию."""
-    try:
-        if payload.music_dir is None:
-            user_settings.reset_music_dir()
-        else:
-            user_settings.set_music_dir(payload.music_dir)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    """Меняет настройки. `music_dir: null` — сброс на значение по умолчанию."""
+    if "music_dir" in payload.model_fields_set:
+        try:
+            if payload.music_dir is None:
+                user_settings.reset_music_dir()
+            else:
+                user_settings.set_music_dir(payload.music_dir)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     return await read_settings()
 
 
