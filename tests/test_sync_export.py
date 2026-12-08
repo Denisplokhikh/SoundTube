@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import httpx
 import pytest_asyncio
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.api.routes import router
 from app.config import settings
 from app.core.library import invalidate_cache
 from app.core.sources import remember_source
 from app.core.sync_export import build_export, export_target
+from app.db import get_session
 from app.models import Base, Job, Playlist, PlaylistTrack, Track
 
 
@@ -193,3 +198,69 @@ async def test_export_counts_files_without_known_source(session, tmp_path):
 
     assert payload["tracks"] == []
     assert payload["withoutSource"] == 1
+
+
+async def test_lan_export_streams_local_files_and_keeps_playlist_order(
+    session, tmp_path, monkeypatch
+):
+    online_path = "Artist/Online.mp3"
+    online_file = _file(tmp_path, online_path)
+    online_url = "https://youtu.be/dQw4w9WgXcQ"
+    await remember_source(session, file_path=online_file, url=online_url, platform="youtube")
+    local_paths = [f"Исполнитель/Трек {index:03d}.mp3" for index in range(152)]
+    for path in local_paths:
+        _file(tmp_path, path)
+    session.add(
+        Playlist(
+            name="Любимое",
+            items=[
+                PlaylistTrack(relative_path=path, position=position)
+                for position, path in enumerate([local_paths[1], online_path, local_paths[0]])
+            ],
+        )
+    )
+    await session.commit()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    (tmp_path / "Downloads").mkdir()
+
+    app = FastAPI()
+    app.include_router(router)
+
+    async def override_session():
+        yield session
+
+    app.dependency_overrides[get_session] = override_session
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/api/sync/export")
+        response.raise_for_status()
+        payload = response.json()
+        tracks = {track["relative_path"]: track for track in payload["tracks"]}
+        assert set(tracks) == {online_path, *local_paths}
+        assert payload["withoutSource"] == 0
+        assert tracks[online_path]["url"] == online_url
+
+        local_urls = {tracks[path]["url"] for path in local_paths}
+        assert len(local_urls) == len(local_paths)
+        assert all(url.startswith("https://soundtube-lan.invalid/") for url in local_urls)
+        assert all(tracks[path]["platform"] == "local" for path in local_paths)
+        assert payload["playlists"] == [
+            {
+                "name": "Любимое",
+                "tracks": [tracks[local_paths[1]]["url"], online_url, tracks[local_paths[0]]["url"]],
+            }
+        ]
+
+        audio = await client.get("/api/stream", params={"path": tracks[local_paths[0]]["relative_path"]})
+        assert audio.status_code == 200
+        assert audio.content == b"fake"
+
+        repeated = await client.get("/api/sync/export")
+        assert repeated.json()["tracks"] == payload["tracks"]
+
+        saved = await client.post("/api/sync/export")
+        saved.raise_for_status()
+        file_export = json.loads(Path(saved.json()["path"]).read_text(encoding="utf-8"))
+        assert [track["url"] for track in file_export["tracks"]] == [online_url]
+        assert file_export["withoutSource"] == len(local_paths)

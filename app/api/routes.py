@@ -67,7 +67,7 @@ MAX_LIBRARY_ENTRIES = 5000
 # src-tauri/src/lib.rs и не переиспользует сервер с другим значением:
 # иначе новый интерфейс открывается поверх старого бэкенда без нужных роутов.
 # Меняйте вместе с константой в lib.rs.
-API_REVISION = 14
+API_REVISION = 15
 
 
 @router.get("/search")
@@ -406,8 +406,8 @@ async def delete_track(path: str) -> Response:
 
 @router.get("/sync/export")
 async def export_library(session: AsyncSession = Depends(get_session)) -> Response:
-    """JSON-снимок библиотеки: телефон импортирует его и скачает недостающее."""
-    payload = await build_export(session)
+    """Снимок для LAN: телефон скачивает файлы по относительным путям."""
+    payload = await build_export(session, include_local_files=True)
     body = json.dumps(payload, ensure_ascii=False, indent=2)
     return Response(
         content=body,
@@ -420,7 +420,7 @@ async def export_library(session: AsyncSession = Depends(get_session)) -> Respon
 
 @router.post("/sync/export")
 async def save_library_export(session: AsyncSession = Depends(get_session)) -> dict:
-    """Сохраняет тот же снимок в «Загрузки» и возвращает путь к файлу.
+    """Сохраняет снимок для восстановления по ссылкам и возвращает путь к файлу.
 
     Нужен для десктопной оболочки: вебвью не обязана поддерживать скачивание
     по ссылке, а файл пользователю всё равно надо как-то перенести на телефон.

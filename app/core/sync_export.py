@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import socket
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,7 +19,7 @@ from app.models import Playlist
 SYNC_VERSION = 1
 
 
-async def build_export(session: AsyncSession) -> dict:
+async def build_export(session: AsyncSession, *, include_local_files: bool = False) -> dict:
     """Снимок библиотеки для телефона: ссылки, названия и плейлисты.
 
     Источник истины — файлы на диске, как и в самой библиотеке: трек, чья задача
@@ -35,23 +37,39 @@ async def build_export(session: AsyncSession) -> dict:
     exported_tracks: list[dict] = []
     seen_urls: set[str] = set()
     without_source = 0
+    library_key = (
+        f"{socket.gethostname()}\0{settings.music_dir.resolve()}"
+        if include_local_files
+        else ""
+    )
 
     for item in scan_library():
         source = sources.get(item.relative_path)
-        if source is None or not source.source_url:
-            without_source += 1
-            continue
-        if source.source_url in seen_urls:
+        if source is not None and source.source_url.strip():
+            url = source.source_url
+            platform = source.platform
+        else:
+            if not include_local_files:
+                without_source += 1
+                continue
+
+            # Android uses the URL as a track and playlist key. It downloads
+            # the audio by relative_path, so this address never needs to resolve.
+            key = hashlib.sha256(f"{library_key}\0{item.relative_path}".encode()).hexdigest()
+            url = f"https://soundtube-lan.invalid/{key}"
+            platform = "local"
+
+        if url in seen_urls:
             continue
 
-        seen_urls.add(source.source_url)
-        url_by_relative[item.relative_path] = source.source_url
+        seen_urls.add(url)
+        url_by_relative[item.relative_path] = url
         exported_tracks.append(
             {
-                "url": source.source_url,
-                "title": item.title or source.title,
-                "artist": item.artist or source.artist,
-                "platform": source.platform,
+                "url": url,
+                "title": item.title or (source.title if source else ""),
+                "artist": item.artist or (source.artist if source else ""),
+                "platform": platform,
                 "relative_path": item.relative_path,
                 # Размер файла в байтах: телефон не качает повторно то, что уже
                 # на диске, и честно оценивает место до начала синхронизации.
@@ -67,7 +85,7 @@ async def build_export(session: AsyncSession) -> dict:
         "exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "tracks": exported_tracks,
         "playlists": await _export_playlists(session, url_by_relative),
-        # Файлы, у которых не осталось ссылки: скачать их на телефоне неоткуда.
+        # Файлы, пропущенные при экспорте для восстановления по ссылкам.
         "withoutSource": without_source,
     }
 
