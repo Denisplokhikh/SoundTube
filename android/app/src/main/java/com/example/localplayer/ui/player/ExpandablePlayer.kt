@@ -39,7 +39,7 @@ private const val FULL_FADE_START = 0.20f
 
 /** Размер обложки в свёрнутой плашке и её отступы. */
 private val MiniCoverSize = 48.dp
-private val MiniCoverStart = 24.dp
+private val MiniCoverStart = 28.dp
 
 /**
  * Единый контейнер плеера над нижней навигацией.

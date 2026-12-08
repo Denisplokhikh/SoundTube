@@ -64,7 +64,7 @@ fun TrackArtwork(
 
 /**
  * Модель для Coil: http(s)-ссылка, content/file-URI или путь к локальному файлу.
- * Публичная, потому что плеер по ней же вытягивает цвета обложки для фона.
+ * Общая для миниатюр и фона плеера.
  */
 internal fun artworkModel(raw: String?): Any? {
     val value = raw?.trim().orEmpty()

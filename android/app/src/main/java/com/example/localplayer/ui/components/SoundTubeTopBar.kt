@@ -1,6 +1,5 @@
 package com.example.localplayer.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,7 +31,6 @@ fun SoundTubeTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.background)
             .statusBarsPadding()
             .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
     ) {

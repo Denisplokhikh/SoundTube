@@ -6,9 +6,9 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-val Background = Color(0xFF10141C)
-val Surface = Color(0xFF1A212D)
-val Border = Color(0xFF323D4D)
+val Background = Color(0xFF08090A)
+val Surface = Color(0xFF151617)
+val Border = Color(0xFF303133)
 val Primary = Color(0xFFA1F1CB)
 val OnPrimary = Color(0xFF10281F)
 val StatusGreen = Color(0xFF4ADE80)
@@ -16,11 +16,11 @@ val TextPrimary = Color(0xFFF3F6FC)
 val TextSecondary = Color(0xFFB3BDD0)
 
 // --- Производные оттенки: поля ввода, второстепенные кнопки, плеер ---
-val SurfaceInput = Color(0xFF202938)
-val SurfaceRaised = Color(0xFF253040)
-val BorderStrong = Color(0xFF516176)
-val PlayerSurface = Color(0xFF1B2533)
-val Divider = Color(0xFF2B3544)
+val SurfaceInput = Color(0xFF1C1D1F)
+val SurfaceRaised = Color(0xFF242527)
+val BorderStrong = Color(0xFF505254)
+val PlayerSurface = Color(0xFF17191B)
+val Divider = Color(0xFF27282A)
 val NavActive = Color(0xFF29473F)
 val ErrorRed = Color(0xFFCF766F)
 val WarnAmber = Color(0xFFCDB26A)

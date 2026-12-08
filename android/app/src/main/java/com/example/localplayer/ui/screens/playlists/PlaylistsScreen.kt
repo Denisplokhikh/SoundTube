@@ -1,6 +1,5 @@
 package com.example.localplayer.ui.screens.playlists
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -81,8 +80,7 @@ fun PlaylistsScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .background(colors.background),
+            .fillMaxSize(),
     ) {
         SoundTubeTopBar(
             title = stringResource(R.string.playlists_title),

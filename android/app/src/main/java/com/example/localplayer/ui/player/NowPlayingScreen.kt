@@ -75,6 +75,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.localplayer.R
 import com.example.localplayer.domain.model.RepeatMode
+import com.example.localplayer.ui.components.ArtworkBackdrop
 import com.example.localplayer.ui.components.AddToPlaylistDialog
 import com.example.localplayer.ui.components.EmptyState
 import com.example.localplayer.ui.components.ThinProgressBar
@@ -145,7 +146,8 @@ fun NowPlayingScreen(
         shareCurrentTrack(context, state.title, state.artist)
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(playerColors.background)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        ArtworkBackdrop(state.artworkUri, Modifier.matchParentSize())
         val density = LocalDensity.current
         val insets = WindowInsets.systemBars.asPaddingValues()
         val usableHeight = maxHeight -

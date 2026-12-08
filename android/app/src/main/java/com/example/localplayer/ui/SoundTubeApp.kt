@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,6 +65,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.localplayer.R
+import com.example.localplayer.ui.components.ArtworkBackdrop
 import com.example.localplayer.ui.components.glassSurface
 import com.example.localplayer.ui.navigation.Routes
 import com.example.localplayer.ui.player.ExpandablePlayerHost
@@ -136,7 +138,7 @@ fun SoundTubeApp(
     // не было прыжка при первом кадре.
     var navBarHeightPx by remember { mutableIntStateOf(0) }
     val systemBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val estimatedNavHeight = systemBarsBottom + 68.dp
+    val estimatedNavHeight = systemBarsBottom + 60.dp
     val backdrop = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) HazeState() else null
     }
@@ -182,59 +184,67 @@ fun SoundTubeApp(
 
         val bottomContentPadding = navHeight + miniReserve
 
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
+        Box(
             modifier = Modifier.fillMaxSize().then(
                 if (showChrome && backdrop != null) Modifier.haze(backdrop) else Modifier,
             ),
-            // Мгновенные переходы сохраняют один источник размытия при смене вкладки.
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None },
         ) {
-            composable(Routes.TRACKS) {
-                TracksScreen(
-                    bottomContentPadding = bottomContentPadding,
-                    onOpenDownloads = { navController.switchTab(Routes.DOWNLOADS) },
-                    onOpenSettings = openSettings,
-                    playerViewModel = playerViewModel,
-                )
+            if (showChrome) {
+                ArtworkBackdrop(player.artworkUri, Modifier.matchParentSize())
             }
 
-            composable(Routes.PLAYLISTS) {
-                PlaylistsScreen(
-                    bottomContentPadding = bottomContentPadding,
-                    onOpenPlaylist = { playlistId ->
-                        navController.navigate(Routes.playlistDetail(playlistId))
-                    },
-                    onOpenSettings = openSettings,
-                )
-            }
-
-            composable(Routes.DOWNLOADS) {
-                DownloadsScreen(
-                    bottomContentPadding = bottomContentPadding,
-                    onOpenSettings = openSettings,
-                    playerViewModel = playerViewModel,
-                )
-            }
-
-            composable(Routes.SETTINGS) {
-                SettingsScreen(onBack = { navController.popBackStack() })
-            }
-
-            composable(
-                route = Routes.PLAYLIST_DETAIL,
-                arguments = listOf(
-                    navArgument(Routes.ARG_PLAYLIST_ID) { type = NavType.StringType },
-                ),
+            NavHost(
+                navController = navController,
+                startDestination = startDestination,
+                modifier = Modifier.fillMaxSize(),
+                // Мгновенные переходы сохраняют один источник размытия при смене вкладки.
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
             ) {
-                PlaylistDetailScreen(
-                    onBack = { navController.popBackStack() },
-                    playerViewModel = playerViewModel,
-                )
+                composable(Routes.TRACKS) {
+                    TracksScreen(
+                        bottomContentPadding = bottomContentPadding,
+                        onOpenDownloads = { navController.switchTab(Routes.DOWNLOADS) },
+                        onOpenSettings = openSettings,
+                        playerViewModel = playerViewModel,
+                    )
+                }
+
+                composable(Routes.PLAYLISTS) {
+                    PlaylistsScreen(
+                        bottomContentPadding = bottomContentPadding,
+                        onOpenPlaylist = { playlistId ->
+                            navController.navigate(Routes.playlistDetail(playlistId))
+                        },
+                        onOpenSettings = openSettings,
+                    )
+                }
+
+                composable(Routes.DOWNLOADS) {
+                    DownloadsScreen(
+                        bottomContentPadding = bottomContentPadding,
+                        onOpenSettings = openSettings,
+                        playerViewModel = playerViewModel,
+                    )
+                }
+
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable(
+                    route = Routes.PLAYLIST_DETAIL,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_PLAYLIST_ID) { type = NavType.StringType },
+                    ),
+                ) {
+                    PlaylistDetailScreen(
+                        onBack = { navController.popBackStack() },
+                        playerViewModel = playerViewModel,
+                    )
+                }
             }
         }
 
@@ -314,14 +324,14 @@ private fun SoundTubeBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassSurface(RoundedCornerShape(24.dp), colors.playerSurface, backdrop = backdrop)
                 .selectableGroup()
-                .padding(5.dp),
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             tabs.forEach { tab ->
@@ -340,15 +350,15 @@ private fun SoundTubeBottomBar(
                         )
                         .heightIn(min = 48.dp)
                         .selectable(selected = selected, role = Role.Tab) { onSelect(tab.route) }
-                        .padding(horizontal = 2.dp, vertical = 6.dp),
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = null,
                         tint = contentColor,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = stringResource(tab.labelRes),

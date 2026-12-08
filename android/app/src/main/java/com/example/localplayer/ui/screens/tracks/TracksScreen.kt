@@ -1,6 +1,5 @@
 package com.example.localplayer.ui.screens.tracks
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,7 +98,6 @@ fun TracksScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.background)
             .imePadding(),
     ) {
         SoundTubeTopBar(

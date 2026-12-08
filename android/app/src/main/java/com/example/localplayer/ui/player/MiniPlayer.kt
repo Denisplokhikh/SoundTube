@@ -69,7 +69,7 @@ fun MiniPlayerContent(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .glassSurface(RoundedCornerShape(22.dp), colors.playerSurface, backdrop = backdrop),
     ) {
         // Тонкий прогресс — он же показывает, сколько осталось до конца трека.
