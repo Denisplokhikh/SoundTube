@@ -24,6 +24,7 @@ internal fun Modifier.glassSurface(
     fill: Color,
     edge: Color = Color.White,
     backdrop: HazeState? = null,
+    refract: Boolean = true,
 ): Modifier {
     val background = SoundTubeTheme.colors.background
     val highlight = remember {
@@ -42,7 +43,7 @@ internal fun Modifier.glassSurface(
     }
     val base = when {
         backdrop == null -> Modifier.background(fill)
-        Build.VERSION.SDK_INT >= 33 -> Modifier
+        refract && Build.VERSION.SDK_INT >= 33 -> Modifier
             .background(background)
             .refractedBackdrop(backdrop, shape)
             .background(fill.copy(alpha = 0.72f))
@@ -51,7 +52,7 @@ internal fun Modifier.glassSurface(
                 HazeStyle(
                     backgroundColor = background,
                     tint = HazeTint(fill.copy(alpha = 0.76f)),
-                    blurRadius = 12.dp,
+                    blurRadius = if (refract) 12.dp else 20.dp,
                     noiseFactor = 0f,
                     fallbackTint = HazeTint(fill),
                 )

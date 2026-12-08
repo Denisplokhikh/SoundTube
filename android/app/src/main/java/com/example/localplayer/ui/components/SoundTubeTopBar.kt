@@ -23,6 +23,7 @@ fun SoundTubeTopBar(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleDot: Color? = null,
+    compact: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -32,7 +33,12 @@ fun SoundTubeTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            .padding(
+                start = 8.dp,
+                end = if (compact) 8.dp else 16.dp,
+                top = if (compact) 4.dp else 12.dp,
+                bottom = if (compact) 2.dp else 12.dp,
+            ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             navigationIcon()
@@ -71,7 +77,7 @@ fun SoundTubeTopBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 6.dp),
                 content = actions,
             )
         }
