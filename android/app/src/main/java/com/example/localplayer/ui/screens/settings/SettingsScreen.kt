@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Autorenew
@@ -78,6 +76,7 @@ import com.example.localplayer.ui.components.SoundTubeIconButton
 import com.example.localplayer.ui.components.SoundTubeTopBar
 import com.example.localplayer.ui.components.describe
 import com.example.localplayer.ui.components.formatFileSize
+import com.example.localplayer.ui.components.glassSurface
 import com.example.localplayer.ui.theme.SoundTubeTheme
 import com.example.localplayer.ui.theme.ThemeMode
 
@@ -569,13 +568,11 @@ private fun SettingsDivider() {
 @Composable
 private fun SettingsIcon(icon: ImageVector) {
     val colors = SoundTubeTheme.colors
-    val shape = RoundedCornerShape(6.dp)
 
     Box(
         modifier = Modifier
             .size(32.dp)
-            .background(colors.surfaceRaised, shape)
-            .border(1.dp, colors.borderStrong, shape),
+            .glassSurface(MaterialTheme.shapes.small, colors.surfaceRaised),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

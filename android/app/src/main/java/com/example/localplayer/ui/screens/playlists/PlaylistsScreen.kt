@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import android.widget.Toast
@@ -53,6 +55,7 @@ fun PlaylistsScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlaylistsViewModel = hiltViewModel(),
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val colors = SoundTubeTheme.colors
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -95,7 +98,6 @@ fun PlaylistsScreen(
                 SoundTubeIconButton(
                     icon = Icons.Rounded.Settings,
                     contentDescription = stringResource(R.string.cd_settings),
-                    bordered = false,
                     size = 48.dp,
                     onClick = onOpenSettings,
                 )
@@ -107,7 +109,7 @@ fun PlaylistsScreen(
                 icon = Icons.AutoMirrored.Rounded.QueueMusic,
                 title = stringResource(R.string.playlists_empty_title),
                 message = stringResource(R.string.playlists_empty_message),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(bottom = bottomContentPadding),
                 action = {
                     SoundTubeButton(
                         text = stringResource(R.string.action_new_playlist),
@@ -119,7 +121,7 @@ fun PlaylistsScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (personal.isNotEmpty()) {

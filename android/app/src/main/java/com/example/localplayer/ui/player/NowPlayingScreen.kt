@@ -51,10 +51,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,8 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,8 +80,7 @@ import com.example.localplayer.ui.components.EmptyState
 import com.example.localplayer.ui.components.ThinProgressBar
 import com.example.localplayer.ui.components.TrackArtwork
 import com.example.localplayer.ui.components.formatDuration
-import com.example.localplayer.ui.theme.DarkSoundTubeColors
-import com.example.localplayer.ui.theme.LocalSoundTubeColors
+import com.example.localplayer.ui.components.glassSurface
 import com.example.localplayer.ui.theme.SoundTubeTheme
 import java.util.Locale
 
@@ -94,8 +89,6 @@ import java.util.Locale
  * название с круглой кнопкой, перемотка, управление, строка устройства и
  * нижняя карточка текста.
  *
- * Фон — градиент из доминирующего цвета обложки (см. [rememberPlayerPalette]),
- * поэтому текст здесь всегда белый: экран остаётся тёмным в любой теме.
  * Очередь и текст песни открываются нижними шторками, а свайп вниз по шапке
  * или обложке убирает лист обратно в мини-плеер.
  */
@@ -113,7 +106,6 @@ fun NowPlayingScreen(
     val lyricsState by playerViewModel.lyricsState.collectAsStateWithLifecycle()
     val playlists by playerViewModel.playlists.collectAsStateWithLifecycle()
     val notice by playerViewModel.notice.collectAsStateWithLifecycle()
-    val palette = rememberPlayerPalette(state.artworkUri)
     val context = LocalContext.current
 
     // Активная строка текста: пересчёт идёт по тику позиции, а перерисовку
@@ -135,46 +127,7 @@ fun NowPlayingScreen(
         }
     }
 
-    // Все компоненты плеера читают цвета темы, поэтому подменяем палитру на
-    // «тёмное стекло» с акцентом обложки — так шторки и пустые состояния
-    // выглядят так же, как основной экран.
-    val playerColors = remember(palette) {
-        DarkSoundTubeColors.copy(
-            background = palette.bottom,
-            surface = palette.middle,
-            surfaceInput = palette.middle,
-            surfaceRaised = Color.White.copy(alpha = 0.10f),
-            border = Color.White.copy(alpha = 0.14f),
-            borderStrong = Color.White.copy(alpha = 0.22f),
-            primary = palette.accent,
-            onPrimary = Color(0xFF0A1410),
-            statusGreen = palette.accent,
-            textPrimary = Color.White,
-            textSecondary = Color.White.copy(alpha = 0.78f),
-            playerSurface = palette.middle,
-            divider = Color.White.copy(alpha = 0.12f),
-            navActive = Color.White.copy(alpha = 0.10f),
-            error = Color(0xFFFF9C92),
-            warning = Color(0xFFFFD27A),
-        )
-    }
-    val playerScheme = remember(palette) {
-        darkColorScheme(
-            primary = palette.accent,
-            onPrimary = Color(0xFF0A1410),
-            background = palette.bottom,
-            surface = palette.middle,
-            onBackground = Color.White,
-            onSurface = Color.White,
-            surfaceVariant = Color.White.copy(alpha = 0.10f),
-            onSurfaceVariant = Color.White.copy(alpha = 0.78f),
-            outline = Color.White.copy(alpha = 0.24f),
-            outlineVariant = Color.White.copy(alpha = 0.16f),
-            error = Color(0xFFFF9C92),
-        )
-    }
-    val baseTypography = MaterialTheme.typography
-    val baseShapes = MaterialTheme.shapes
+    val playerColors = SoundTubeTheme.colors
 
     // Подтверждение «добавлено в плейлист» приходит из ViewModel.
     LaunchedEffect(notice) {
@@ -183,256 +136,227 @@ fun NowPlayingScreen(
         playerViewModel.consumeNotice()
     }
 
-    MaterialTheme(colorScheme = playerScheme, typography = baseTypography, shapes = baseShapes) {
-        CompositionLocalProvider(LocalSoundTubeColors provides playerColors) {
-            var menuOpen by remember { mutableStateOf(false) }
-            var showQueue by remember { mutableStateOf(false) }
-            var showLyrics by remember { mutableStateOf(false) }
-            var showAddToPlaylist by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var showAddToPlaylist by remember { mutableStateOf(false) }
 
-            val shareTrack: () -> Unit = {
-                shareCurrentTrack(context, state.title, state.artist)
-            }
+    val shareTrack: () -> Unit = {
+        shareCurrentTrack(context, state.title, state.artist)
+    }
 
-            BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-                val density = LocalDensity.current
-                val insets = WindowInsets.systemBars.asPaddingValues()
-                val usableHeight = maxHeight -
-                    insets.calculateTopPadding() -
-                    insets.calculateBottomPadding()
-                val compact = usableHeight < 600.dp || density.fontScale >= 1.3f
-                val coverSize = if (compact) {
-                    minOf(
-                        maxWidth - 32.dp,
-                        (usableHeight - 280.dp).coerceAtLeast(72.dp),
-                    )
-                } else {
-                    minOf(
-                        maxWidth - 32.dp,
-                        420.dp,
-                        (usableHeight - 430.dp).coerceAtLeast(180.dp),
-                    )
-                }
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(playerColors.background)) {
+        val density = LocalDensity.current
+        val insets = WindowInsets.systemBars.asPaddingValues()
+        val usableHeight = maxHeight -
+            insets.calculateTopPadding() -
+            insets.calculateBottomPadding()
+        val compact = usableHeight < 600.dp || density.fontScale >= 1.3f
+        val coverSize = if (compact) {
+            minOf(
+                maxWidth - 32.dp,
+                (usableHeight - 280.dp).coerceAtLeast(72.dp),
+            )
+        } else {
+            minOf(
+                maxWidth - 32.dp,
+                420.dp,
+                (usableHeight - 430.dp).coerceAtLeast(180.dp),
+            )
+        }
 
-                // Фон: ступени из цвета обложки + мягкая подсветка сверху.
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(palette.top, palette.middle, palette.bottom),
-                                startY = 0f,
-                                endY = with(density) { maxHeight.toPx() },
-                            ),
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    palette.accent.copy(alpha = 0.10f),
-                                    Color.Transparent,
-                                ),
-                                startY = 0f,
-                                endY = with(density) { (maxHeight * 0.46f).toPx() },
-                            ),
-                        ),
-                )
-
-                // Весь интерактивный слой проявляется по мере раскрытия листа.
-                // Фон выше рисуется всегда, чтобы выезжающий контейнер был непрозрачным.
-                Box(
+        // Весь интерактивный слой проявляется по мере раскрытия листа.
+        // Фон выше рисуется всегда, чтобы выезжающий контейнер был непрозрачным.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = contentAlpha() },
+        ) {
+            if (!state.hasTrack) {
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = contentAlpha() },
+                        .systemBarsPadding(),
                 ) {
-                    if (!state.hasTrack) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .systemBarsPadding(),
-                        ) {
-                            PlayerTopBar(
-                                onCollapse = onBack,
-                                menuOpen = false,
-                                onMenuDismiss = {},
-                                onToggleMenu = null,
-                                onAddToPlaylist = null,
-                                onShare = null,
-                                onQueue = null,
-                                onLyrics = null,
-                            )
-                            EmptyState(
-                                icon = Icons.Rounded.MusicNote,
-                                title = stringResource(R.string.nothing_playing_title),
-                                message = stringResource(R.string.nothing_playing_message),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .systemBarsPadding(),
-                        ) {
-                            PlayerTopBar(
-                                onCollapse = onBack,
-                                menuOpen = menuOpen,
-                                onMenuDismiss = { menuOpen = false },
-                                onAddToPlaylist = {
-                                    menuOpen = false
-                                    showAddToPlaylist = true
-                                },
-                                onShare = {
-                                    menuOpen = false
-                                    shareTrack()
-                                },
-                                onQueue = {
-                                    menuOpen = false
-                                    showQueue = true
-                                },
-                                onLyrics = {
-                                    menuOpen = false
-                                    showLyrics = true
-                                },
-                                onToggleMenu = { menuOpen = !menuOpen },
-                            )
+                    PlayerTopBar(
+                        onCollapse = onBack,
+                        menuOpen = false,
+                        onMenuDismiss = {},
+                        onToggleMenu = null,
+                        onAddToPlaylist = null,
+                        onShare = null,
+                        onQueue = null,
+                        onLyrics = null,
+                    )
+                    EmptyState(
+                        icon = Icons.Rounded.MusicNote,
+                        title = stringResource(R.string.nothing_playing_title),
+                        message = stringResource(R.string.nothing_playing_message),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .systemBarsPadding(),
+                ) {
+                    PlayerTopBar(
+                        onCollapse = onBack,
+                        menuOpen = menuOpen,
+                        onMenuDismiss = { menuOpen = false },
+                        onAddToPlaylist = {
+                            menuOpen = false
+                            showAddToPlaylist = true
+                        },
+                        onShare = {
+                            menuOpen = false
+                            shareTrack()
+                        },
+                        onQueue = {
+                            menuOpen = false
+                            showQueue = true
+                        },
+                        onLyrics = {
+                            menuOpen = false
+                            showLyrics = true
+                        },
+                        onToggleMenu = { menuOpen = !menuOpen },
+                    )
 
-                            Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(1f))
 
-                            Box(
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (artwork != null) {
+                            // Слот под морфящуюся обложку: размер совпадает с полноэкранным,
+                            // а картинку рисует слой ExpandablePlayerHost.
+                            artwork(Modifier.size(coverSize))
+                        } else {
+                            TrackArtwork(
+                                artwork = state.artworkUri,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (artwork != null) {
-                                    // Слот под морфящуюся обложку: размер совпадает с полноэкранным,
-                                    // а картинку рисует слой ExpandablePlayerHost.
-                                    artwork(Modifier.size(coverSize))
-                                } else {
-                                    TrackArtwork(
-                                        artwork = state.artworkUri,
-                                        modifier = Modifier
-                                            .size(coverSize)
-                                            .shadow(
-                                                elevation = 24.dp,
-                                                shape = RoundedCornerShape(8.dp),
-                                                clip = false,
-                                            ),
-                                        cornerRadius = 8.dp,
-                                        iconSize = 56.dp,
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(if (compact) 10.dp else 18.dp))
-
-                            PlayerMeta(
-                                title = state.title.ifBlank { stringResource(R.string.untitled) },
-                                artist = state.artist.ifBlank {
-                                    stringResource(R.string.unknown_artist)
-                                },
-                                onAddToPlaylist = { showAddToPlaylist = true },
+                                    .size(coverSize)
+                                    .shadow(
+                                        elevation = 24.dp,
+                                        shape = RoundedCornerShape(12.dp),
+                                        clip = false,
+                                    ),
+                                cornerRadius = 12.dp,
+                                iconSize = 56.dp,
                             )
-
-                            Spacer(modifier = Modifier.height(if (compact) 2.dp else 6.dp))
-
-                            PlayerSeekBar(
-                                positionMs = { positionMs.value },
-                                durationMs = state.durationMs,
-                                trackId = state.currentTrackId,
-                                onSeek = playerViewModel::seekTo,
-                            )
-
-                            Spacer(modifier = Modifier.height(if (compact) 0.dp else 4.dp))
-
-                            PlayerControls(
-                                isPlaying = state.isPlaying,
-                                isBuffering = state.isBuffering,
-                                shuffle = state.shuffle,
-                                repeatMode = state.repeatMode,
-                                hasNext = state.hasNext,
-                                onPlayPause = playerViewModel::playPause,
-                                onPrevious = playerViewModel::previous,
-                                onNext = playerViewModel::next,
-                                onToggleShuffle = playerViewModel::toggleShuffle,
-                                onCycleRepeat = playerViewModel::cycleRepeat,
-                                compact = compact,
-                            )
-
-                            Spacer(modifier = Modifier.weight(1f))
-
-                            if (!compact) {
-                                PlayerDeviceRow(
-                                    onShare = shareTrack,
-                                    onQueue = { showQueue = true },
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                PlayerLyricsCard(onClick = { showLyrics = true })
-                            }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(if (compact) 10.dp else 18.dp))
+
+                    PlayerMeta(
+                        title = state.title.ifBlank { stringResource(R.string.untitled) },
+                        artist = state.artist.ifBlank {
+                            stringResource(R.string.unknown_artist)
+                        },
+                        onAddToPlaylist = { showAddToPlaylist = true },
+                    )
+
+                    Spacer(modifier = Modifier.height(if (compact) 2.dp else 6.dp))
+
+                    PlayerSeekBar(
+                        positionMs = { positionMs.value },
+                        durationMs = state.durationMs,
+                        trackId = state.currentTrackId,
+                        onSeek = playerViewModel::seekTo,
+                    )
+
+                    Spacer(modifier = Modifier.height(if (compact) 0.dp else 4.dp))
+
+                    PlayerControls(
+                        isPlaying = state.isPlaying,
+                        isBuffering = state.isBuffering,
+                        shuffle = state.shuffle,
+                        repeatMode = state.repeatMode,
+                        hasNext = state.hasNext,
+                        onPlayPause = playerViewModel::playPause,
+                        onPrevious = playerViewModel::previous,
+                        onNext = playerViewModel::next,
+                        onToggleShuffle = playerViewModel::toggleShuffle,
+                        onCycleRepeat = playerViewModel::cycleRepeat,
+                        compact = compact,
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    if (!compact) {
+                        PlayerDeviceRow(
+                            onShare = shareTrack,
+                            onQueue = { showQueue = true },
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        PlayerLyricsCard(onClick = { showLyrics = true })
                     }
                 }
             }
-
-            if (showQueue) {
-                ModalBottomSheet(
-                    onDismissRequest = { showQueue = false },
-                    containerColor = playerColors.surface,
-                    contentColor = Color.White,
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                ) {
-                    PlayerQueueSheetContent(
-                        queue = state.queue,
-                        currentIndex = state.currentIndex,
-                        onPick = { index ->
-                            playerViewModel.seekToIndex(index)
-                            showQueue = false
-                        },
-                    )
-                }
-            }
-
-            if (showLyrics) {
-                ModalBottomSheet(
-                    onDismissRequest = { showLyrics = false },
-                    dragHandle = null,
-                    containerColor = playerColors.surface,
-                    contentColor = Color.White,
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                ) {
-                    PlayerLyricsSheetContent(
-                        player = state,
-                        state = lyricsState,
-                        activeLine = activeLine,
-                        onClose = { showLyrics = false },
-                        onPlayPause = playerViewModel::playPause,
-                        modifier = Modifier.fillMaxHeight(),
-                        onSeek = playerViewModel::seekTo,
-                        onRetry = playerViewModel::retryLyrics,
-                    )
-                }
-            }
-
-            if (showAddToPlaylist) {
-                AddToPlaylistDialog(
-                    trackTitle = state.title.ifBlank { stringResource(R.string.untitled) },
-                    playlists = playlists,
-                    onDismiss = { showAddToPlaylist = false },
-                    onPick = { playlistId ->
-                        showAddToPlaylist = false
-                        playerViewModel.addCurrentToPlaylist(playlistId)
-                    },
-                    onCreate = { name ->
-                        showAddToPlaylist = false
-                        playerViewModel.createPlaylistAndAdd(name)
-                    },
-                )
-            }
         }
+    }
+
+    if (showQueue) {
+        ModalBottomSheet(
+            onDismissRequest = { showQueue = false },
+            containerColor = playerColors.surface,
+            shape = MaterialTheme.shapes.extraLarge,
+            contentColor = SoundTubeTheme.colors.textPrimary,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            PlayerQueueSheetContent(
+                queue = state.queue,
+                currentIndex = state.currentIndex,
+                onPick = { index ->
+                    playerViewModel.seekToIndex(index)
+                    showQueue = false
+                },
+            )
+        }
+    }
+
+    if (showLyrics) {
+        ModalBottomSheet(
+            onDismissRequest = { showLyrics = false },
+            dragHandle = null,
+            containerColor = playerColors.surface,
+            shape = MaterialTheme.shapes.extraLarge,
+            contentColor = SoundTubeTheme.colors.textPrimary,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            PlayerLyricsSheetContent(
+                player = state,
+                state = lyricsState,
+                activeLine = activeLine,
+                onClose = { showLyrics = false },
+                onPlayPause = playerViewModel::playPause,
+                modifier = Modifier.fillMaxHeight(),
+                onSeek = playerViewModel::seekTo,
+                onRetry = playerViewModel::retryLyrics,
+            )
+        }
+    }
+
+    if (showAddToPlaylist) {
+        AddToPlaylistDialog(
+            trackTitle = state.title.ifBlank { stringResource(R.string.untitled) },
+            playlists = playlists,
+            onDismiss = { showAddToPlaylist = false },
+            onPick = { playlistId ->
+                showAddToPlaylist = false
+                playerViewModel.addCurrentToPlaylist(playlistId)
+            },
+            onCreate = { name ->
+                showAddToPlaylist = false
+                playerViewModel.createPlaylistAndAdd(name)
+            },
+        )
     }
 }
 
@@ -459,7 +383,7 @@ private fun PlayerTopBar(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.action_collapse),
-                tint = Color.White,
+                tint = SoundTubeTheme.colors.textPrimary,
                 modifier = Modifier.size(28.dp),
             )
         }
@@ -467,7 +391,7 @@ private fun PlayerTopBar(
         Text(
             text = stringResource(R.string.now_playing),
             style = MaterialTheme.typography.titleSmall,
-            color = Color.White,
+            color = SoundTubeTheme.colors.textPrimary,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -480,7 +404,7 @@ private fun PlayerTopBar(
                     Icon(
                         imageVector = Icons.Rounded.MoreHoriz,
                         contentDescription = stringResource(R.string.player_more),
-                        tint = Color.White,
+                        tint = SoundTubeTheme.colors.textPrimary,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -559,14 +483,14 @@ private fun PlayerMeta(title: String, artist: String, onAddToPlaylist: () -> Uni
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
+                color = SoundTubeTheme.colors.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = artist,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.78f),
+                color = SoundTubeTheme.colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -587,7 +511,7 @@ private fun PlayerMeta(title: String, artist: String, onAddToPlaylist: () -> Uni
                 tint = SoundTubeTheme.colors.onPrimary,
                 modifier = Modifier
                     .size(40.dp)
-                    .background(SoundTubeTheme.colors.primary, CircleShape)
+                    .glassSurface(CircleShape, SoundTubeTheme.colors.primary)
                     .padding(8.dp),
             )
         }
@@ -630,7 +554,7 @@ private fun PlayerSeekBar(
                     modifier = Modifier
                         .size(14.dp)
                         .background(
-                            if (durationMs > 0L) Color.White else secondary,
+                            if (durationMs > 0L) SoundTubeTheme.colors.primary else secondary,
                             CircleShape,
                         ),
                 )
@@ -639,8 +563,8 @@ private fun PlayerSeekBar(
                 ThinProgressBar(
                     progress = slider.value,
                     modifier = Modifier.clip(CircleShape),
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.30f),
+                    color = SoundTubeTheme.colors.primary,
+                    trackColor = SoundTubeTheme.colors.borderStrong,
                     height = 4.dp,
                 )
             },
@@ -695,7 +619,7 @@ private fun PlayerControls(
     compact: Boolean,
 ) {
     val accent = SoundTubeTheme.colors.primary
-    val regular = Color.White.copy(alpha = 0.92f)
+    val regular = SoundTubeTheme.colors.textPrimary
     val playSize = if (compact) 52.dp else 64.dp
     val iconSize = if (compact) 20.dp else 24.dp
     val buttonSize = 48.dp
@@ -730,8 +654,7 @@ private fun PlayerControls(
         Box(
             modifier = Modifier
                 .size(playSize)
-                .clip(CircleShape)
-                .background(Color.White)
+                .glassSurface(CircleShape, accent)
                 .clickable(onClick = onPlayPause),
             contentAlignment = Alignment.Center,
         ) {
@@ -739,7 +662,7 @@ private fun PlayerControls(
                 CircularProgressIndicator(
                     modifier = Modifier.size(playSize * 0.36f),
                     strokeWidth = 2.5.dp,
-                    color = Color(0xFF0A1410),
+                    color = SoundTubeTheme.colors.onPrimary,
                 )
             } else {
                 Icon(
@@ -749,7 +672,7 @@ private fun PlayerControls(
                     } else {
                         stringResource(R.string.cd_play)
                     },
-                    tint = Color(0xFF0A1410),
+                    tint = SoundTubeTheme.colors.onPrimary,
                     modifier = Modifier.size(if (isPlaying) playSize * 0.42f else playSize * 0.46f),
                 )
             }
@@ -814,7 +737,7 @@ private fun PlayerDeviceRow(onShare: () -> Unit, onQueue: () -> Unit) {
             Icon(
                 imageVector = Icons.Rounded.IosShare,
                 contentDescription = stringResource(R.string.player_share),
-                tint = Color.White,
+                tint = SoundTubeTheme.colors.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -822,7 +745,7 @@ private fun PlayerDeviceRow(onShare: () -> Unit, onQueue: () -> Unit) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                 contentDescription = stringResource(R.string.player_queue),
-                tint = Color.White,
+                tint = SoundTubeTheme.colors.textPrimary,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -836,8 +759,7 @@ private fun PlayerLyricsCard(onClick: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
             .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-            .background(Color.White.copy(alpha = 0.10f))
+            .glassSurface(MaterialTheme.shapes.large, SoundTubeTheme.colors.surfaceRaised)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -845,13 +767,13 @@ private fun PlayerLyricsCard(onClick: () -> Unit) {
         Text(
             text = stringResource(R.string.lyrics),
             style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
+            color = SoundTubeTheme.colors.textPrimary,
             modifier = Modifier.weight(1f),
         )
         Icon(
             imageVector = Icons.Rounded.OpenInFull,
             contentDescription = null,
-            tint = Color.White,
+            tint = SoundTubeTheme.colors.textPrimary,
             modifier = Modifier.size(20.dp),
         )
     }

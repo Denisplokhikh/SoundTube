@@ -22,7 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** Высота свёрнутого мини-плеера. */
-val MiniPlayerHeight = 64.dp
+val MiniPlayerHeight = 72.dp
 
 /** Два якоря единого контейнера плеера. */
 enum class PlayerSheetValue {

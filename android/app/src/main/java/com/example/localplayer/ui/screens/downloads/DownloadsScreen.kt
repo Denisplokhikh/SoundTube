@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -59,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.app.NotificationManagerCompat
@@ -91,6 +91,7 @@ fun DownloadsScreen(
     modifier: Modifier = Modifier,
     viewModel: DownloadsViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val colors = SoundTubeTheme.colors
     val engine by viewModel.engineState.collectAsStateWithLifecycle()
@@ -144,7 +145,6 @@ fun DownloadsScreen(
                 SoundTubeIconButton(
                     icon = Icons.Rounded.Settings,
                     contentDescription = stringResource(R.string.cd_settings),
-                    bordered = false,
                     size = 48.dp,
                     onClick = onOpenSettings,
                 )
@@ -153,7 +153,7 @@ fun DownloadsScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp + bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -318,7 +318,7 @@ private fun DownloadInputCard(
             placeholder = { Text(stringResource(R.string.url_placeholder)) },
             textStyle = MaterialTheme.typography.bodyMedium,
             singleLine = true,
-            shape = RoundedCornerShape(8.dp),
+            shape = MaterialTheme.shapes.medium,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Done,

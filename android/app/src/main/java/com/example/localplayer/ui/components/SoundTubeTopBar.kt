@@ -18,13 +18,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.localplayer.ui.theme.SoundTubeTheme
 
-/**
- * Шапка экрана: жирный заголовок 22.sp и мелкая техническая подпись 12.sp.
- *
- * Как и на десктопе, панель плоская и без тени — она просто лежит на фоне
- * экрана. [subtitleDot] рисует зелёную (или жёлтую) точку статуса перед
- * подписью: движок готов, движок обновляется.
- */
 @Composable
 fun SoundTubeTopBar(
     title: String,
@@ -41,7 +34,7 @@ fun SoundTubeTopBar(
             .fillMaxWidth()
             .background(colors.background)
             .statusBarsPadding()
-            .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+            .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             navigationIcon()
@@ -80,7 +73,7 @@ fun SoundTubeTopBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 content = actions,
             )
         }

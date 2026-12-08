@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -26,16 +28,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.localplayer.R
 import com.example.localplayer.media.PlayerState
 import com.example.localplayer.ui.components.formatDuration
+import com.example.localplayer.ui.components.glassSurface
 import com.example.localplayer.ui.theme.SoundTubeTheme
+import dev.chrisbanes.haze.HazeState
 
 /**
  * Содержимое свёрнутой плашки плеера: прогресс, название, тайминги и кнопки.
@@ -56,6 +59,8 @@ fun MiniPlayerContent(
     onNext: () -> Unit,
     onExpand: () -> Unit,
     interactive: Boolean,
+    backdrop: HazeState?,
+    height: Dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = SoundTubeTheme.colors
@@ -63,16 +68,9 @@ fun MiniPlayerContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(MiniPlayerHeight)
-            .background(colors.playerSurface)
-            .drawBehind {
-                drawLine(
-                    color = colors.border,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            },
+            .height(height)
+            .padding(horizontal = 12.dp)
+            .glassSurface(RoundedCornerShape(22.dp), colors.playerSurface, backdrop = backdrop),
     ) {
         // Тонкий прогресс — он же показывает, сколько осталось до конца трека.
         MiniProgressBar(positionMs = positionMs, durationMs = state.durationMs)
@@ -146,14 +144,14 @@ fun MiniPlayerContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier.size(36.dp).background(colors.textPrimary, CircleShape),
+                    modifier = Modifier.size(36.dp).glassSurface(CircleShape, colors.primary),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (state.isBuffering) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = colors.background,
+                            color = colors.onPrimary,
                         )
                     } else {
                         Icon(
@@ -167,7 +165,7 @@ fun MiniPlayerContent(
                             } else {
                                 stringResource(R.string.cd_play)
                             },
-                            tint = colors.background,
+                            tint = colors.onPrimary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -231,6 +229,8 @@ private fun MiniTime(positionMs: () -> Long, durationMs: Long) {
         style = MaterialTheme.typography.labelSmall,
         color = SoundTubeTheme.colors.textPrimary,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 110.dp),
     )
 }
 

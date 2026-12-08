@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,6 +83,7 @@ fun TracksScreen(
     modifier: Modifier = Modifier,
     tracksViewModel: TracksViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val colors = SoundTubeTheme.colors
     val ui by tracksViewModel.uiState.collectAsStateWithLifecycle()
@@ -129,7 +131,6 @@ fun TracksScreen(
                     } else {
                         stringResource(R.string.cd_search)
                     },
-                    bordered = false,
                     size = 48.dp,
                     onClick = {
                         searchVisible = !searchVisible
@@ -139,7 +140,6 @@ fun TracksScreen(
                 SoundTubeIconButton(
                     icon = Icons.Rounded.Settings,
                     contentDescription = stringResource(R.string.cd_settings),
-                    bordered = false,
                     size = 48.dp,
                     onClick = onOpenSettings,
                 )
@@ -155,7 +155,8 @@ fun TracksScreen(
         }
 
         if (searchVisible) {
-            OutlinedTextField(                value = ui.query,
+            OutlinedTextField(
+                value = ui.query,
                 onValueChange = tracksViewModel::setQuery,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -285,7 +286,7 @@ fun TracksScreen(
                 icon = Icons.Rounded.LibraryMusic,
                 title = stringResource(R.string.empty_library_title),
                 message = stringResource(R.string.empty_library_message),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(bottom = bottomContentPadding),
                 action = {
                     SoundTubeButton(
                         text = stringResource(R.string.action_open_downloads),
@@ -298,7 +299,7 @@ fun TracksScreen(
                 icon = Icons.Rounded.SearchOff,
                 title = stringResource(R.string.empty_search_title),
                 message = stringResource(R.string.empty_search_message, ui.query.trim()),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(bottom = bottomContentPadding),
                 action = {
                     SoundTubeButton(
                         text = stringResource(R.string.action_reset_search),
@@ -310,7 +311,7 @@ fun TracksScreen(
 
             else -> LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 16.dp),
+                contentPadding = PaddingValues(bottom = 16.dp + bottomContentPadding),
             ) {
                 itemsIndexed(ui.tracks, key = { _, track -> track.id }) { index, track ->
                     TrackRow(

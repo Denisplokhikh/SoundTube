@@ -23,10 +23,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.localplayer.ui.components.TrackArtwork
+import dev.chrisbanes.haze.HazeState
 import kotlin.math.roundToInt
 
 /** До этой доли прогресса мини-плеер полностью растворяется. */
@@ -37,8 +39,7 @@ private const val FULL_FADE_START = 0.20f
 
 /** Размер обложки в свёрнутой плашке и её отступы. */
 private val MiniCoverSize = 48.dp
-private val MiniCoverStart = 12.dp
-private val MiniCoverTop = 8.dp
+private val MiniCoverStart = 24.dp
 
 /**
  * Единый контейнер плеера над нижней навигацией.
@@ -59,13 +60,15 @@ fun ExpandablePlayerHost(
     playerState: ExpandablePlayerState,
     playerViewModel: PlayerViewModel,
     positionMs: () -> Long,
+    backdrop: HazeState? = null,
+    miniHeight: Dp = MiniPlayerHeight,
     modifier: Modifier = Modifier,
 ) {
     val player by playerViewModel.state.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val miniCoverSizePx = with(density) { MiniCoverSize.toPx() }
     val miniCoverLeftPx = with(density) { MiniCoverStart.toPx() }
-    val miniCoverTopPx = with(density) { MiniCoverTop.toPx() }
+    val miniCoverTopPx = with(density) { ((miniHeight - MiniCoverSize + 2.dp) / 2).toPx() }
 
     // Прогресс читается только в фазах layout/draw — ни один из этих лямбда-вызовов
     // не регистрирует чтение состояния в композиции.
@@ -139,6 +142,8 @@ fun ExpandablePlayerHost(
             onNext = playerViewModel::next,
             onExpand = playerState::expand,
             interactive = miniInteractive,
+            backdrop = backdrop,
+            height = miniHeight,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .anchoredDraggable(
@@ -184,7 +189,7 @@ private fun MorphingArtwork(
             modifier = Modifier
                 .offset { IntOffset(miniCoverLeftPx.roundToInt(), miniCoverTopPx.roundToInt()) }
                 .size(MiniCoverSize),
-            cornerRadius = 4.dp,
+            cornerRadius = 9.dp,
             iconSize = 20.dp,
         )
         return
@@ -200,7 +205,7 @@ private fun MorphingArtwork(
     val scaleAtCollapsed = (miniCoverSizePx / coverBounds.width).coerceIn(0f, 1f)
     val baseSize = with(density) { coverBounds.width.toDp() }
     val coverShadowPx = with(density) { 24.dp.toPx() }
-    val coverShape = RoundedCornerShape(8.dp)
+    val coverShape = RoundedCornerShape(12.dp)
 
     TrackArtwork(
         artwork = artwork,
@@ -217,7 +222,7 @@ private fun MorphingArtwork(
                 shadowElevation = coverShadowPx * value
                 shape = coverShape
             },
-        cornerRadius = 8.dp,
+        cornerRadius = 12.dp,
         iconSize = 56.dp,
     )
 }

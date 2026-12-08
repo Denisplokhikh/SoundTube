@@ -98,7 +98,7 @@ fun TrackRow(
                 }
             }
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -129,13 +129,13 @@ fun TrackRow(
             TrackArtwork(
                 artwork = track.thumbnailPath,
                 modifier = Modifier.size(40.dp),
-                cornerRadius = 4.dp,
+                cornerRadius = 9.dp,
             )
             if (index == null && isCurrent && isPlaying) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(Color.Black.copy(alpha = 0.60f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -209,7 +209,7 @@ private fun TrackOverflowMenu(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(8.dp),
+            shape = MaterialTheme.shapes.large,
             containerColor = colors.surface,
             border = BorderStroke(1.dp, colors.border),
         ) {

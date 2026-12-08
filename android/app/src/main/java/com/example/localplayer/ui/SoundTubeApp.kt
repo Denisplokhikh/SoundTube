@@ -1,5 +1,6 @@
 package com.example.localplayer.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -13,16 +14,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,7 +35,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,10 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -71,6 +64,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.localplayer.R
+import com.example.localplayer.ui.components.glassSurface
 import com.example.localplayer.ui.navigation.Routes
 import com.example.localplayer.ui.player.ExpandablePlayerHost
 import com.example.localplayer.ui.player.MiniPlayerHeight
@@ -82,6 +76,8 @@ import com.example.localplayer.ui.screens.playlists.PlaylistsScreen
 import com.example.localplayer.ui.screens.settings.SettingsScreen
 import com.example.localplayer.ui.screens.tracks.TracksScreen
 import com.example.localplayer.ui.theme.SoundTubeTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import kotlin.math.roundToInt
 
 private data class Tab(
@@ -133,21 +129,25 @@ fun SoundTubeApp(
 
     val playerState = rememberExpandablePlayerState()
     val density = LocalDensity.current
+    val miniHeight = MiniPlayerHeight + 24.dp * (density.fontScale - 1f).coerceAtLeast(0f)
 
     // Высота панели навигации нужна якорям плеера: свёрнутый контейнер стоит ровно
     // над ней. До первого измерения берём оценку по системному отступу, чтобы
     // не было прыжка при первом кадре.
     var navBarHeightPx by remember { mutableIntStateOf(0) }
     val systemBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val estimatedNavHeight = systemBarsBottom + 54.dp
+    val estimatedNavHeight = systemBarsBottom + 68.dp
+    val backdrop = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) HazeState() else null
+    }
 
     val openSettings: () -> Unit = {
         navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(SoundTubeTheme.colors.background)) {
         val screenHeightPx = constraints.maxHeight.toFloat()
-        val miniHeightPx = with(density) { MiniPlayerHeight.toPx() }
+        val miniHeightPx = with(density) { miniHeight.toPx() }
 
         val navHeight = if (navBarHeightPx > 0) {
             with(density) { navBarHeightPx.toDp() }
@@ -164,10 +164,9 @@ fun SoundTubeApp(
         val progress: () -> Float = { playerState.expandProgress() }
         val showPlayer = player.hasTrack && showChrome
 
-        // Списки не должны уезжать под плашку мини-плеера: резервируем её высоту
-        // так же пружинно, как появляется сама плашка.
+        // Запас в конце списка позволяет прокрутить последнюю строку выше панелей.
         val miniReserve by animateDpAsState(
-            targetValue = if (showPlayer) MiniPlayerHeight else 0.dp,
+            targetValue = if (showPlayer) miniHeight else 0.dp,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioNoBouncy,
                 stiffness = Spring.StiffnessMediumLow,
@@ -181,75 +180,61 @@ fun SoundTubeApp(
             if (!showChrome || !player.hasTrack) playerState.collapse()
         }
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            // Статус-бар и навигацию по краям обрабатывают шапки экранов и нижний бар.
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (showChrome) {
-                    // Настоящая панель нарисована поверх плеера (ниже по z-порядку в Box),
-                    // здесь только резервируем её высоту для content padding.
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(navHeight),
-                    )
-                }
-            },
-        ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = startDestination,
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .padding(bottom = if (showChrome) miniReserve else 0.dp),
-                // Переходы мгновенные: по умолчанию Navigation Compose делает
-                // fade + scale, из-за чего новая страница «проявляется» поверх старой.
-                // Здесь экран появляется сразу, как смена кадра в терминале.
-                enterTransition = { EnterTransition.None },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { ExitTransition.None },
+        val bottomContentPadding = navHeight + miniReserve
+
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = Modifier.fillMaxSize().then(
+                if (showChrome && backdrop != null) Modifier.haze(backdrop) else Modifier,
+            ),
+            // Мгновенные переходы сохраняют один источник размытия при смене вкладки.
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
+        ) {
+            composable(Routes.TRACKS) {
+                TracksScreen(
+                    bottomContentPadding = bottomContentPadding,
+                    onOpenDownloads = { navController.switchTab(Routes.DOWNLOADS) },
+                    onOpenSettings = openSettings,
+                    playerViewModel = playerViewModel,
+                )
+            }
+
+            composable(Routes.PLAYLISTS) {
+                PlaylistsScreen(
+                    bottomContentPadding = bottomContentPadding,
+                    onOpenPlaylist = { playlistId ->
+                        navController.navigate(Routes.playlistDetail(playlistId))
+                    },
+                    onOpenSettings = openSettings,
+                )
+            }
+
+            composable(Routes.DOWNLOADS) {
+                DownloadsScreen(
+                    bottomContentPadding = bottomContentPadding,
+                    onOpenSettings = openSettings,
+                    playerViewModel = playerViewModel,
+                )
+            }
+
+            composable(Routes.SETTINGS) {
+                SettingsScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(
+                route = Routes.PLAYLIST_DETAIL,
+                arguments = listOf(
+                    navArgument(Routes.ARG_PLAYLIST_ID) { type = NavType.StringType },
+                ),
             ) {
-                composable(Routes.TRACKS) {
-                    TracksScreen(
-                        onOpenDownloads = { navController.switchTab(Routes.DOWNLOADS) },
-                        onOpenSettings = openSettings,
-                        playerViewModel = playerViewModel,
-                    )
-                }
-
-                composable(Routes.PLAYLISTS) {
-                    PlaylistsScreen(
-                        onOpenPlaylist = { playlistId ->
-                            navController.navigate(Routes.playlistDetail(playlistId))
-                        },
-                        onOpenSettings = openSettings,
-                    )
-                }
-
-                composable(Routes.DOWNLOADS) {
-                    DownloadsScreen(
-                        onOpenSettings = openSettings,
-                        playerViewModel = playerViewModel,
-                    )
-                }
-
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(onBack = { navController.popBackStack() })
-                }
-
-                composable(
-                    route = Routes.PLAYLIST_DETAIL,
-                    arguments = listOf(
-                        navArgument(Routes.ARG_PLAYLIST_ID) { type = NavType.StringType },
-                    ),
-                ) {
-                    PlaylistDetailScreen(
-                        onBack = { navController.popBackStack() },
-                        playerViewModel = playerViewModel,
-                    )
-                }
+                PlaylistDetailScreen(
+                    onBack = { navController.popBackStack() },
+                    playerViewModel = playerViewModel,
+                )
             }
         }
 
@@ -286,6 +271,8 @@ fun SoundTubeApp(
         ) {
             ExpandablePlayerHost(
                 playerState = playerState,
+                backdrop = backdrop,
+                miniHeight = miniHeight,
                 playerViewModel = playerViewModel,
                 positionMs = { positionMs.value },
                 modifier = Modifier.fillMaxSize(),
@@ -297,6 +284,7 @@ fun SoundTubeApp(
         if (showChrome) {
             SoundTubeBottomBar(
                 currentRoute = currentRoute,
+                backdrop = backdrop,
                 onSelect = { route ->
                     if (route != currentRoute) navController.switchTab(route)
                 },
@@ -313,13 +301,10 @@ fun SoundTubeApp(
     }
 }
 
-/**
- * Нижний бар: плоский чёрный фон, верхняя рамка 1.dp, три пункта.
- * Активный пункт — плашка #161C16 и шалфейно-зелёный текст.
- */
 @Composable
 private fun SoundTubeBottomBar(
     currentRoute: String?,
+    backdrop: HazeState?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -328,22 +313,15 @@ private fun SoundTubeBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.background)
-            .drawBehind {
-                drawLine(
-                    color = colors.border,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            },
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .glassSurface(RoundedCornerShape(24.dp), colors.playerSurface, backdrop = backdrop)
                 .selectableGroup()
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             tabs.forEach { tab ->
@@ -353,8 +331,13 @@ private fun SoundTubeBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (selected) colors.navActive else Color.Transparent)
+                        .then(
+                            if (selected) {
+                                Modifier.glassSurface(RoundedCornerShape(19.dp), colors.navActive)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .heightIn(min = 48.dp)
                         .selectable(selected = selected, role = Role.Tab) { onSelect(tab.route) }
                         .padding(horizontal = 2.dp, vertical = 6.dp),

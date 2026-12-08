@@ -29,20 +29,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localplayer.ui.theme.SoundTubeTheme
 
-/**
- * Строительные блоки терминальной темы: плоские карточки с тонкой рамкой,
- * кнопки без теней и скруглений «пузырём», бейджи и тонкие полоски прогресса.
- *
- * Все размеры и цвета повторяют десктопный SoundTube, поэтому экраны не
- * занимаются этим сами.
- */
-
-/** Плоская карточка: `#121412`, рамка 1.dp, скругление 8.dp, без тени. */
 @Composable
 fun SoundTubeCard(
     modifier: Modifier = Modifier,
@@ -53,12 +45,9 @@ fun SoundTubeCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(8.dp)
     Column(
         modifier = modifier
-            .clip(shape)
-            .background(background)
-            .border(1.dp, borderColor, shape)
+            .glassSurface(MaterialTheme.shapes.large, background, edge = borderColor)
             .then(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
             )
@@ -68,13 +57,6 @@ fun SoundTubeCard(
     )
 }
 
-/**
- * Кнопка терминала. Главная — заливка [SoundTubeTheme.colors.primary] и тёмный
- * текст, второстепенная — прозрачный фон с рамкой. Скругление 6.dp, без тени.
- *
- * @param danger необратимое действие: тёмная плашка с красной рамкой и красным
- *   текстом (удаление). Только для второстепенного вида.
- */
 @Composable
 fun SoundTubeButton(
     text: String,
@@ -89,7 +71,7 @@ fun SoundTubeButton(
     minHeight: Dp = if (compact) 28.dp else 34.dp,
 ) {
     val colors = SoundTubeTheme.colors
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(16.dp)
     val contentColor = when {
         !enabled -> colors.textSecondary.copy(alpha = 0.6f)
         danger -> colors.error
@@ -100,20 +82,18 @@ fun SoundTubeButton(
     Row(
         modifier = modifier
             .heightIn(min = minHeight)
-            .clip(shape)
-            .background(
-                when {
+            .glassSurface(
+                shape = shape,
+                fill = when {
                     !enabled -> colors.surfaceRaised
                     danger -> colors.error.copy(alpha = 0.10f)
                     primary -> colors.primary
                     else -> colors.surfaceRaised
                 },
-            )
-            .then(
-                when {
-                    danger -> Modifier.border(1.dp, colors.error.copy(alpha = 0.55f), shape)
-                    primary -> Modifier
-                    else -> Modifier.border(1.dp, colors.borderStrong, shape)
+                edge = when {
+                    danger -> colors.error.copy(alpha = 0.55f)
+                    primary && enabled -> colors.primary
+                    else -> colors.borderStrong
                 },
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -138,11 +118,12 @@ fun SoundTubeButton(
             style = MaterialTheme.typography.labelLarge,
             color = contentColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** Квадратная иконка-кнопка: рамка 1.dp или прозрачный фон в шапке. */
+/** Кнопка с иконкой для панели или строки списка. */
 @Composable
 fun SoundTubeIconButton(
     icon: ImageVector,
@@ -157,16 +138,18 @@ fun SoundTubeIconButton(
     stateLabel: String? = null,
 ) {
     val colors = SoundTubeTheme.colors
-    val shape = RoundedCornerShape(6.dp)
+    val shape = if (size >= 48.dp) CircleShape else RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
             .then(
                 if (bordered) {
-                    Modifier
-                        .background(if (active) colors.primary.copy(alpha = 0.18f) else colors.surfaceRaised)
-                        .border(1.dp, if (active) colors.primary else colors.borderStrong, shape)
+                    Modifier.glassSurface(
+                        shape = shape,
+                        fill = if (active) colors.navActive else colors.surfaceRaised,
+                        edge = if (active) colors.primary else colors.borderStrong,
+                    )
                 } else {
                     Modifier
                 },

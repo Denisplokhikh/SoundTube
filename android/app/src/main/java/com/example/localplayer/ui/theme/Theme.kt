@@ -10,18 +10,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/**
- * Тема приложения — копия терминального оформления десктопного SoundTube.
- *
- * Динамические цвета Material You (dynamicColor) сознательно не используются:
- * палитра фиксированная, поэтому приложение выглядит одинаково на любом
- * устройстве и в любой прошивке.
- */
-
 private val DarkScheme = darkColorScheme(
     primary = Primary,
     onPrimary = OnPrimary,
-    primaryContainer = Color(0xFF1B2A1B),
+    primaryContainer = Color(0xFF29473F),
     onPrimaryContainer = Primary,
     inversePrimary = Color(0xFF3C6E3F),
     secondary = Primary,
@@ -35,6 +27,11 @@ private val DarkScheme = darkColorScheme(
     background = Background,
     onBackground = TextPrimary,
     surface = Surface,
+    surfaceContainer = SurfaceRaised,
+    surfaceContainerHigh = SurfaceRaised,
+    surfaceContainerHighest = SurfaceInput,
+    surfaceContainerLow = Surface,
+    surfaceContainerLowest = Surface,
     onSurface = TextPrimary,
     surfaceVariant = SurfaceInput,
     onSurfaceVariant = TextSecondary,
@@ -53,7 +50,7 @@ private val DarkScheme = darkColorScheme(
 private val LightScheme = lightColorScheme(
     primary = LightPrimary,
     onPrimary = LightOnPrimary,
-    primaryContainer = Color(0xFFD6EBD4),
+    primaryContainer = Color(0xFFD3EDE2),
     onPrimaryContainer = Color(0xFF0C2410),
     inversePrimary = Primary,
     secondary = LightPrimary,
@@ -67,6 +64,11 @@ private val LightScheme = lightColorScheme(
     background = LightBackground,
     onBackground = LightTextPrimary,
     surface = LightSurface,
+    surfaceContainer = LightSurfaceRaised,
+    surfaceContainerHigh = LightSurfaceRaised,
+    surfaceContainerHighest = LightSurfaceInput,
+    surfaceContainerLow = LightSurface,
+    surfaceContainerLowest = LightSurface,
     onSurface = LightTextPrimary,
     surfaceVariant = LightSurfaceInput,
     onSurfaceVariant = LightTextSecondary,
@@ -82,13 +84,12 @@ private val LightScheme = lightColorScheme(
     scrim = Color.Black,
 )
 
-/** Никаких «пузырей»: карточки и поля — 8.dp, кнопки — 6.dp, обложки — 4.dp. */
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(8.dp),
-    extraLarge = RoundedCornerShape(12.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
