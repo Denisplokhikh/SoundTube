@@ -39,6 +39,8 @@ private const val FULL_FADE_START = 0.20f
 
 /** Размер обложки в свёрнутой плашке и её отступы. */
 private val MiniCoverSize = 48.dp
+private val MiniCoverCorner = 16.dp
+private val FullCoverCorner = 12.dp
 private val MiniCoverStart = 28.dp
 
 /**
@@ -189,7 +191,7 @@ private fun MorphingArtwork(
             modifier = Modifier
                 .offset { IntOffset(miniCoverLeftPx.roundToInt(), miniCoverTopPx.roundToInt()) }
                 .size(MiniCoverSize),
-            cornerRadius = 9.dp,
+            cornerRadius = MiniCoverCorner,
             iconSize = 20.dp,
         )
         return
@@ -205,7 +207,6 @@ private fun MorphingArtwork(
     val scaleAtCollapsed = (miniCoverSizePx / coverBounds.width).coerceIn(0f, 1f)
     val baseSize = with(density) { coverBounds.width.toDp() }
     val coverShadowPx = with(density) { 24.dp.toPx() }
-    val coverShape = RoundedCornerShape(12.dp)
 
     TrackArtwork(
         artwork = artwork,
@@ -220,9 +221,12 @@ private fun MorphingArtwork(
                 translationX = deltaX * (1f - value)
                 translationY = deltaY * (1f - value)
                 shadowElevation = coverShadowPx * value
-                shape = coverShape
+                val visibleCorner = lerpFloat(MiniCoverCorner.value, FullCoverCorner.value, value)
+                // Scale applies to the outline as well as the image.
+                shape = RoundedCornerShape((visibleCorner / scale).dp)
+                clip = true
             },
-        cornerRadius = 12.dp,
+        cornerRadius = FullCoverCorner,
         iconSize = 56.dp,
     )
 }
