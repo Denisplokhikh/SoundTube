@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.localplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10404
-        versionName = "1.4.4-liquid-glass-test"
+        versionCode = 10405
+        versionName = "1.4.5-liquid-glass-test"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

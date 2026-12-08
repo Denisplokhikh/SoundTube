@@ -72,7 +72,7 @@ import com.example.localplayer.ui.components.SoundTubeIconButton
 import com.example.localplayer.ui.components.SoundTubeTopBar
 import com.example.localplayer.ui.components.TrackRow
 import com.example.localplayer.ui.components.formatFileSize
-import com.example.localplayer.ui.components.glassSurface
+import com.example.localplayer.ui.components.libraryHeaderSurface
 import com.example.localplayer.ui.player.PlayerViewModel
 import com.example.localplayer.ui.theme.SoundTubeTheme
 import dev.chrisbanes.haze.HazeState
@@ -114,11 +114,10 @@ fun TracksScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassSurface(
+                    .libraryHeaderSurface(
                         shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
                         fill = colors.playerSurface,
                         backdrop = headerBackdrop.takeIf { ui.tracks.isNotEmpty() },
-                        refract = false,
                     )
                     .pointerInput(Unit) {
                         awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
