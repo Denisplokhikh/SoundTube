@@ -1,0 +1,370 @@
+package com.example.localplayer.web
+
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.room.withTransaction
+import com.example.localplayer.core.i18n.LanguageMode
+import com.example.localplayer.core.i18n.LanguagePreferences
+import com.example.localplayer.data.downloader.YoutubeDLClient
+import com.example.localplayer.data.downloader.EngineState
+import com.example.localplayer.data.local.db.AppDatabase
+import com.example.localplayer.data.local.db.dao.PlaylistDao
+import com.example.localplayer.data.local.db.dao.TrackDao
+import com.example.localplayer.data.local.db.entity.TrackEntity
+import com.example.localplayer.data.local.db.toDomain
+import com.example.localplayer.data.local.files.AudioFileManager
+import com.example.localplayer.data.lyrics.LyricsRepository
+import com.example.localplayer.data.repository.DownloadRepository
+import com.example.localplayer.data.repository.LibraryRepository
+import com.example.localplayer.data.repository.SubmitResult
+import com.example.localplayer.data.sync.ImportOutcome
+import com.example.localplayer.data.sync.SyncImporter
+import com.example.localplayer.data.sync.lan.LanSyncRepository
+import com.example.localplayer.data.sync.lan.LanSyncState
+import com.example.localplayer.domain.lyrics.Lyrics
+import com.example.localplayer.domain.model.DownloadState
+import com.example.localplayer.domain.model.DownloadTask
+import com.example.localplayer.domain.model.Track
+import com.example.localplayer.media.PlayerController
+import com.example.localplayer.media.PlaybackEffects
+import com.example.localplayer.ui.theme.ThemeMode
+import com.example.localplayer.ui.theme.ThemePreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+
+internal class AndroidWebApi @Inject constructor(
+    private val database: AppDatabase,
+    private val tracks: TrackDao,
+    private val playlists: PlaylistDao,
+    private val library: LibraryRepository,
+    private val downloads: DownloadRepository,
+    private val files: AudioFileManager,
+    private val engine: YoutubeDLClient,
+    private val lyrics: LyricsRepository,
+    private val importer: SyncImporter,
+    private val lan: LanSyncRepository,
+    private val player: PlayerController,
+    private val effects: PlaybackEffects,
+    private val language: LanguagePreferences,
+    private val theme: ThemePreferences,
+    private val online: AndroidOnlineMusic,
+) {
+    private data class CoverSource(val thumbnail: File?, val audio: File?)
+    private val covers = ConcurrentHashMap<String, CoverSource>()
+    val tasks = downloads.observeTasks()
+    val playerState = player.state
+    val playerPosition = player.positionMs
+    val spectrum = effects.spectrum
+    val lanState = lan.state
+
+    fun preferences(): JSONObject = JSONObject()
+        .put("language", language.mode.value.tag)
+        .put("theme", when (theme.mode.value) {
+            ThemeMode.LIGHT -> "paper"
+            ThemeMode.DARK -> "midnight"
+            ThemeMode.SYSTEM -> null
+        })
+
+    fun lanSnapshot(state: LanSyncState): JSONObject = when (state) {
+        LanSyncState.Idle -> JSONObject().put("state", "idle")
+        LanSyncState.Connecting -> JSONObject().put("state", "connecting")
+        is LanSyncState.Syncing -> JSONObject().put("state", "syncing").put("done", state.done).put("total", state.total)
+        is LanSyncState.Completed -> JSONObject().put("state", "completed").put("failed", state.failed)
+        is LanSyncState.Failed -> JSONObject().put("state", "failed").put("message", state.message)
+    }
+
+    fun cover(id: String): ByteArray? {
+        val source = covers[id] ?: return null
+        source.thumbnail?.takeIf(File::isFile)?.let { return it.readBytes() }
+        val audio = source.audio?.takeIf(File::isFile) ?: return null
+        val metadata = MediaMetadataRetriever()
+        return try {
+            metadata.setDataSource(audio.absolutePath)
+            metadata.embeddedPicture
+        } finally {
+            metadata.release()
+        }
+    }
+
+    suspend fun trackFile(id: String): File = withContext(Dispatchers.IO) {
+        tracks.findById(id)?.localFilePath?.let(::File)?.takeIf(File::isFile)
+            ?: error("Audio file is unavailable")
+    }
+
+    suspend fun request(request: JSONObject): Any? {
+        val uri = Uri.parse(request.getString("path"))
+        val parts = uri.pathSegments
+        require(parts.firstOrNull() == "api" && uri.scheme == null && uri.authority == null)
+        val method = request.optString("method", "GET")
+        val body = request.optJSONObject("body") ?: JSONObject()
+        val id = parts.getOrNull(2)
+        return when (parts.getOrNull(1)) {
+            "health" -> JSONObject().put("ok", true)
+            "auth" -> JSONObject().put("authenticated", true).put("local", true)
+            "settings" -> JSONObject().put("audio_format", "m4a").put("music_dir", "SoundTube")
+                .put("is_default_music_dir", true)
+            "preferences" -> {
+                if (body.has("language")) {
+                    language.setMode(if (body.getString("language") == "ru") LanguageMode.RUSSIAN else LanguageMode.ENGLISH)
+                }
+                if (body.has("theme")) {
+                    theme.setMode(if (body.getString("theme") == "paper") ThemeMode.LIGHT else ThemeMode.DARK)
+                }
+                preferences()
+            }
+            "engine" -> {
+                if (method == "POST") engine.updateBinaries().getOrThrow()
+                JSONObject().put("version", (engine.state.value as? EngineState.Ready)?.version)
+            }
+            "lan-sync" -> lan.sync(body.getString("url"), body.getString("pin"))
+            "library" -> if (method == "DELETE") {
+                val trackId = uri.getQueryParameter("path").orEmpty()
+                player.stopIfCurrent(trackId)
+                check(library.deleteTrack(trackId)) { "Track not found" }
+                covers.remove(trackId)
+                null
+            } else libraryResponse()
+            "playlists" -> playlistRequest(method, id, parts.getOrNull(3), uri, body)
+            "jobs" -> jobRequest(method, id, parts.getOrNull(3))
+            "import" -> submit(body.getString("url"))
+            "lyrics" -> lyricResponse(
+                lyrics.load(track(uri.getQueryParameter("path").orEmpty()), uri.getQueryParameter("refresh") == "true"),
+            )
+            "search" -> JSONArray(online.search(uri.getQueryParameter("source").orEmpty(),
+                uri.getQueryParameter("q").orEmpty()))
+            "similar" -> similar(uri.getQueryParameter("path").orEmpty(), uri.getQueryParameter("refresh") == "true")
+            "online" -> {
+                val source = id.orEmpty()
+                val identifier = parts.getOrNull(3).orEmpty()
+                when (parts.getOrNull(4)) {
+                    "prepare" -> { online.prepare(source, identifier); null }
+                    "lyrics" -> lyricResponse(lyrics.load(online.track(source, identifier)))
+                    else -> error("Unknown online operation")
+                }
+            }
+            "player" -> playerRequest(id, body)
+            "sync" -> if (id == "export") exportLibrary() else importLibrary(body)
+            else -> error("Unknown Android operation")
+        }
+    }
+
+    suspend fun submit(url: String): JSONObject = when (val result = downloads.submit(url.trim())) {
+        is SubmitResult.Queued -> JSONObject().put("id", result.trackId).put("title", result.title)
+        is SubmitResult.QueuedPlaylist -> JSONObject().put("total", result.count)
+        is SubmitResult.AlreadyDownloaded -> JSONObject().put("title", result.title).put("already_downloaded", true)
+        is SubmitResult.Failed -> error(result.message)
+        SubmitResult.InvalidUrl -> error("Enter a YouTube or SoundCloud link")
+    }
+
+    private suspend fun libraryResponse() = withContext(Dispatchers.IO) {
+        val entries = tracks.findDownloaded().map(::libraryEntry)
+        JSONObject().put("root", "SoundTube").put("total", entries.size)
+            .put("total_size", files.librarySize()).put("entries", JSONArray(entries))
+    }
+
+    private fun libraryEntry(row: TrackEntity): JSONObject {
+        val file = row.localFilePath?.let(::File)
+        val thumbnail = row.thumbnailPath?.let { path ->
+            val uri = Uri.parse(path)
+            when (uri.scheme) {
+                null -> File(path)
+                "file" -> uri.path?.let(::File)
+                else -> null
+            }
+        }
+        covers[row.id] = CoverSource(thumbnail, file)
+        return JSONObject().put("id", row.id).put("relative_path", row.id)
+            .put("title", row.title).put("artist", row.artist).put("source_url", row.sourceUrl)
+            .put("duration", row.durationMs / 1000.0).put("size", file?.length() ?: 0)
+            .put("modified", Instant.ofEpochMilli(row.updatedAt).toString())
+            .put("extension", file?.extension ?: "m4a")
+    }
+
+    private suspend fun playlistRequest(
+        method: String, id: String?, section: String?, uri: Uri, body: JSONObject,
+    ): Any? = withContext(Dispatchers.IO) {
+        if (id == null) {
+            if (method == "POST") {
+                val created = requireNotNull(library.createPlaylist(body.getString("name"), null))
+                return@withContext playlistDetail(created.id)
+            }
+            return@withContext JSONArray(playlists.findAll().map { playlist -> playlistDetail(playlist.id, false) })
+        }
+        val playlist = requireNotNull(playlists.findById(id)) { "Playlist not found" }
+        if (method != "GET") {
+            require(!id.startsWith("sys:")) { "This playlist is managed automatically" }
+            database.withTransaction {
+                val now = System.currentTimeMillis()
+                when {
+                    section == "tracks" && method == "POST" -> {
+                        val paths = body.getJSONArray("paths")
+                        for (index in 0 until paths.length()) library.addToPlaylist(id, paths.getString(index))
+                    }
+                    section == "tracks" && method == "DELETE" -> {
+                        playlists.markCrossRefDeleted(id, uri.getQueryParameter("path").orEmpty())
+                        playlists.touch(id, now)
+                    }
+                    method == "PATCH" -> {
+                        val name = body.getString("name").trim()
+                        require(name.isNotEmpty())
+                        playlists.upsertPlaylist(playlist.copy(name = name, updatedAt = now))
+                    }
+                    method == "DELETE" -> {
+                        playlists.markDeleted(id, now)
+                        playlists.markCrossRefsDeleted(id)
+                    }
+                    else -> error("Unknown playlist operation")
+                }
+            }
+        }
+        if (section == null && method == "DELETE") null else playlistDetail(id)
+    }
+
+    private suspend fun playlistDetail(id: String, includeTracks: Boolean = true): JSONObject {
+        val playlist = requireNotNull(playlists.findById(id))
+        val rows = playlists.findEntries(id)
+        val entries = rows.map { it.track }.filter { it.localFilePath != null }.map(::libraryEntry)
+        return JSONObject().put("id", id).put("name", playlist.name).put("track_count", rows.size)
+            .put("system", id.startsWith("sys:"))
+            .put("cover_path", rows.firstOrNull { it.track.thumbnailPath != null }?.track?.id)
+            .apply {
+                if (includeTracks) put("entries", JSONArray(entries)).put("missing", rows.size - entries.size)
+            }
+    }
+
+    private suspend fun jobRequest(method: String, id: String?, section: String?): Any? {
+        if (id == null) return JSONArray(tasks.first().take(50).map(::job))
+        if (method == "DELETE") {
+            downloads.cancel(id)
+            return null
+        }
+        if (section == "retry") check(downloads.retry(id)) { "This download cannot be retried" }
+        val task = requireNotNull(tasks.first().firstOrNull { it.trackId == id }) { "Download not found" }
+        return job(task).put("tracks", JSONArray().put(JSONObject().put("position", 0)
+            .put("title", task.title).put("artist", task.artist).put("status", status(task.state))
+            .put("source_url", task.sourceUrl).put("error", (task.state as? DownloadState.Failed)?.message)))
+    }
+
+    private fun status(state: DownloadState) = when (state) {
+        is DownloadState.Downloading -> "running"
+        is DownloadState.FetchingMetadata -> "running"
+        is DownloadState.Completed -> "done"
+        is DownloadState.Failed -> "failed"
+        is DownloadState.Cancelled -> "cancelled"
+        DownloadState.Idle -> "pending"
+    }
+
+    private fun job(task: DownloadTask): JSONObject {
+        val progress = (task.state as? DownloadState.Downloading)?.progress
+        return JSONObject().put("id", task.trackId).put("url", task.sourceUrl)
+            .put("platform", if ("soundcloud.com" in task.sourceUrl) "soundcloud" else "youtube")
+            .put("kind", "track").put("title", task.title).put("audio_format", "m4a")
+            .put("status", status(task.state)).put("total", 1)
+            .put("completed", if (task.state is DownloadState.Completed) 1 else 0)
+            .put("failed", if (task.state is DownloadState.Failed) 1 else 0)
+            .put("progress", progress?.times(100)?.toInt())
+            .put("error", (task.state as? DownloadState.Failed)?.message)
+    }
+
+    private suspend fun track(id: String): Track =
+        requireNotNull(tracks.findById(id)) { "Track not found" }.toDomain()
+
+    private fun lyricResponse(result: Lyrics) = JSONObject().put("found", result.found)
+        .put("synced", result.synced).put("instrumental", result.instrumental)
+        .put("source", result.source).put("plain", result.plain)
+        .put("lines", JSONArray(result.lines.map { JSONObject().put("time", it.timeMs / 1000.0).put("text", it.text) }))
+
+    private suspend fun similar(id: String, refresh: Boolean): JSONObject = withContext(Dispatchers.IO) {
+        val original = track(id)
+        val candidates = online.similar(original, refresh)
+        val local = tracks.findDownloaded().filter { it.id != id && it.artist.equals(original.artist, true) }
+        val items = local.map { row ->
+            JSONObject().put("title", row.title).put("artist", row.artist)
+                .put("in_library", true).put("path", row.id).put("track", libraryEntry(row))
+        } + candidates.map { candidate ->
+            JSONObject().put("title", candidate.optString("title")).put("artist", candidate.optString("artist"))
+                .put("in_library", false).put("track", candidate)
+        }
+        JSONObject().put("title", original.title).put("artist", original.artist)
+            .put("items", JSONArray(items.take(20))).put("online_status", "complete")
+    }
+
+    private suspend fun playerRequest(operation: String?, body: JSONObject): Any? {
+        when (operation) {
+            "start" -> {
+                val id = body.optString("id")
+                val source = body.optString("source")
+                val queue = body.optJSONArray("queue")
+                val entries = if (queue == null) listOf(body) else (0 until queue.length()).map(queue::getJSONObject)
+                val ids = entries.filter { it.optString("source").isEmpty() }.map { it.getString("id") }
+                val rows = ids.chunked(500).flatMap { tracks.findByIds(it) }.associateBy { it.id }
+                val playable = entries.mapNotNull { entry ->
+                    val entryId = entry.getString("id")
+                    val entrySource = entry.optString("source")
+                    if (entrySource.isNotEmpty()) online.mediaItem(entrySource, entryId)
+                    else rows[entryId]?.takeIf { it.localFilePath != null }?.toDomain()?.let(player::mediaItem)
+                }
+                val currentId = if (source.isEmpty()) id else "online:$source:$id"
+                val index = playable.indexOfFirst { it.mediaId == currentId }
+                require(index >= 0) { "Audio file is unavailable" }
+                player.playMediaItems(playable, index)
+            }
+            "play" -> player.setPlaying(true)
+            "pause" -> player.setPlaying(false)
+            "stop" -> player.stop()
+            "next" -> player.next()
+            "previous" -> player.previous()
+            "seek" -> player.seekTo(body.getLong("position"))
+            "volume" -> effects.setVolume(body.getDouble("value").toFloat())
+            "crossfade" -> effects.configureTransition(body.getInt("seconds"))
+            "shuffle" -> player.setShuffle(body.getBoolean("enabled"))
+            "repeat" -> player.setRepeat(body.getString("mode"))
+            "state" -> return playerSnapshot()
+            else -> error("Unknown player operation")
+        }
+        return null
+    }
+
+    fun playerSnapshot(): JSONObject {
+        val state = player.state.value
+        return JSONObject().put("id", state.currentTrackId ?: JSONObject.NULL)
+            .put("playing", state.isPlaying).put("buffering", state.isBuffering)
+            .put("title", state.title).put("artist", state.artist)
+            .put("duration", state.durationMs).put("position", player.positionMs.value)
+            .put("error", state.error)
+            .put("queue", JSONArray(state.queue.map { item ->
+                JSONObject().put("id", item.trackId).put("title", item.title)
+                    .put("artist", item.artist).put("duration", item.durationMs / 1000.0)
+            }))
+    }
+
+    private suspend fun exportLibrary(): JSONObject = withContext(Dispatchers.IO) {
+        val downloaded = tracks.findDownloaded().filter { it.sourceUrl.startsWith("https://") || it.sourceUrl.startsWith("http://") }
+        val byId = downloaded.associateBy { it.id }
+        val exportTracks = downloaded.map { row ->
+            JSONObject().put("url", row.sourceUrl).put("title", row.title).put("artist", row.artist)
+                .put("platform", row.sourcePlatform).put("duration", row.durationMs / 1000.0)
+        }
+        val exportPlaylists = playlists.findAll().filterNot { it.id.startsWith("sys:") }.map { playlist ->
+            JSONObject().put("name", playlist.name).put("tracks", JSONArray(
+                playlists.findTrackIds(playlist.id).mapNotNull { byId[it]?.sourceUrl },
+            ))
+        }
+        JSONObject().put("version", 1).put("tracks", JSONArray(exportTracks))
+            .put("playlists", JSONArray(exportPlaylists))
+    }
+
+    private suspend fun importLibrary(body: JSONObject): JSONObject = when (val outcome = importer.import(body.toString())) {
+        is ImportOutcome.Failure -> error(outcome.reason)
+        is ImportOutcome.Success -> JSONObject().put("tracks_added", outcome.result.tracksAdded)
+            .put("tracks_skipped", outcome.result.tracksSkipped).put("playlists_created", outcome.result.playlistsAdded)
+            .put("playlists_updated", 0).put("tracks_queued", downloads.enqueuePendingDownloads())
+    }
+}

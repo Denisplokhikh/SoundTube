@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -94,11 +95,11 @@ class YoutubeDLClient @Inject constructor(
      * У плоского списка SoundCloud нет названий — только ссылки. Их подтянет загрузчик
      * из `<id>.info.json` уже скачанного трека, без отдельного запроса.
      */
-    suspend fun getTracks(url: String): List<TrackMeta> = withContext(Dispatchers.IO) {
+    suspend fun getTracks(url: String, limit: Int? = null): List<TrackMeta> = withContext(Dispatchers.IO) {
         ensureInitialized().getOrThrow()
 
         val started = SystemClock.elapsedRealtime()
-        val tracks = probe(url, flat = true)
+        val tracks = probe(url, flat = true, limit = limit)
         val unnamed = tracks.count { it.title.isNullOrBlank() }
         AppLog.i(
             "Link: ${tracks.size} tracks in ${elapsedSeconds(started)} s" +
@@ -108,12 +109,37 @@ class YoutubeDLClient @Inject constructor(
     }
 
     /** Один проход yt-dlp по ссылке: либо плоский список, либо полные метаданные. */
-    private fun probe(url: String, flat: Boolean): List<TrackMeta> {
+    data class AudioStream(val url: String, val headers: Map<String, String>, val isHls: Boolean)
+
+    suspend fun audioStream(url: String): AudioStream = withContext(Dispatchers.IO) {
+        ensureInitialized().getOrThrow()
+        val request = YoutubeDLRequest(url).apply {
+            addOption("--no-playlist")
+            addOption("-f", "bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio[protocol^=m3u8]")
+            addOption("--dump-json")
+            addOption("--socket-timeout", 15)
+        }
+        val response = YoutubeDL.getInstance().execute(request, processId = "stream:${processSeq.incrementAndGet()}")
+        val metadata = response.out.lineSequence().firstOrNull { it.startsWith("{") }?.let(::JSONObject)
+            ?: throw IOException("No playable audio stream")
+        val stream = metadata.getString("url")
+        if (!stream.startsWith("https://")) throw IOException("Audio stream requires HTTPS")
+        val headers = metadata.optJSONObject("http_headers") ?: JSONObject()
+        val names = setOf("user-agent", "origin", "referer", "accept", "accept-language")
+        AudioStream(
+            url = stream,
+            headers = headers.keys().asSequence().filter { it.lowercase() in names }.associateWith(headers::getString),
+            isHls = metadata.optString("protocol").startsWith("m3u8"),
+        )
+    }
+
+    private fun probe(url: String, flat: Boolean, limit: Int? = null): List<TrackMeta> {
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-json")
             addOption("--ignore-errors")
             addOption("--no-warnings")
             if (flat) addOption("--flat-playlist")
+            if (limit != null) addOption("--playlist-end", limit)
         }
 
         val response = YoutubeDL.getInstance().execute(

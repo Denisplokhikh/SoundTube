@@ -58,7 +58,7 @@ class PlayerController @Inject constructor(
     private var ticker: Job? = null
 
     /** Запрос на воспроизведение, пришедший до подключения контроллера. */
-    private var pendingQueue: Pair<List<Track>, Int>? = null
+    private var pendingQueue: Pair<List<MediaItem>, Int>? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -88,7 +88,7 @@ class PlayerController @Inject constructor(
                         startTicker()
                         pendingQueue?.let { (tracks, startIndex) ->
                             pendingQueue = null
-                            playQueue(tracks, startIndex)
+                            playMediaItems(tracks, startIndex)
                         }
                     },
                     onFailure = { error ->
@@ -103,18 +103,39 @@ class PlayerController @Inject constructor(
 
     /** Ставит в очередь треки, начиная с [startIndex], и запускает воспроизведение. */
     fun playQueue(tracks: List<Track>, startIndex: Int = 0) {
-        if (tracks.isEmpty()) return
+        playMediaItems(tracks.map(::mediaItem), startIndex)
+    }
+
+    fun playMediaItems(items: List<MediaItem>, startIndex: Int = 0) {
+        if (items.isEmpty()) return
         val playing = controller
         if (playing == null) {
             // Подключение к сервису асинхронное: не теряем нажатие «играть» при старте.
-            pendingQueue = tracks to startIndex
+            pendingQueue = items to startIndex
             connect()
             return
         }
-        val items = tracks.map(::mediaItem)
-        playing.setMediaItems(items, startIndex.coerceIn(0, tracks.lastIndex), 0L)
+        playing.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
         playing.prepare()
         playing.play()
+    }
+
+    fun setPlaying(playing: Boolean) {
+        val player = controller ?: return
+        if (playing && player.playbackState == Player.STATE_IDLE) player.prepare()
+        if (playing) player.play() else player.pause()
+    }
+
+    fun setShuffle(enabled: Boolean) {
+        controller?.shuffleModeEnabled = enabled
+    }
+
+    fun setRepeat(mode: String) {
+        controller?.repeatMode = when (mode) {
+            "all" -> Player.REPEAT_MODE_ALL
+            "one" -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
     }
 
     fun playPause() {
@@ -224,11 +245,15 @@ class PlayerController @Inject constructor(
                 artist = current?.mediaMetadata?.artist?.toString()
                     ?: current?.mediaMetadata?.albumArtist?.toString().orEmpty(),
                 artworkUri = current?.mediaMetadata?.artworkUri?.toString(),
-                durationMs = player.duration.takeIf { it > 0L } ?: previous.durationMs,
+                durationMs = player.duration.takeIf { it > 0L }
+                    ?: current?.mediaMetadata?.durationMs
+                    ?: previous.durationMs.takeIf { current?.mediaId == previous.currentTrackId }
+                    ?: 0L,
                 queue = queue,
                 currentIndex = player.currentMediaItemIndex,
                 shuffle = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toRepeatMode(),
+                error = player.playerError?.cause?.message ?: player.playerError?.message,
             )
         }
     }
@@ -245,7 +270,7 @@ class PlayerController @Inject constructor(
         )
     }
 
-    private fun mediaItem(track: Track): MediaItem {
+    internal fun mediaItem(track: Track): MediaItem {
         val file = track.localFilePath?.let(::File)
         val uri = if (file != null && file.exists()) {
             Uri.fromFile(file)

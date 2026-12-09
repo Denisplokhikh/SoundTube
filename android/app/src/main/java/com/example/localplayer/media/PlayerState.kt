@@ -34,6 +34,7 @@ data class PlayerState(
     val currentIndex: Int = -1,
     val shuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    val error: String? = null,
 ) {
     val hasNext: Boolean
         get() = queue.isNotEmpty() &&

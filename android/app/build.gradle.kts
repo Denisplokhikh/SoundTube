@@ -88,6 +88,8 @@ android {
         buildConfig = true
     }
 
+    sourceSets["main"].assets.srcDir(rootProject.file("../web"))
+
     packaging {
         jniLibs {
             // Требуется youtubedl-android: бинарники ищутся в nativeLibraryDir.
@@ -138,6 +140,7 @@ dependencies {
 
     // Media3
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.hls)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.ui)
 

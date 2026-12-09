@@ -2,16 +2,22 @@ package com.example.localplayer.media
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.localplayer.core.AppLog
 import com.example.localplayer.MainActivity
+import com.example.localplayer.web.AndroidOnlineMusic
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * Фоновое воспроизведение.
@@ -20,14 +26,31 @@ import com.example.localplayer.MainActivity
  * обрабатывает наушники, звонки и экран блокировки. UI общается с ним только через
  * [PlayerController] и не знает про ExoPlayer.
  */
+@AndroidEntryPoint
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    @Inject internal lateinit var effects: PlaybackEffects
+    @Inject internal lateinit var online: AndroidOnlineMusic
+    private var crossfade: PlaybackCrossfade? = null
 
     override fun onCreate() {
         super.onCreate()
 
-        val player = ExoPlayer.Builder(this)
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(effects.processor()))
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+        val sources = OnlineMediaSourceFactory(this, online)
+        val player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(sources)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -40,6 +63,11 @@ class PlaybackService : MediaSessionService() {
             // Не даём процессору уснуть во время воспроизведения с выключенным экраном.
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        val preview = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(OnlineMediaSourceFactory(this, online))
+            .setAudioAttributes(player.audioAttributes, false)
+            .build().apply { volume = 0f }
+        crossfade = PlaybackCrossfade(player, preview, effects)
 
         player.addListener(
             object : Player.Listener {
@@ -68,6 +96,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        crossfade?.release()
+        crossfade = null
         mediaSession?.run {
             player.release()
             release()

@@ -2,38 +2,63 @@ package com.example.localplayer
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.core.view.ViewCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.localplayer.core.i18n.AppLocale
-import com.example.localplayer.ui.SoundTubeApp
-import com.example.localplayer.ui.navigation.Routes
 import com.example.localplayer.ui.player.PlayerViewModel
 import com.example.localplayer.ui.screens.downloads.DownloadsViewModel
-import com.example.localplayer.ui.theme.LocalPlayerTheme
-import com.example.localplayer.ui.theme.ThemeViewModel
-import com.example.localplayer.ui.theme.isDark
+import com.example.localplayer.web.AndroidWebApi
+import com.example.localplayer.web.SoundTubeWebView
+import com.example.localplayer.web.WebExports
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-
     private val downloadsViewModel: DownloadsViewModel by viewModels()
     private val playerViewModel: PlayerViewModel by viewModels()
-    private val themeViewModel: ThemeViewModel by viewModels()
 
-    /** Вкладка, открытая по debug-intent: тапать по экрану через adb MIUI не даёт. */
-    private var debugTab by mutableStateOf<String?>(null)
+    @Inject internal lateinit var webApi: AndroidWebApi
+    private lateinit var web: SoundTubeWebView
+    private lateinit var webContainer: FrameLayout
+    private var incomingLink: String? = null
+    private var pageReady = false
+    private var pendingExport: WebExports.Document? = null
+    private var fileSelection: ValueCallback<Array<Uri>>? = null
+    private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        fileSelection?.onReceiveValue(uri?.let { arrayOf(it) })
+        fileSelection = null
+    }
 
-    /** Локаль из настроек применяем к контексту экрана до создания Compose. */
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val document = pendingExport
+        pendingExport = null
+        val uri = result.data?.data
+        if (document != null && uri != null) lifecycleScope.launch {
+            runCatching { WebExports.write(contentResolver, uri, document) }
+                .onSuccess { web.event("exported", document.name) }
+                .onFailure { web.event("error", it.message.orEmpty()) }
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
@@ -41,48 +66,121 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleDebugIntent(intent)
-        setContent {
-            val themeMode by themeViewModel.mode.collectAsStateWithLifecycle()
-            val darkTheme = themeMode.isDark()
-
-            // Принудительная светлая/тёмная тема должна перекрашивать и иконки
-            // в статус-баре, иначе на светлом фоне они остаются белыми.
-            SideEffect {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !darkTheme
-                    isAppearanceLightNavigationBars = !darkTheme
-                }
-            }
-
-            LocalPlayerTheme(themeMode = themeMode) {
-                SoundTubeApp(
-                    startDestination = debugTab ?: Routes.TRACKS,
-                    playerViewModel = playerViewModel,
-                )
+        web = SoundTubeWebView(this, lifecycleScope, webApi, ::handleWebRequest)
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams,
+            ): Boolean {
+                fileSelection?.onReceiveValue(null)
+                fileSelection = callback
+                openDocument.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                return true
             }
         }
+        webContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(11, 12, 11))
+            addView(web, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+            ))
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(webContainer) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime(),
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(webContainer)
+        ViewCompat.requestApplyInsets(webContainer)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else finish()
+            }
+        })
+        if (savedInstanceState == null) handleSharedLink(intent)
+        handleDebugIntent(intent)
+        lifecycleScope.launch { webApi.tasks.collect { web.event("downloads", true) } }
+        lifecycleScope.launch { webApi.playerState.collect { web.event("player", webApi.playerSnapshot()) } }
+        lifecycleScope.launch { webApi.playerPosition.collect { web.event("position", it) } }
+        lifecycleScope.launch { webApi.spectrum.collect { web.event("spectrum", org.json.JSONArray(it.toList())) } }
+        lifecycleScope.launch { webApi.lanState.collect { web.event("lan-sync", webApi.lanSnapshot(it)) } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleSharedLink(intent)
         handleDebugIntent(intent)
     }
 
-    /**
-     * Читает ссылку из intent-extra и сразу ставит её в очередь.
-     *
-     * Специально не через Compose: если экран заблокирован или окно не отрисовано,
-     * композиция стоит, а загрузку всё равно надо запустить. Нужно для отладки:
-     * MIUI запрещает adb-инъекцию тапов.
-     */
+    override fun onDestroy() {
+        fileSelection?.onReceiveValue(null)
+        fileSelection = null
+        web.destroy()
+        super.onDestroy()
+    }
+
+    private fun handleSharedLink(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        val url = Regex("""https?://[^\s]+""").find(text)?.value ?: return
+        if (pageReady) web.event("shared-link", url) else incomingLink = url
+    }
+
+    private suspend fun handleWebRequest(request: JSONObject): Any? {
+        val path = request.getString("path")
+        val body = request.optJSONObject("body")
+        return when {
+            path == "/api/android/ready" -> {
+                pageReady = true
+                JSONObject().put("url", incomingLink).put("player", webApi.playerSnapshot())
+                    .put("preferences", webApi.preferences())
+                    .put("tab", if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_DEBUG_TAB) else null)
+                    .also { incomingLink = null }
+            }
+            path == "/api/android/system-bars" -> {
+                val color = Color.parseColor(requireNotNull(body).getString("background"))
+                webContainer.setBackgroundColor(color)
+                val light = ColorUtils.calculateLuminance(color) > 0.45
+                WindowCompat.getInsetsController(window, webContainer).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+                null
+            }
+            path == "/api/android/export-track" -> {
+                val file = webApi.trackFile(requireNotNull(body).getString("id"))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WebExports.publishAudio(contentResolver, file)
+                    web.event("exported", file.name)
+                } else {
+                    save(WebExports.Document(file.name, "audio/mp4") { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                    })
+                }
+                null
+            }
+            path == "/api/sync/export" && request.optString("method") == "POST" -> {
+                val payload = webApi.request(request) as JSONObject
+                save(WebExports.Document("soundtube-library.json", "application/json") {
+                    it.write(payload.toString(2).toByteArray(Charsets.UTF_8))
+                })
+                null
+            }
+            else -> webApi.request(request)
+        }
+    }
+
+    private fun save(document: WebExports.Document) {
+        check(pendingExport == null) { "A save dialog is already open" }
+        pendingExport = document
+        saveDocument.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(document.mime).putExtra(Intent.EXTRA_TITLE, document.name))
+    }
+
     private fun handleDebugIntent(intent: Intent?) {
         if (!BuildConfig.DEBUG) return
-
-        intent?.getStringExtra(EXTRA_DEBUG_TAB)
-            ?.takeIf { it in Routes.destinations }
-            ?.let { debugTab = it }
 
         if (intent?.getBooleanExtra(EXTRA_DEBUG_PLAY, false) == true) {
             playerViewModel.playAll()
