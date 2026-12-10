@@ -6,11 +6,8 @@ import com.example.localplayer.core.AppLog
 import com.example.localplayer.data.local.db.dao.TrackDao
 import com.example.localplayer.data.local.files.AudioFileManager
 import com.example.localplayer.data.local.files.DurationBackfill
-import com.example.localplayer.data.sync.ImportOutcome
 import com.example.localplayer.data.sync.SyncImporter
 import com.example.localplayer.data.sync.SyncPayload
-import com.example.localplayer.data.sync.SyncTrack
-import com.example.localplayer.domain.util.TrackIds
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -54,10 +51,11 @@ class LanSyncRepository @Inject constructor(
     val state: StateFlow<LanSyncState> = _state.asStateFlow()
 
     /** Запускает синхронизацию: адрес сохраняем, чтобы поле на экране подставилось само. */
+    @Synchronized
     fun sync(rawUrl: String, pin: String) {
         if (_state.value is LanSyncState.Connecting || _state.value is LanSyncState.Syncing) return
+        _state.value = LanSyncState.Connecting
         scope.launch {
-            _state.value = LanSyncState.Connecting
             try {
                 val baseUrl = LanSyncClient.normalizeBaseUrl(rawUrl)
                 preferences.setServerUrl(baseUrl)
@@ -81,34 +79,30 @@ class LanSyncRepository @Inject constructor(
 
         // Метаданные и плейлисты приложение раскладывает по тем же правилам,
         // что и при ручном импорте файла.
-        val result = when (val import = syncImporter.import(export)) {
-            is ImportOutcome.Success -> import.result
-            is ImportOutcome.Failure -> throw LanSyncException(
-                import.reason.ifBlank { context.getString(R.string.msg_lan_sync_invalid_payload) },
-            )
-        }
-
-        val items = payload.tracks.filter { !it.path.isNullOrBlank() }
+        val trackIds = payload.lanTrackIds(baseUrl)
+        val result = syncImporter.import(payload, trackIds.takeIf { payload.usesFileReferences })
+        val titlesByPath = payload.tracks.associate { it.path to it.title }
         var downloaded = 0
         var failed = 0
 
-        for ((index, item) in items.withIndex()) {
+        for ((index, entry) in trackIds.entries.withIndex()) {
+            val (path, trackId) = entry
             _state.value = LanSyncState.Syncing(
                 done = index,
-                total = items.size,
-                current = item.title,
+                total = trackIds.size,
+                current = titlesByPath[path].orEmpty(),
             )
 
             try {
-                if (downloadTrack(baseUrl, item)) downloaded++
+                if (downloadTrack(baseUrl, path, trackId)) downloaded++
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 // Один сбойный трек не должен рушить всю синхронизацию: остаток
                 // докачается, причина уйдёт в журнал.
                 failed++
-                AppLog.w("LAN sync: ${item.url} failed", error)
-                fileManager.discardWorkDir(TrackIds.forUrl(item.url))
+                AppLog.w("LAN sync: $path failed", error)
+                fileManager.discardWorkDir(trackId)
             }
         }
 
@@ -118,7 +112,7 @@ class LanSyncRepository @Inject constructor(
 
         _state.value = LanSyncState.Completed(
             downloaded = downloaded,
-            alreadyOnDisk = items.size - downloaded - failed,
+            alreadyOnDisk = trackIds.size - downloaded - failed,
             tracksImported = result.tracksAdded,
             playlistsAdded = result.playlistsAdded,
             failed = failed,
@@ -130,8 +124,7 @@ class LanSyncRepository @Inject constructor(
     }
 
     /** Качает аудио и обложку одного трека. Возвращает true, если файл появился на диске. */
-    private suspend fun downloadTrack(baseUrl: String, item: SyncTrack): Boolean {
-        val trackId = TrackIds.forUrl(item.url)
+    private suspend fun downloadTrack(baseUrl: String, relativePath: String, trackId: String): Boolean {
         val track = trackDao.findAnyById(trackId) ?: return false
         if (track.isDeleted) return false
 
@@ -139,12 +132,12 @@ class LanSyncRepository @Inject constructor(
         // («Название (2)») — смена файлов на ПК попадёт в следующую версию.
         if (fileManager.exists(track.localFilePath)) return false
 
-        val relativePath = item.path.orEmpty()
         val workDir = fileManager.newWorkDir(trackId)
         val extension = relativePath.substringAfterLast('.', missingDelimiterValue = "")
         val audio = File(workDir, "track${if (extension.isEmpty()) "" else ".$extension"}")
 
         client.downloadAudio(baseUrl, relativePath, audio)
+        val fileHash = fileManager.sha256(audio)
         val target = fileManager.moveIntoLibrary(audio, track.artist, track.title)
         if (!target.isFile) throw LanSyncException(context.getString(R.string.msg_lan_sync_invalid_payload))
 
@@ -162,7 +155,7 @@ class LanSyncRepository @Inject constructor(
             track.copy(
                 localFilePath = target.absolutePath,
                 thumbnailPath = thumbnail ?: track.thumbnailPath,
-                fileHash = fileManager.sha256(target),
+                fileHash = fileHash,
                 updatedAt = System.currentTimeMillis(),
             ),
         )

@@ -1,5 +1,6 @@
 package com.example.localplayer.data.sync
 
+import com.example.localplayer.domain.util.TrackIds
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlin.math.roundToLong
@@ -7,16 +8,35 @@ import kotlin.math.roundToLong
 /**
  * Снимок библиотеки, который отдаёт десктоп (`GET /api/sync/export`).
  *
- * Идентификаторов здесь нет намеренно: телефон считает их сам из ссылки через
- * [com.example.localplayer.domain.util.TrackIds], поэтому десктопу не нужно
- * знать про `yt:` / `sc:`. Лишние поля формы игнорируются при разборе.
+ * В v1 плейлисты ссылаются на URL, в v2 (LAN) — на относительные пути.
  */
 @Serializable
 data class SyncPayload(
     val version: Int = 0,
     val tracks: List<SyncTrack> = emptyList(),
     val playlists: List<SyncPlaylist> = emptyList(),
-)
+) {
+    val usesFileReferences: Boolean
+        get() = version == 2
+
+    fun lanTrackIds(serverUrl: String): Map<String, String> {
+        val sourceIds = HashSet<String>()
+        return buildMap {
+            for (track in tracks) {
+                val path = track.path?.takeIf { it.isNotBlank() } ?: continue
+                val sourceId = track.sourceId
+                if (!usesFileReferences) {
+                    if (sourceId != null) put(path, sourceId)
+                } else {
+                    // Сохраняем прежний ID для первой копии, чтобы не перекачивать её.
+                    val id = sourceId?.takeIf { sourceIds.add(it) }
+                        ?: "lan:${TrackIds.sha256Hex("$serverUrl\n$path")}"
+                    put(path, id)
+                }
+            }
+        }
+    }
+}
 
 @Serializable
 data class SyncTrack(
@@ -25,9 +45,7 @@ data class SyncTrack(
     val artist: String = "",
     val platform: String? = null,
     /**
-     * Файл трека на ПК: `true` здесь означает, что аудио можно забрать
-     * по локальной сети (`/api/stream?path=`), а не качать через yt-dlp.
-     * `size` — размер в байтах, объект будет обновляться вместе с файлом.
+     * Относительный путь к аудиофайлу на ПК для `/api/stream?path=`.
      */
     @SerialName("relative_path") val path: String? = null,
     val size: Long? = null,
@@ -38,6 +56,9 @@ data class SyncTrack(
      */
     val duration: Double? = null,
 ) {
+    val sourceId: String?
+        get() = url.takeIf(TrackIds::looksLikeUrl)?.let(TrackIds::forUrl)
+
     /** Длительность для базы в миллисекундах; 0 — неизвестна. */
     val durationMs: Long
         get() = duration?.takeIf { it > 0.0 }?.let { (it * 1000.0).roundToLong() } ?: 0L

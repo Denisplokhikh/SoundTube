@@ -3,6 +3,7 @@ package com.example.localplayer.data.sync
 import com.example.localplayer.domain.util.TrackIds
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /** Контракт с десктопным экспортом: ссылки и плейлисты, без идентификаторов. */
@@ -33,6 +34,31 @@ class SyncPayloadTest {
         assertEquals("yt:dQw4w9WgXcQ", TrackIds.forUrl(payload.tracks[0].url))
         assertEquals("sc:artist/two", TrackIds.forUrl(payload.tracks[1].url))
         assertEquals("Любимое", payload.playlists.single().name)
+    }
+
+    @Test
+    fun `lan manifest gives source-less files and alternate copies distinct stable ids`() {
+        val payload = json.decodeFromString<SyncPayload>(
+            """
+            {
+              "version": 2,
+              "tracks": [
+                {"url": "https://youtu.be/dQw4w9WgXcQ", "relative_path": "one.m4a"},
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "relative_path": "copy.flac"},
+                {"url": "", "relative_path": "Артист/Локальный трек.mp3"}
+              ],
+              "playlists": [{"name": "Mix", "tracks": ["copy.flac", "Артист/Локальный трек.mp3"]}]
+            }
+            """.trimIndent(),
+        )
+        val server = "http://192.168.1.10:8765"
+        val ids = payload.lanTrackIds(server)
+
+        assertEquals("yt:dQw4w9WgXcQ", ids["one.m4a"])
+        assertEquals(3, ids.values.toSet().size)
+        assertEquals(2, payload.playlists.single().tracks.count { it in ids })
+        assertEquals(ids, payload.lanTrackIds(server))
+        assertNotEquals(ids["copy.flac"], payload.lanTrackIds("http://192.168.1.20:8765")["copy.flac"])
     }
 
     @Test

@@ -87,7 +87,7 @@ class LanSyncClient @Inject constructor(
     suspend fun export(baseUrl: String, pin: String?): String = withContext(Dispatchers.IO) {
         val root = parse(baseUrl)
         val request = Request.Builder()
-            .url(root.newBuilder().addPathSegments("api/sync/export").build())
+            .url(exportUrl(root))
             .get()
             .build()
 
@@ -98,7 +98,7 @@ class LanSyncClient @Inject constructor(
                     // перечитываем снимок тем же запросом.
                     if (pin.isNullOrBlank()) throw LanSyncException(PIN_REQUIRED)
                     login(baseUrl, pin)
-                    fetchText(root)
+                    fetchText(request)
                 }
 
                 !response.isSuccessful -> throw LanSyncException(
@@ -140,11 +140,7 @@ class LanSyncClient @Inject constructor(
             }
         }
 
-    private fun fetchText(root: HttpUrl): String {
-        val request = Request.Builder()
-            .url(root.newBuilder().addPathSegments("api/sync/export").build())
-            .get()
-            .build()
+    private fun fetchText(request: Request): String {
         client.newCall(request).execute().use { response ->
             if (response.code == 401) throw LanSyncException(PIN_WRONG)
             if (!response.isSuccessful) {
@@ -153,6 +149,11 @@ class LanSyncClient @Inject constructor(
             return response.body?.string().orEmpty()
         }
     }
+
+    private fun exportUrl(root: HttpUrl): HttpUrl = root.newBuilder()
+        .addPathSegments("api/sync/export")
+        .addQueryParameter("include_local", "true")
+        .build()
 
     companion object {
         const val PIN_REQUIRED = "PIN required"
