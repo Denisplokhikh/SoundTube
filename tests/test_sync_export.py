@@ -2,13 +2,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest_asyncio
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.api import routes
 from app.config import settings
 from app.core.library import invalidate_cache
 from app.core.sources import remember_source
 from app.core.sync_export import build_export, export_target
+from app.db import get_session
 from app.models import Base, Job, Playlist, PlaylistTrack, Track
 
 
@@ -193,3 +197,51 @@ async def test_export_counts_files_without_known_source(session, tmp_path):
 
     assert payload["tracks"] == []
     assert payload["withoutSource"] == 1
+
+
+async def test_lan_export_includes_and_serves_all_audio_files(session, tmp_path):
+    local = "Артист/Локальный трек.mp3"
+    original = "Artist/Original.m4a"
+    copy = "Artist/Copy.flac"
+    paths = [local, original, copy]
+    source_url = "https://youtu.be/dQw4w9WgXcQ"
+    for path in paths:
+        _file(tmp_path, path)
+    for path in (original, copy):
+        await remember_source(session, file_path=tmp_path / path, url=source_url)
+    session.add(
+        Playlist(
+            name="Mix",
+            items=[PlaylistTrack(relative_path=path, position=i) for i, path in enumerate(paths)],
+        )
+    )
+    await session.commit()
+
+    app = FastAPI()
+    app.include_router(routes.router)
+
+    async def override_session():
+        yield session
+
+    app.dependency_overrides[get_session] = override_session
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        legacy = await client.get("/api/sync/export")
+        assert legacy.status_code == 200
+        assert [track["url"] for track in legacy.json()["tracks"]] == [source_url]
+
+        response = await client.get("/api/sync/export", params={"include_local": "true"})
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["version"] == 2
+        assert {track["relative_path"]: track["url"] for track in payload["tracks"]} == {
+            local: "",
+            original: source_url,
+            copy: source_url,
+        }
+        assert payload["playlists"] == [{"name": "Mix", "tracks": paths}]
+        for track in payload["tracks"]:
+            audio = await client.get("/api/stream", params={"path": track["relative_path"]})
+            assert audio.status_code == 200
+            assert audio.content == b"fake"

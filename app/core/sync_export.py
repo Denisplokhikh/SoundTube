@@ -15,9 +15,10 @@ from app.models import Playlist
 
 # Версия формата, который читает мобильное приложение (см. SyncPayload.kt).
 SYNC_VERSION = 1
+LAN_SYNC_VERSION = 2
 
 
-async def build_export(session: AsyncSession) -> dict:
+async def build_export(session: AsyncSession, *, include_local: bool = False) -> dict:
     """Снимок библиотеки для телефона: ссылки, названия и плейлисты.
 
     Источник истины — файлы на диске, как и в самой библиотеке: трек, чья задача
@@ -25,36 +26,34 @@ async def build_export(session: AsyncSession) -> dict:
     из `library_sources`, которая переживает задачи; если её ещё нет (старая
     база), сначала досыпаем её из живых задач.
 
-    Экспорт односторонний и «только добавление»: ни id, ни времени изменения,
-    ни надгробий — мобильное приложение само решает, чего у него ещё нет.
+    В файловом экспорте плейлисты ссылаются на URL, из которых можно
+    восстановить аудио. В LAN-экспорте они ссылаются на пути ко всем файлам.
     """
     await sync_sources_from_tracks(session)
 
     sources = await sources_by_relative(session)
-    url_by_relative: dict[str, str] = {}
+    refs_by_relative: dict[str, str] = {}
     exported_tracks: list[dict] = []
     seen_urls: set[str] = set()
     without_source = 0
 
-    for item in scan_library():
+    for item in scan_library(force=include_local):
         source = sources.get(item.relative_path)
-        if source is None or not source.source_url:
+        url = source.source_url.strip() if source and source.source_url else ""
+        if not url:
             without_source += 1
-            continue
-        if source.source_url in seen_urls:
+        if not include_local and (not url or url in seen_urls):
             continue
 
-        seen_urls.add(source.source_url)
-        url_by_relative[item.relative_path] = source.source_url
+        seen_urls.add(url)
+        refs_by_relative[item.relative_path] = item.relative_path if include_local else url
         exported_tracks.append(
             {
-                "url": source.source_url,
-                "title": item.title or source.title,
-                "artist": item.artist or source.artist,
-                "platform": source.platform,
+                "url": url,
+                "title": item.title or (source.title if source else ""),
+                "artist": item.artist or (source.artist if source else ""),
+                "platform": source.platform if source else "",
                 "relative_path": item.relative_path,
-                # Размер файла в байтах: телефон не качает повторно то, что уже
-                # на диске, и честно оценивает место до начала синхронизации.
                 "size": item.size,
                 # Длительность в секундах из тегов файла: без неё в мобильной
                 # библиотеке вместо времени трека показывается прочерк.
@@ -63,11 +62,10 @@ async def build_export(session: AsyncSession) -> dict:
         )
 
     return {
-        "version": SYNC_VERSION,
+        "version": LAN_SYNC_VERSION if include_local else SYNC_VERSION,
         "exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "tracks": exported_tracks,
-        "playlists": await _export_playlists(session, url_by_relative),
-        # Файлы, у которых не осталось ссылки: скачать их на телефоне неоткуда.
+        "playlists": await _export_playlists(session, refs_by_relative),
         "withoutSource": without_source,
     }
 
@@ -85,7 +83,7 @@ def export_target() -> Path:
 
 
 async def _export_playlists(
-    session: AsyncSession, url_by_relative: dict[str, str]
+    session: AsyncSession, refs_by_relative: dict[str, str]
 ) -> list[dict]:
     result = await session.execute(
         select(Playlist).options(selectinload(Playlist.items)).order_by(Playlist.created_at)
@@ -99,16 +97,16 @@ async def _export_playlists(
         if playlist.name in system_names:
             continue
 
-        urls: list[str] = []
+        refs: list[str] = []
         seen: set[str] = set()
         for item in sorted(playlist.items, key=lambda entry: entry.position):
-            url = url_by_relative.get(item.relative_path)
-            if url is None or url in seen:
+            ref = refs_by_relative.get(item.relative_path)
+            if ref is None or ref in seen:
                 continue
-            seen.add(url)
-            urls.append(url)
+            seen.add(ref)
+            refs.append(ref)
 
-        if urls:
-            exported.append({"name": playlist.name, "tracks": urls})
+        if refs:
+            exported.append({"name": playlist.name, "tracks": refs})
 
     return exported

@@ -405,9 +405,11 @@ async def delete_track(path: str) -> Response:
 
 
 @router.get("/sync/export")
-async def export_library(session: AsyncSession = Depends(get_session)) -> Response:
+async def export_library(
+    include_local: bool = False, session: AsyncSession = Depends(get_session)
+) -> Response:
     """JSON-снимок библиотеки: телефон импортирует его и скачает недостающее."""
-    payload = await build_export(session)
+    payload = await build_export(session, include_local=include_local)
     body = json.dumps(payload, ensure_ascii=False, indent=2)
     return Response(
         content=body,
