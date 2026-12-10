@@ -30,7 +30,9 @@ internal class CrossfadeAudioSink(
         fun durationUs(bytes: Int): Long = bytes.toLong() / frameSize * 1_000_000L / format.sampleRate
     }
 
-    private data class Chunk(val pcm: ByteBuffer, var timeUs: Long)
+    private data class Chunk(val pcm: ByteBuffer, var timeUs: Long) {
+        val size: Int = pcm.remaining()
+    }
     private data class ClockChange(val outputTimeUs: Long, val overlapUs: Long)
 
     private var configuration: Configuration? = null
@@ -38,6 +40,7 @@ internal class CrossfadeAudioSink(
     private val tail = ArrayDeque<Chunk>()
     private val ready = ArrayDeque<Chunk>()
     private var tailBytes = 0
+    private var readyBytes = 0
     private var mixFrames = 0
     private var mixedFrames = 0
     private var incomingStartUs = C.TIME_UNSET
@@ -72,13 +75,20 @@ internal class CrossfadeAudioSink(
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        if (!drainReady()) return false
-        pendingConfiguration?.let { applyConfiguration(it) }
+        val drained = drainReady()
+        if (drained) pendingConfiguration?.let { applyConfiguration(it) }
         val config = checkNotNull(configuration)
         val fadeBytes = if (config.canMix) {
             (transitionMs() * config.format.sampleRate / 1_000).toInt() * config.frameSize
         } else {
             0
+        }
+        if (!drained) {
+            // While the output plays a mix, decode the continuation too. Waiting for
+            // each mixed chunk to reach the output before reading more can starve
+            // the sink while the next track's lookahead buffer fills.
+            val mixingOrQueued = mixFrames > 0 || clockChanges.isNotEmpty()
+            if (pendingConfiguration != null || !mixingOrQueued || readyBytes >= fadeBytes) return false
         }
         if (newStream) {
             if (fadeBytes > 0 && tailBytes == fadeBytes && mixFrames == 0) {
@@ -124,7 +134,7 @@ internal class CrossfadeAudioSink(
                 mixedFrames++
             }
             output.flip()
-            ready.addLast(Chunk(output, old.timeUs))
+            enqueue(Chunk(output, old.timeUs))
             old.timeUs += config.durationUs(bytes)
             tailBytes -= bytes
             if (!old.pcm.hasRemaining()) tail.removeFirst()
@@ -152,11 +162,13 @@ internal class CrossfadeAudioSink(
             val chunk = tail.first()
             if (chunk.pcm.remaining() <= remaining) {
                 remaining -= chunk.pcm.remaining()
-                ready.addLast(tail.removeFirst())
+                val pcm = chunk.pcm
+                tail.removeFirst()
+                enqueue(Chunk(pcm, chunk.timeUs))
             } else {
                 val part = chunk.pcm.slice().order(ByteOrder.LITTLE_ENDIAN)
                 part.limit(remaining)
-                ready.addLast(Chunk(part, chunk.timeUs))
+                enqueue(Chunk(part, chunk.timeUs))
                 chunk.pcm.position(chunk.pcm.position() + remaining)
                 chunk.timeUs += checkNotNull(configuration).durationUs(remaining)
                 remaining = 0
@@ -166,11 +178,17 @@ internal class CrossfadeAudioSink(
         if (tailBytes == 0 && mixFrames > 0) finishMix(checkNotNull(configuration))
     }
 
+    private fun enqueue(chunk: Chunk) {
+        ready.addLast(chunk)
+        readyBytes += chunk.size
+    }
+
     private fun drainReady(): Boolean {
         while (ready.isNotEmpty()) {
             val chunk = ready.first()
             if (!super.handleBuffer(chunk.pcm, chunk.timeUs, 1)) return false
             ready.removeFirst()
+            readyBytes -= chunk.size
         }
         return true
     }
@@ -203,6 +221,7 @@ internal class CrossfadeAudioSink(
         tail.clear()
         ready.clear()
         tailBytes = 0
+        readyBytes = 0
         mixFrames = 0
         mixedFrames = 0
         incomingStartUs = C.TIME_UNSET

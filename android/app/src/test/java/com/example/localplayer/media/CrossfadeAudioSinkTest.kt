@@ -84,6 +84,23 @@ class CrossfadeAudioSinkTest {
         assertEquals(8_000L, sink.getCurrentPositionUs(true))
     }
 
+    @Test
+    fun `buffers the continuation while the output is still playing the mix`() {
+        val output = RecordingOutput()
+        val sink = newSink(output)
+        sink.setOutputStreamOffsetUs(0)
+        sink.handleBuffer(pcm(10, 20, 30, 40, 50, 60), 0, 1)
+        sink.setOutputStreamOffsetUs(6_000)
+        output.blocked = true
+        assertTrue(sink.handleBuffer(pcm(100, 110), 6_000, 1))
+        assertTrue(sink.handleBuffer(pcm(120, 130, 140, 150, 160, 170), 8_000, 1))
+
+        output.blocked = false
+        sink.handleBuffer(pcm(180), 14_000, 1)
+        // A's tail and B's head are followed immediately by B's next frame.
+        assertEquals(listOf(10, 20, 30, 63, 96, 130, 140), output.samples)
+    }
+
     private fun newSink(output: RecordingOutput) = CrossfadeAudioSink(output.sink) { 4L }.apply {
         configure(format(1_000), 0, null)
     }
