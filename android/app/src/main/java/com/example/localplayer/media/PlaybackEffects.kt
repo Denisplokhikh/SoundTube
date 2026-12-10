@@ -128,6 +128,8 @@ internal class PlaybackCrossfade(
     private var nextId: String? = null
     private var sourceId: String? = null
     private var mixStart = 0L
+    private var handoffPosition: Long? = null
+    private var handoffSeekPending = false
     private val tick = object : Runnable {
         override fun run() {
             update()
@@ -142,6 +144,17 @@ internal class PlaybackCrossfade(
 
     private fun update() {
         val duration = settings.transitionMs
+        handoffPosition?.let { position ->
+            if (duration == 0L || !player.playWhenReady || player.playbackState == Player.STATE_IDLE ||
+                player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || !preview.isPlaying ||
+                (player.isPlaying && player.currentPosition > position)
+            ) {
+                reset()
+            } else {
+                preview.volume = settings.volume
+            }
+            return
+        }
         val next = player.nextMediaItemIndex
         val remaining = player.duration - player.currentPosition
         if (duration == 0L || !player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE ||
@@ -163,12 +176,19 @@ internal class PlaybackCrossfade(
             preview.setMediaItem(upcoming)
             preview.prepare()
         }
-        if (remaining > duration || preview.playbackState != Player.STATE_READY) return
+        if (remaining > duration) return
+        if (preview.playbackState != Player.STATE_READY ||
+            !preview.isCurrentMediaItemSeekable || preview.duration <= remaining
+        ) {
+            player.volume = settings.volume
+            preview.volume = 0f
+            return
+        }
         if (!preview.playWhenReady) {
             mixStart = remaining.coerceAtLeast(1L)
             preview.play()
         }
-        val fraction = (1f - remaining.toFloat() / mixStart).coerceIn(0f, 1f)
+        val fraction = if (preview.isPlaying) (1f - remaining.toFloat() / mixStart).coerceIn(0f, 1f) else 0f
         player.volume = settings.volume * (1f - fraction)
         preview.volume = settings.volume * fraction
     }
@@ -178,10 +198,19 @@ internal class PlaybackCrossfade(
         val overlap = if (id != null && id == mediaItem?.mediaId && preview.isPlaying &&
             reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
         ) preview.currentPosition else 0
-        reset()
-        if (overlap > 0) {
-            handler.post {
-                if (player.currentMediaItem?.mediaId == id && player.currentPosition < overlap) player.seekTo(overlap)
+        if (overlap <= 0) {
+            reset()
+            return
+        }
+
+        // Keep the preview audible while seeking and buffering the same track in the session player.
+        handoffPosition = overlap
+        preview.volume = settings.volume
+        player.volume = 0f
+        handler.post {
+            if (handoffPosition == overlap && player.currentMediaItem?.mediaId == id) {
+                handoffSeekPending = true
+                player.seekTo(overlap)
             }
         }
     }
@@ -189,18 +218,26 @@ internal class PlaybackCrossfade(
     override fun onPositionDiscontinuity(
         oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
     ) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) reset()
+        if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+        if (handoffSeekPending && newPosition.positionMs == handoffPosition) {
+            handoffSeekPending = false
+            return
+        }
+        reset()
     }
 
     private fun reset() {
+        handoffPosition = null
+        handoffSeekPending = false
+        if (player.volume != settings.volume) player.volume = settings.volume
         if (nextId != null) {
             nextId = null
             sourceId = null
             preview.volume = 0f
+            preview.pause()
             preview.stop()
             preview.clearMediaItems()
         }
-        if (player.volume != settings.volume) player.volume = settings.volume
     }
 
     fun release() {

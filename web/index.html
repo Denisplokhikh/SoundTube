@@ -19,14 +19,14 @@
         if (theme) document.documentElement.dataset.theme = theme;
         // Мобильная раскладка включается до app.js: от этого зависят
         // history-состояния и поведение кнопки «Назад».
-        if (window.matchMedia("(max-width: 820px)").matches) {
+        if (window.matchMedia("(max-width: 820px), (pointer: coarse) and (max-height: 500px)").matches) {
           document.documentElement.classList.add("mobile");
         }
       } catch (error) {}
     </script>
     <link rel="stylesheet" href="/themes.css" />
-    <link rel="stylesheet" href="/styles.css?v=1.6.0" />
-    <link rel="stylesheet" href="/mobile.css" />
+    <link rel="stylesheet" href="/styles.css?v=1.6.1" />
+    <link rel="stylesheet" href="/mobile.css?v=1.6.1" />
   </head>
   <body>
     <header class="titlebar" id="titlebar" data-tauri-drag-region="deep">
@@ -575,7 +575,7 @@
     </div>
 
     <footer class="player" id="player">
-      <div class="now">
+      <div class="now" tabindex="-1">
         <div class="cover now-cover">
           <span class="cover-note">♪</span>
           <img id="now-cover" alt="" />
@@ -881,6 +881,23 @@
       </div>
     </div>
 
+    <dialog
+      id="delete-track-dialog"
+      class="dialog-layer is-open"
+      role="alertdialog"
+      aria-labelledby="delete-track-title"
+      aria-describedby="delete-track-text"
+    >
+      <form class="dialog-card" method="dialog">
+        <h2 id="delete-track-title" class="dialog-title" data-i18n="menu.deleteFromDisk">Удалить с диска</h2>
+        <p id="delete-track-text" class="dialog-text"></p>
+        <div class="dialog-actions">
+          <button type="submit" class="ghost" value="cancel" data-i18n="dialog.cancel" autofocus>Отмена</button>
+          <button type="submit" class="ghost danger" value="delete" data-i18n="track.delete">Удалить</button>
+        </div>
+      </form>
+    </dialog>
+
     <div
       id="name-dialog"
       class="dialog-layer"
@@ -991,7 +1008,7 @@
 
     <script src="/android.js"></script>
     <script src="/auth.js"></script>
-    <script src="/app.js?v=14"></script>
-    <script src="/mobile.js?v=1.6.0"></script>
+    <script src="/app.js?v=16"></script>
+    <script src="/mobile.js?v=1.6.1"></script>
   </body>
 </html>

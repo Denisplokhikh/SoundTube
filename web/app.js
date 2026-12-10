@@ -195,6 +195,7 @@ const MESSAGES = {
     "track.deleteConfirm":
       "Удалить файл «{title}»?\nОн будет удалён с диска без возможности восстановления.",
     "track.deleted": "Удалено: {title}",
+    "track.delete": "Удалить",
     "queue.empty": "Очередь пуста",
     "queue.noTracks": "Нет треков для воспроизведения",
     "error.http": "Ошибка {status}",
@@ -417,6 +418,7 @@ const MESSAGES = {
     "track.deleteConfirm":
       "Delete the file “{title}”?\nIt will be removed from the disk permanently.",
     "track.deleted": "Deleted: {title}",
+    "track.delete": "Delete",
     "queue.empty": "The queue is empty",
     "queue.noTracks": "No tracks to play",
     "error.http": "Error {status}",
@@ -1315,9 +1317,15 @@ function resetNowPlaying() {
 
 async function deleteTrack(trackId) {
   const track = state.tracks.find((item) => item.id === trackId);
-  if (!track) return;
+  const dialog = $("#delete-track-dialog");
+  if (!track || dialog.open) return;
 
-  const confirmed = window.confirm(t("track.deleteConfirm", { title: track.title }));
+  $("#delete-track-text").textContent = t("track.deleteConfirm", { title: track.title });
+  dialog.returnValue = "";
+  dialog.showModal();
+  const confirmed = await new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "delete"), { once: true });
+  });
   if (!confirmed) return;
 
   const isCurrent = trackId === state.currentId;
@@ -1371,6 +1379,7 @@ function startTrack(track) {
     audio.src = streamUrl(track);
     audio.duration = track.duration || 0;
     audio.currentTime = 0;
+    audio.dispatchEvent(new Event("loadstart"));
     android.command("start", {
       id: track.relative_path || track.source_id,
       source: track.relative_path ? "" : track.source,
@@ -2411,14 +2420,15 @@ function setFullscreen(open) {
     // открытие — жест пользователя: самое время разблокировать звук для анализатора
     ensureAudioGraph();
     if (state.playing) startVisuals();
-    $("#titlebar-collapse").focus({ preventScroll: true });
+    $(isMobileLayout() ? "#fs-mobile-close" : "#titlebar-collapse").focus({ preventScroll: true });
     scheduleZen();
   } else {
+    node.style.removeProperty("transform");
     exitZen({ restart: false });
     clearZenTimer();
     stopVisuals();
+    $(isMobileLayout() ? ".now" : "#expand").focus({ preventScroll: true });
     node.setAttribute("inert", "");
-    $("#expand").focus({ preventScroll: true });
   }
 
   if (isMobileLayout() && !historyLock) {
@@ -2439,13 +2449,13 @@ function clearZenTimer() {
 /** Перезапускает отсчёт до «Дзена». Тикает только в полноэкранном плеере и пока играет музыка. */
 function scheduleZen() {
   clearZenTimer();
-  if (!state.fullscreen || !state.playing || state.lyricsOpen || document.hidden) return;
+  if (android || isMobileLayout() || !state.fullscreen || !state.playing || state.lyricsOpen || document.hidden) return;
   state.zenTimer = setTimeout(enterZen, ZEN_IDLE_MS);
 }
 
 function enterZen() {
   state.zenTimer = null;
-  if (state.zen || !state.fullscreen || !state.playing || state.lyricsOpen || document.hidden) return;
+  if (android || isMobileLayout() || state.zen || !state.fullscreen || !state.playing || state.lyricsOpen || document.hidden) return;
   // не прячем интерфейс, пока открыто контекстное меню трека
   if (trackMenu) {
     scheduleZen();
@@ -2893,7 +2903,7 @@ async function loadJobDetail(jobId) {
   const request = Symbol();
   state.jobDetailRequests.set(jobId, request);
   try {
-    const detail = await api(`/api/jobs/${jobId}`);
+    const detail = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
     if (state.jobDetailRequests.get(jobId) !== request) return;
     const signature = (detail.tracks || []).map((track) => track.status).join(",");
     const changed = state.jobDetailSignatures.get(jobId) !== signature;
@@ -2926,7 +2936,7 @@ function toggleJob(jobId) {
 
 async function retryJob(jobId) {
   try {
-    await api(`/api/jobs/${jobId}/retry`, { method: "POST" });
+    await api(`/api/jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST" });
     state.jobDetailRequests.delete(jobId);
     state.jobDetails.delete(jobId);
     state.jobDetailSignatures.delete(jobId);
@@ -2939,7 +2949,7 @@ async function retryJob(jobId) {
 async function deleteJob(jobId) {
   if (!window.confirm(t("jobs.deleteConfirm"))) return;
   try {
-    await api(`/api/jobs/${jobId}`, { method: "DELETE" });
+    await api(`/api/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
     closeJobDetail(jobId);
     await loadJobs();
   } catch (error) {
@@ -3036,7 +3046,7 @@ async function loadPlaylists() {
 
 async function openPlaylist(playlistId) {
   try {
-    const data = await api(`/api/playlists/${playlistId}`);
+    const data = await api(`/api/playlists/${encodeURIComponent(playlistId)}`);
     state.playlistId = data.id;
     state.playlistName = data.name;
     state.playlistTracks = data.entries;
@@ -3231,7 +3241,7 @@ async function addTrackToPlaylist(playlistId, track) {
   const before = playlist ? playlist.track_count : 0;
 
   try {
-    const detail = await api(`/api/playlists/${playlistId}/tracks`, {
+    const detail = await api(`/api/playlists/${encodeURIComponent(playlistId)}/tracks`, {
       method: "POST",
       body: JSON.stringify({ paths: [track.relative_path] }),
     });
@@ -3258,7 +3268,7 @@ async function removeFromPlaylist(trackId) {
 
   try {
     await api(
-      `/api/playlists/${state.playlistId}/tracks?path=${encodeURIComponent(track.relative_path)}`,
+      `/api/playlists/${encodeURIComponent(state.playlistId)}/tracks?path=${encodeURIComponent(track.relative_path)}`,
       { method: "DELETE" },
     );
 
@@ -3283,7 +3293,7 @@ async function renameCurrentPlaylist() {
   if (name === null || name === state.playlistName) return;
 
   try {
-    const playlist = await api(`/api/playlists/${state.playlistId}`, {
+    const playlist = await api(`/api/playlists/${encodeURIComponent(state.playlistId)}`, {
       method: "PATCH",
       body: JSON.stringify({ name }),
     });
@@ -3300,7 +3310,7 @@ async function deleteCurrentPlaylist() {
   if (!window.confirm(t("playlist.deleteConfirm", { name: state.playlistName }))) return;
 
   try {
-    await api(`/api/playlists/${state.playlistId}`, { method: "DELETE" });
+    await api(`/api/playlists/${encodeURIComponent(state.playlistId)}`, { method: "DELETE" });
     state.playlistId = null;
     state.playlistName = "";
     state.playlistTracks = [];
@@ -3960,6 +3970,7 @@ function bindEvents() {
 
   document.addEventListener("keydown", (event) => {
     if (event.code !== "Escape" || event.isComposing || composingSearch) return;
+    if ($("#delete-track-dialog").open) return;
     if (nameDialogResolve) {
       closeNameDialog(null);
       return;

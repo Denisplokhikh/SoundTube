@@ -95,7 +95,20 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(webContainer)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else finish()
+                web.evaluateJavascript(
+                    """
+                    (() => {
+                        const dialog = document.querySelector('#delete-track-dialog[open]');
+                        if (!dialog) return false;
+                        dialog.close('cancel');
+                        return true;
+                    })()
+                    """.trimIndent(),
+                ) { closed ->
+                    if (closed != "true") {
+                        if (web.canGoBack()) web.goBack() else finish()
+                    }
+                }
             }
         })
         if (savedInstanceState == null) handleSharedLink(intent)

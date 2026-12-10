@@ -61,6 +61,7 @@ const android = location.origin === "https://appassets.androidplatform.net" ? ((
     removeAttribute: (name) => {
       if (name === "src") {
         audio.src = "";
+        audio.dispatchEvent(new Event("emptied"));
         command("stop");
       }
     },

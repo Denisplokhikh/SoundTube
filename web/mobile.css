@@ -264,15 +264,32 @@ html.mobile #next {
 
 html.mobile .fullscreen {
   padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 18px);
+  transform: translateY(100%);
+  pointer-events: none;
+  transition:
+    transform 240ms cubic-bezier(0.4, 0, 1, 1),
+    visibility 0s linear 240ms;
 }
 
-html.android-app .fullscreen {
+html.mobile .fullscreen.is-open {
+  transform: translateY(0);
+  pointer-events: auto;
+  transition:
+    transform 300ms cubic-bezier(0.22, 0.75, 0.24, 1),
+    visibility 0s;
+}
+
+html.mobile .fullscreen :is(.fs-cover, .fs-meta, .fs-mobile-close) {
+  touch-action: none;
+}
+
+html.android-app:not(.mobile) .fullscreen {
   transform: none;
   opacity: 0;
   transition: opacity 160ms ease-out, visibility 0s linear 160ms;
 }
 
-html.android-app .fullscreen.is-open {
+html.android-app:not(.mobile) .fullscreen.is-open {
   opacity: 1;
   transition: opacity 160ms ease-out, visibility 0s;
 }
@@ -299,8 +316,10 @@ html.android-app .fs-blob[data-tone="4"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.android-app .fullscreen,
-  html.android-app .fullscreen.is-open {
+  html.mobile .fullscreen,
+  html.mobile .fullscreen.is-open,
+  html.android-app:not(.mobile) .fullscreen,
+  html.android-app:not(.mobile) .fullscreen.is-open {
     transition: none;
   }
 }
@@ -313,7 +332,7 @@ html.mobile .fs-mobile-close {
   display: grid;
   place-items: center;
   width: 48px;
-  height: 38px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -325,6 +344,41 @@ html.mobile .fs-mobile-close {
 html.mobile .fs-mobile-close svg {
   width: 24px;
   height: 24px;
+}
+
+html.mobile .fs-controls {
+  gap: clamp(4px, 1.25vw, 10px);
+}
+
+html.mobile .fs-controls::before {
+  display: none;
+}
+
+html.mobile .fs-controls .icon-btn {
+  width: clamp(44px, 13vw, 52px);
+  height: clamp(44px, 13vw, 52px);
+}
+
+html.mobile .fs-controls .icon-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+html.mobile .fs-controls .fs-play-btn {
+  width: clamp(64px, 18vw, 80px);
+  height: clamp(64px, 18vw, 80px);
+  margin: 0;
+}
+
+html.mobile .fs-controls .fs-play-btn svg {
+  width: 30px;
+  height: 30px;
+}
+
+@media (max-width: 350px) {
+  html.mobile .fullscreen {
+    padding-inline: 8px;
+  }
 }
 
 /* Коробка обложки всегда одного размера и на одном месте: при открытии

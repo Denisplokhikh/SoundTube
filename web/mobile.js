@@ -5,7 +5,7 @@
    ========================================================= */
 
 (() => {
-  const mq = window.matchMedia("(max-width: 820px)");
+  const mq = window.matchMedia("(max-width: 820px), (pointer: coarse) and (max-height: 500px)");
   const player = document.querySelector("#player");
   const fsPlayer = document.querySelector("#fullscreen-player");
   const fsBody = document.querySelector(".fs-body");
@@ -139,6 +139,8 @@
   function applyLayout() {
     const mobile = mq.matches;
     document.documentElement.classList.toggle("mobile", mobile);
+    if (mobile) exitZen({ restart: false });
+    scheduleZen();
     movePlaylists(mobile);
     syncLyricsLayout();
     updateCoverBox();
@@ -192,12 +194,15 @@
       { passive: true },
     );
 
-    const finishDrag = () => {
+    const finishDrag = (event) => {
       if (!dragging) return;
       dragging = false;
       fsPlayer.style.transition = "";
-      fsPlayer.style.transform = "";
-      if (touchDelta > 90) setFullscreen(false);
+      if (event.type === "touchend" && touchDelta > 90) {
+        setFullscreen(false);
+      } else {
+        fsPlayer.style.transform = "";
+      }
       touchDelta = 0;
     };
 

@@ -2355,6 +2355,37 @@ input[type="range"]::-moz-range-thumb {
   opacity: 1;
 }
 
+#delete-track-dialog {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: var(--text);
+}
+
+#delete-track-dialog:not([open]) {
+  display: none;
+}
+
+#delete-track-dialog::backdrop {
+  background: transparent;
+}
+
+#delete-track-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+#delete-track-dialog .dialog-actions .ghost {
+  height: 44px;
+}
+
+#delete-track-dialog .danger {
+  color: var(--bad);
+}
+
 .dialog-card {
   position: relative;
   width: min(430px, 100%);
