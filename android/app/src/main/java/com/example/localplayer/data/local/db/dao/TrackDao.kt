@@ -48,7 +48,7 @@ interface TrackDao {
     @Query(
         """
         SELECT * FROM tracks
-        WHERE isDeleted = 0 AND localFilePath IS NULL
+        WHERE isDeleted = 0 AND localFilePath IS NULL AND sourceUrl != ''
         ORDER BY createdAt ASC
         """,
     )

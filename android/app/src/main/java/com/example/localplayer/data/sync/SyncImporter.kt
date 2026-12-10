@@ -62,15 +62,19 @@ class SyncImporter @Inject constructor(
             return@withContext ImportOutcome.Failure(error.message.orEmpty())
         }
 
-        val result = database.withTransaction { apply(payload) }
+        ImportOutcome.Success(import(payload))
+    }
+
+    suspend fun import(payload: SyncPayload, lanTrackIds: Map<String, String>? = null): ImportResult {
+        val result = database.withTransaction { apply(payload, lanTrackIds) }
         AppLog.i(
             "Library import: added ${result.tracksAdded}, " +
                 "already there ${result.tracksSkipped}, playlists ${result.playlistsAdded}",
         )
-        ImportOutcome.Success(result)
+        return result
     }
 
-    private suspend fun apply(payload: SyncPayload): ImportResult {
+    private suspend fun apply(payload: SyncPayload, lanTrackIds: Map<String, String>?): ImportResult {
         val now = System.currentTimeMillis()
         var tracksAdded = 0
         var tracksSkipped = 0
@@ -82,13 +86,18 @@ class SyncImporter @Inject constructor(
         val deletedIds = HashSet<String>()
 
         payload.tracks.forEach { item ->
-            val url = item.url.trim()
-            if (!TrackIds.looksLikeUrl(url)) {
+            val sourceId = item.sourceId
+            val trackId = if (lanTrackIds != null) item.path?.let(lanTrackIds::get) else sourceId
+            if (trackId == null) {
                 invalidItems++
                 return@forEach
             }
 
-            val trackId = TrackIds.forUrl(url)
+            // Дополнительные копии одного источника и локальные файлы
+            // докачиваются только с ПК, поэтому не ставим их в очередь yt-dlp.
+            val url = item.url.trim().takeIf { trackId == sourceId }.orEmpty()
+            val sourceUrl = TrackIds.canonicalize(url)
+            val platform = platformFor(url, item.platform.takeIf { url.isNotEmpty() })
             knownIds.add(trackId)
 
             val existing = trackDao.findAnyById(trackId)
@@ -103,8 +112,8 @@ class SyncImporter @Inject constructor(
                         id = trackId,
                         title = item.title.trim(),
                         artist = item.artist.trim(),
-                        sourceUrl = TrackIds.canonicalize(url),
-                        sourcePlatform = platformFor(url, item.platform).key,
+                        sourceUrl = sourceUrl,
+                        sourcePlatform = platform.key,
                         updatedAt = now,
                     )
                     tracksAdded++
@@ -122,8 +131,8 @@ class SyncImporter @Inject constructor(
                     title = item.title.trim(),
                     artist = item.artist.trim(),
                     durationMs = item.durationMs,
-                    sourceUrl = TrackIds.canonicalize(url),
-                    sourcePlatform = platformFor(url, item.platform).key,
+                    sourceUrl = sourceUrl,
+                    sourcePlatform = platform.key,
                     createdAt = now,
                     updatedAt = now,
                 ),
@@ -158,13 +167,16 @@ class SyncImporter @Inject constructor(
             var touched = false
 
             item.tracks.forEach { raw ->
-                val url = raw.trim()
-                if (!TrackIds.looksLikeUrl(url)) {
+                val trackId = if (lanTrackIds != null) {
+                    lanTrackIds[raw]
+                } else {
+                    raw.takeIf(TrackIds::looksLikeUrl)?.let(TrackIds::forUrl)
+                }
+                if (trackId == null) {
                     invalidItems++
                     return@forEach
                 }
 
-                val trackId = TrackIds.forUrl(url)
                 if (trackId in deletedIds) return@forEach
 
                 val ref = refs[trackId]

@@ -352,7 +352,7 @@ class DownloadRepository @Inject constructor(
         // или отмены цепочки. Показываем их как «в очереди», иначе они «исчезают».
         val covered = fromWork.mapTo(HashSet()) { it.trackId }
         val queued = tracks
-            .filter { it.localFilePath == null && it.id !in covered }
+            .filter { it.localFilePath == null && it.sourceUrl.isNotEmpty() && it.id !in covered }
             .map { track ->
                 DownloadTask(
                     trackId = track.id,
@@ -373,6 +373,7 @@ class DownloadRepository @Inject constructor(
 
     suspend fun retry(trackId: String): Boolean {
         val track = trackDao.findAnyById(trackId) ?: return false
+        if (track.sourceUrl.isEmpty()) return false
 
         // Если трек уже стоит в очереди (например, ждёт своей очереди в цепочке плейлиста),
         // второй раз не ставим: иначе два yt-dlp качают один файл и рядом появляется
