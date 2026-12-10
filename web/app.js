@@ -1845,6 +1845,7 @@ const ambient = {
   time: 0,
   flash: 0,
 };
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -2183,8 +2184,9 @@ function ensureBlobs() {
     phase: index * 1.9 + Math.random() * 1.2,
     x: (Math.random() - 0.5) * window.innerWidth * 0.3,
     y: (Math.random() - 0.5) * window.innerHeight * 0.3,
+    scale: 1,
     tone: null,
-    glow: 0.2,
+    glow: 0.24,
   }));
 }
 
@@ -2248,34 +2250,31 @@ function ambientTick(now) {
   const energy = clamp(vis.energy, 0, 1);
   ambient.flash = Math.max(0, ambient.flash - dt * 1.4);
   const flash = ambient.flash;
-  const still = ambient.reduced;
+  const still = reducedMotion.matches;
 
   items.forEach((blob, index) => {
-    // позиция: лиссажу-орбита, догоняем её с мягким отставанием
-    const orbitX = Math.sin(time * (0.18 + index * 0.03) + blob.phase) * width * 0.3;
-    const orbitY =
-      Math.cos(time * (0.14 + index * 0.035) + blob.phase * 1.6) * height * 0.26;
-
-    if (!still) {
-      const ease = 1 - Math.exp(-dt * 0.9);
-      blob.x += (orbitX - blob.x) * ease;
-      blob.y += (orbitY - blob.y) * ease;
-    }
-
-    blob.node.style.translate = `${blob.x.toFixed(1)}px ${blob.y.toFixed(1)}px`;
-
     // дыхание + удар: пятно раздувается и вспыхивает
     const breathe = 0.5 + 0.5 * Math.sin(time * (0.45 + index * 0.08) + blob.phase * 2.2);
     const kick = pulse * (0.5 + index * 0.12) + flash * (0.45 + index * 0.1);
-    blob.glow += (0.16 + energy * 0.18 + breathe * 0.1 + kick * 0.52 - blob.glow) * 0.35;
+    blob.glow += (0.24 + energy * 0.18 + breathe * 0.1 + kick * 0.52 - blob.glow) * 0.35;
     const glow = clamp(blob.glow, 0.08, 0.95);
 
     if (!still) {
-      const scale = 0.94 + breathe * 0.05 + pulse * (0.05 + index * 0.012) + flash * 0.07;
-      blob.node.style.scale = scale.toFixed(3);
+      // позиция: лиссажу-орбита, догоняем её с мягким отставанием
+      const orbitX = Math.sin(time * (0.38 + index * 0.055) + blob.phase) * width * 0.3;
+      const orbitY =
+        Math.cos(time * (0.29 + index * 0.065) + blob.phase * 1.6) * height * 0.26;
+      const ease = 1 - Math.exp(-dt * 1.6);
+      blob.x += (orbitX - blob.x) * ease;
+      blob.y += (orbitY - blob.y) * ease;
+      blob.scale = 0.94 + breathe * 0.05 + pulse * (0.05 + index * 0.012) + flash * 0.07;
+    }
+
+    if (!still || !blob.node.style.transform) {
+      blob.node.style.transform =
+        `translate3d(${blob.x.toFixed(1)}px, ${blob.y.toFixed(1)}px, 0) scale(${blob.scale.toFixed(3)})`;
     }
     blob.node.style.opacity = glow.toFixed(3);
-
   });
 }
 
@@ -2295,7 +2294,6 @@ function startVisuals() {
   if (!state.fullscreen) return;
   ensureBlobs();
   applyBlobColors(ambient.tones.length ? ambient.tones : buildTones(accentPalette()));
-  ambient.reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   resumeAudioGraph();
   if (!vis.raf) {
     vis.updatedAt = 0;
