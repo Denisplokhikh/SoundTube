@@ -60,20 +60,10 @@ The Android app uses the same interface as the desktop app, with background play
 
 ## 📸 Screenshots
 
-<!-- Screenshots live in docs/screenshots/: desktop.png, fullscreen.png, mobile.jpg, fullscreen_mobile.jpg -->
-
 <table align="center">
   <tr>
-    <td width="50%"><img src="docs/screenshots/desktop.png" alt="SoundTube desktop library" /></td>
-    <td width="50%"><img src="docs/screenshots/fullscreen.png" alt="SoundTube desktop full-screen player" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub><b>Desktop</b> — library, playlists and player</sub></td>
-    <td align="center"><sub><b>Full-screen player</b> — palette borrowed from the cover</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/screenshots/mobile.jpg" width="300" alt="SoundTube Android library" /></td>
-    <td align="center"><img src="docs/screenshots/fullscreen_mobile.jpg" width="300" alt="SoundTube Android now playing" /></td>
+    <td align="center"><img src="docs/screenshots/android-library.jpg" width="300" alt="SoundTube Android library" /></td>
+    <td align="center"><img src="docs/screenshots/android-player.jpg" width="300" alt="SoundTube Android now playing" /></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Android library</b> — local and online search, with the mini-player</sub></td>
