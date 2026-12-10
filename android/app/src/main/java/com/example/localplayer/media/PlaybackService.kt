@@ -17,6 +17,9 @@ import com.example.localplayer.core.AppLog
 import com.example.localplayer.MainActivity
 import com.example.localplayer.web.AndroidOnlineMusic
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -33,7 +36,8 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     @Inject internal lateinit var effects: PlaybackEffects
     @Inject internal lateinit var online: AndroidOnlineMusic
-    private var crossfade: PlaybackCrossfade? = null
+    private val scope = MainScope()
+    @Volatile private var localCrossfade = false
 
     override fun onCreate() {
         super.onCreate()
@@ -43,10 +47,13 @@ class PlaybackService : MediaSessionService() {
                 context: android.content.Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(arrayOf(effects.processor()))
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .build()
+            ): AudioSink {
+                val output = DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(effects.processor()))
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+                return CrossfadeAudioSink(output) { if (localCrossfade) effects.transitionMs else 0L }
+            }
         }
         val sources = OnlineMediaSourceFactory(this, online)
         val player = ExoPlayer.Builder(this, renderers)
@@ -63,14 +70,19 @@ class PlaybackService : MediaSessionService() {
             // Не даём процессору уснуть во время воспроизведения с выключенным экраном.
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
-        val preview = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(OnlineMediaSourceFactory(this, online))
-            .setAudioAttributes(player.audioAttributes, false)
-            .build().apply { volume = 0f }
-        crossfade = PlaybackCrossfade(player, preview, effects)
+        scope.launch { effects.volume.collect { player.volume = it } }
 
         player.addListener(
             object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                        localCrossfade = player.mediaItemCount > 1 && player.repeatMode != Player.REPEAT_MODE_ONE &&
+                            (0 until player.mediaItemCount).all {
+                                player.getMediaItemAt(it).localConfiguration?.uri?.scheme == "file"
+                            }
+                    }
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
                     AppLog.w("Playback error: ${error.errorCodeName}", error)
                 }
@@ -96,8 +108,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        crossfade?.release()
-        crossfade = null
+        scope.cancel()
         mediaSession?.run {
             player.release()
             release()
