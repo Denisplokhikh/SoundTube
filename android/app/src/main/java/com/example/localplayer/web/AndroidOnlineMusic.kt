@@ -1,6 +1,7 @@
 package com.example.localplayer.web
 
 import android.net.Uri
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -9,8 +10,9 @@ import com.example.localplayer.data.downloader.YoutubeDLClient
 import com.example.localplayer.domain.model.SourcePlatform
 import com.example.localplayer.domain.model.Track
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -19,8 +21,11 @@ import javax.inject.Singleton
 internal class AndroidOnlineMusic @Inject constructor(private val engine: YoutubeDLClient) {
     private val cache = LruCache<String, List<JSONObject>>(48)
     private val entries = LruCache<String, TrackMeta>(512)
-    private val streams = LruCache<String, Pair<Long, YoutubeDLClient.AudioStream>>(32)
-    private val streamLock = Mutex()
+    private val streams = OnlineStreamCache(
+        CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        SystemClock::elapsedRealtime,
+        engine::audioStream,
+    )
 
     suspend fun search(source: String, query: String): List<JSONObject> {
         val prefix = when (source) {
@@ -78,8 +83,8 @@ internal class AndroidOnlineMusic @Inject constructor(private val engine: Youtub
         )
     }
 
-    suspend fun prepare(source: String, id: String) {
-        resolveStream(source, id)
+    fun prepare(source: String, id: String) {
+        streams.prepare(source, track(source, id).sourceUrl)
     }
 
     fun mediaItem(source: String, id: String): MediaItem {
@@ -91,13 +96,8 @@ internal class AndroidOnlineMusic @Inject constructor(private val engine: Youtub
                 .setArtworkUri(track.thumbnailPath?.let(Uri::parse)).build()).build()
     }
 
-    suspend fun resolveStream(source: String, id: String): YoutubeDLClient.AudioStream = streamLock.withLock {
-        val track = track(source, id)
-        streams.get(track.id)?.takeIf { it.first > System.currentTimeMillis() }?.let { return@withLock it.second }
-        val stream = engine.audioStream(track.sourceUrl)
-        streams.put(track.id, (System.currentTimeMillis() + 120_000L) to stream)
-        stream
-    }
+    suspend fun resolveStream(source: String, id: String): YoutubeDLClient.AudioStream =
+        streams.get(source, track(source, id).sourceUrl)
 
     private suspend fun <T> attempt(operation: suspend () -> T): T? = try {
         operation()

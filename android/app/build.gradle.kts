@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.localplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10401
-        versionName = "1.4.1"
+        versionCode = 10502
+        versionName = "1.5.2"
 
         buildConfigField("boolean", "APK_UPDATES", "false")
 
