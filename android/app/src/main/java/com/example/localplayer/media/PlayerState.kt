@@ -22,6 +22,8 @@ data class QueueItem(
  * отдельный поток `PlayerController.positionMs`.
  */
 data class PlayerState(
+    val radio: Boolean = false,
+    val ended: Boolean = false,
     val isConnected: Boolean = false,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,

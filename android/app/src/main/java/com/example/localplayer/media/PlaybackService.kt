@@ -36,6 +36,7 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     @Inject internal lateinit var effects: PlaybackEffects
     @Inject internal lateinit var online: AndroidOnlineMusic
+    @Inject internal lateinit var sound: com.example.localplayer.sound.SoundRepository
     private val scope = MainScope()
     @Volatile private var localCrossfade = false
 
@@ -89,6 +90,7 @@ class PlaybackService : MediaSessionService() {
             },
         )
 
+        player.addListener(SoundPlayback(player, scope, sound, online))
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(openAppIntent())
             .build()

@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="/themes.css" />
     <link rel="stylesheet" href="/styles.css?v=1.6.1" />
     <link rel="stylesheet" href="/mobile.css?v=1.6.1" />
+    <link rel="stylesheet" href="/sound.css?v=1" />
   </head>
   <body>
     <header class="titlebar" id="titlebar" data-tauri-drag-region="deep">
@@ -247,6 +248,19 @@
           </div>
         </header>
 
+        <section id="view-sound" class="view" hidden>
+          <div id="sound-home">
+            <div class="sound-hero">
+              <div class="sound-art" aria-hidden="true"></div>
+              <h1></h1>
+              <button id="sound-start" type="button"></button>
+            </div>
+            <div id="sound-modes"></div>
+            <p id="sound-message" role="status"></p>
+            <div id="sound-sections"></div>
+          </div>
+          <div id="sound-detail" hidden></div>
+        </section>
         <section id="view-online" class="view" hidden>
           <header class="view-head"><h1 data-i18n="search.title">Результаты поиска</h1></header>
           <div id="online-results">
@@ -474,6 +488,7 @@
               </div>
             </div>
 
+            <div class="settings-card" id="sound-settings" hidden></div>
             <div class="settings-card" id="android-update-card" hidden>
               <h2 data-i18n="apkUpdate.settings">Обновление приложения</h2>
               <p id="android-update-status" class="settings-hint" role="status"></p>
@@ -1040,7 +1055,8 @@
 
     <script src="/android.js"></script>
     <script src="/auth.js"></script>
-    <script src="/app.js?v=16"></script>
+    <script src="/sound.js?v=1"></script>
+    <script src="/app.js?v=18"></script>
     <script src="/mobile.js?v=1.6.1"></script>
   </body>
 </html>

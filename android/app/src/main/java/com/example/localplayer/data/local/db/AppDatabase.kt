@@ -1,6 +1,7 @@
 package com.example.localplayer.data.local.db
 
 import androidx.room.Database
+import com.example.localplayer.sound.*
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.localplayer.data.local.db.dao.PlaylistDao
@@ -13,13 +14,16 @@ import com.example.localplayer.domain.util.SystemPlaylists
 @Database(
     entities = [
         TrackEntity::class,
+        SoundTrack::class, Listen::class, Feedback::class, Suggestion::class,
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
+
+    abstract fun soundDao(): SoundDao
 
     abstract fun trackDao(): TrackDao
 

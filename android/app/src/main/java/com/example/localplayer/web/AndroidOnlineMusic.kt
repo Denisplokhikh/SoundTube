@@ -1,6 +1,8 @@
 package com.example.localplayer.web
 
 import android.net.Uri
+import com.example.localplayer.data.downloader.SoundcloudMetadata
+import com.example.localplayer.sound.SoundTrack
 import android.os.SystemClock
 import android.util.LruCache
 import androidx.media3.common.MediaItem
@@ -18,7 +20,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-internal class AndroidOnlineMusic @Inject constructor(private val engine: YoutubeDLClient) {
+internal class AndroidOnlineMusic @Inject constructor(
+    private val engine: YoutubeDLClient,
+    private val soundcloud: SoundcloudMetadata,
+) {
     private val cache = LruCache<String, List<JSONObject>>(48)
     private val entries = LruCache<String, TrackMeta>(512)
     private val streams = OnlineStreamCache(
@@ -59,6 +64,38 @@ internal class AndroidOnlineMusic @Inject constructor(private val engine: Youtub
         return suggestions
     }
 
+    fun restore(item: SoundTrack) {
+        val id = item.mediaId.removePrefix("online:")
+        entries.put(id, TrackMeta(id.substringAfter(':'), item.title, item.artist, item.duration, item.url, item.artwork))
+    }
+
+    /** Fill missing names in flat SoundCloud results in one batch. */
+    suspend fun recommendations(seed: Track): List<Track> {
+        val candidates = if (seed.sourcePlatform == SourcePlatform.LOCAL) {
+            val query = "${seed.artist} ${seed.title}".trim().take(200)
+            val hit = search("youtube", query).firstOrNull() ?: return emptyList()
+            similar(track("youtube", hit.getString("source_id")), true)
+        } else similar(seed, true)
+        val missing = candidates.mapNotNull {
+            if (it.optString("source") != "soundcloud") return@mapNotNull null
+            entries.get("soundcloud:" + it.getString("source_id"))
+                ?.takeIf { meta -> meta.needsSoundcloudMetadata }?.soundcloudId
+        }
+        if (missing.isNotEmpty()) {
+            val names = soundcloud.fetchTracks(missing)
+            for (row in candidates) {
+                val key = "soundcloud:" + row.getString("source_id")
+                val meta = entries.get(key) ?: continue
+                val extra = names[meta.soundcloudId] ?: continue
+                entries.put(key, meta.copy(title = extra.title, artist = extra.artist ?: meta.artist,
+                    durationMs = extra.durationMs, thumbnail = extra.thumbnail ?: meta.thumbnail))
+            }
+        }
+        return candidates.mapNotNull {
+            runCatching { track(it.getString("source"), it.getString("source_id")) }.getOrNull()
+        }
+    }
+
     private fun remember(source: String, metadata: TrackMeta): JSONObject? {
         val url = metadata.webpageUrl ?: return null
         if (!url.startsWith("https://")) return null
@@ -91,13 +128,14 @@ internal class AndroidOnlineMusic @Inject constructor(private val engine: Youtub
         val track = track(source, id)
         val uri = Uri.Builder().scheme("soundtube").authority("online").appendPath(source).appendPath(id).build()
         return MediaItem.Builder().setMediaId(track.id).setUri(uri)
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(track.sourceUrl)).build())
             .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist)
                 .setDurationMs(track.durationMs.takeIf { it > 0 })
                 .setArtworkUri(track.thumbnailPath?.let(Uri::parse)).build()).build()
     }
 
-    suspend fun resolveStream(source: String, id: String): YoutubeDLClient.AudioStream =
-        streams.get(source, track(source, id).sourceUrl)
+    suspend fun resolveStream(source: String, id: String, url: String?): YoutubeDLClient.AudioStream =
+        streams.get(source, url ?: track(source, id).sourceUrl)
 
     private suspend fun <T> attempt(operation: suspend () -> T): T? = try {
         operation()

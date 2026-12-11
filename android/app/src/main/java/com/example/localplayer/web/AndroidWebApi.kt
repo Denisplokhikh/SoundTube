@@ -1,6 +1,10 @@
 package com.example.localplayer.web
 
 import android.media.MediaMetadataRetriever
+import com.example.localplayer.sound.*
+import com.example.localplayer.media.forRadio
+import com.example.localplayer.media.media
+import java.util.UUID
 import android.net.Uri
 import androidx.room.withTransaction
 import com.example.localplayer.core.i18n.LanguageMode
@@ -41,6 +45,7 @@ import javax.inject.Inject
 
 internal class AndroidWebApi @Inject constructor(
     private val database: AppDatabase,
+    private val sound: SoundRepository,
     private val tracks: TrackDao,
     private val playlists: PlaylistDao,
     private val library: LibraryRepository,
@@ -58,6 +63,8 @@ internal class AndroidWebApi @Inject constructor(
 ) {
     private data class CoverSource(val thumbnail: File?, val audio: File?)
     private val covers = ConcurrentHashMap<String, CoverSource>()
+    val soundChanges = sound.changes
+    private var playRequest = 0L
     val tasks = downloads.observeTasks()
     val playerState = player.state
     val playerPosition = player.positionMs
@@ -65,6 +72,9 @@ internal class AndroidWebApi @Inject constructor(
     val lanState = lan.state
 
     fun preferences(): JSONObject = JSONObject()
+        .put("mix", sound.mode.name)
+        .put("wifiOnly", sound.wifiOnly)
+        .put("startPage", sound.startPage)
         .put("language", language.mode.value.tag)
         .put("theme", when (theme.mode.value) {
             ThemeMode.LIGHT -> "paper"
@@ -110,7 +120,32 @@ internal class AndroidWebApi @Inject constructor(
             "auth" -> JSONObject().put("authenticated", true).put("local", true)
             "settings" -> JSONObject().put("audio_format", "m4a").put("music_dir", "SoundTube")
                 .put("is_default_music_dir", true)
+            "home" -> home()
+            "history" -> {
+                require(method == "DELETE")
+                sound.clear(false)
+                null
+            }
+            "recommendations" -> when (id) {
+                "feedback" -> {
+                    if (method == "DELETE") sound.clear(true)
+                    else sound.rate(body.getString("id"), body.getInt("rating"))
+                    null
+                }
+                "hidden" -> hidden()
+                "refresh" -> {
+                    if (sound.allowed) {
+                        sound.mix().seeds.distinctBy { it.artist }.take(2).forEach { sound.discover(it) }
+                    }
+                    null
+                }
+                else -> error("Unknown recommendation operation")
+            }
             "preferences" -> {
+                if (body.has("mix") || body.has("wifiOnly") || body.has("startPage")) {
+                    sound.configure(body.optString("mix", sound.mode.name),
+                        body.optBoolean("wifiOnly", sound.wifiOnly), body.optString("startPage", sound.startPage))
+                }
                 if (body.has("language")) {
                     language.setMode(if (body.getString("language") == "ru") LanguageMode.RUSSIAN else LanguageMode.ENGLISH)
                 }
@@ -205,7 +240,13 @@ internal class AndroidWebApi @Inject constructor(
                 when {
                     section == "tracks" && method == "POST" -> {
                         val paths = body.getJSONArray("paths")
-                        for (index in 0 until paths.length()) library.addToPlaylist(id, paths.getString(index))
+                        for (index in 0 until paths.length()) {
+                            val key = paths.getString(index)
+                            val added = playlists.findCrossRef(id, key)?.isDeleted != false
+                            if (library.addToPlaylist(id, key) && added) {
+                                sound.dao.log(Listen(key, now, 0, 2))
+                            }
+                        }
                     }
                     section == "tracks" && method == "DELETE" -> {
                         playlists.markCrossRefDeleted(id, uri.getQueryParameter("path").orEmpty())
@@ -296,9 +337,55 @@ internal class AndroidWebApi @Inject constructor(
             .put("items", JSONArray(items.take(20))).put("online_status", "complete")
     }
 
+    private fun soundRow(item: SoundTrack): JSONObject {
+        val row = JSONObject().put("id", item.mediaId).put("title", item.title)
+            .put("artist", item.artist).put("duration", item.duration / 1000.0)
+            .put("source_url", item.url).put("soundKey", item.key)
+        if (!item.online) return row.put("relative_path", item.mediaId)
+        val parts = item.mediaId.split(':', limit = 3)
+        return row.put("source", parts[1]).put("source_id", parts[2]).put("thumbnail", item.artwork)
+    }
+
+    private suspend fun home() = withContext(Dispatchers.IO) {
+        val mix = sound.mix()
+        val ratings = sound.dao.ratings()
+        val votes = JSONObject()
+        for (vote in ratings) votes.put(vote.key, vote.rating)
+        for (track in sound.dao.online()) if (votes.has(track.key)) {
+            votes.put(track.mediaId, votes.getInt(track.key))
+        }
+        val sections = JSONObject()
+        for ((key, list) in mix.sections) sections.put(key, JSONArray(list.map(::soundRow)))
+        JSONObject().put("sections", sections).put("ratings", votes)
+            .put("allowed", sound.allowed).put("preferences", preferences())
+    }
+
+    private suspend fun hidden() = withContext(Dispatchers.IO) {
+        val known = sound.dao.online().associateBy { it.key }
+        JSONArray(sound.dao.ratings().filter { it.rating == -1 }.map { vote ->
+            val track = sound.local(vote.key)?.soundTrack() ?: known[vote.key]
+            track?.let(::soundRow) ?: JSONObject().put("id", vote.key).put("title", vote.key)
+        })
+    }
+
     private suspend fun playerRequest(operation: String?, body: JSONObject): Any? {
         when (operation) {
+            "radio" -> {
+                val request = ++playRequest
+                val selection = body.optString("id")
+                val first = withContext(Dispatchers.IO) {
+                    val seed = if (selection.isNotBlank()) sound.lookup(selection)
+                        else sound.mix().next(1, sound.mode, emptyList(), null).firstOrNull()
+                    if (seed == null) return@withContext null
+                    val playable = if (seed.online) sound.local(seed.key)?.soundTrack() ?: seed else seed
+                    sound.media(playable, online)?.forRadio(UUID.randomUUID().toString(), playable.key)
+                } ?: return false
+                if (request != playRequest) return false
+                player.playMediaItems(listOf(first))
+                return true
+            }
             "start" -> {
+                val request = ++playRequest
                 val id = body.optString("id")
                 val source = body.optString("source")
                 val queue = body.optJSONArray("queue")
@@ -308,17 +395,21 @@ internal class AndroidWebApi @Inject constructor(
                 val playable = entries.mapNotNull { entry ->
                     val entryId = entry.getString("id")
                     val entrySource = entry.optString("source")
-                    if (entrySource.isNotEmpty()) online.mediaItem(entrySource, entryId)
+                    if (entrySource.isNotEmpty()) {
+                        val stored = sound.lookup("online:$entrySource:$entryId") ?: return@mapNotNull null
+                        online.restore(stored)
+                        online.mediaItem(entrySource, entryId)
+                    }
                     else rows[entryId]?.takeIf { it.localFilePath != null }?.toDomain()?.let(player::mediaItem)
                 }
                 val currentId = if (source.isEmpty()) id else "online:$source:$id"
                 val index = playable.indexOfFirst { it.mediaId == currentId }
                 require(index >= 0) { "Audio file is unavailable" }
-                player.playMediaItems(playable, index)
+                if (request == playRequest) player.playMediaItems(playable, index)
             }
             "play" -> player.setPlaying(true)
             "pause" -> player.setPlaying(false)
-            "stop" -> player.stop()
+            "stop" -> { playRequest++; player.stop() }
             "next" -> player.next()
             "previous" -> player.previous()
             "seek" -> player.seekTo(body.getLong("position"))
@@ -335,6 +426,7 @@ internal class AndroidWebApi @Inject constructor(
     fun playerSnapshot(): JSONObject {
         val state = player.state.value
         return JSONObject().put("id", state.currentTrackId ?: JSONObject.NULL)
+            .put("radio", state.radio).put("ended", state.ended).put("index", state.currentIndex)
             .put("playing", state.isPlaying).put("buffering", state.isBuffering)
             .put("title", state.title).put("artist", state.artist)
             .put("duration", state.durationMs).put("position", player.positionMs.value)
@@ -342,6 +434,7 @@ internal class AndroidWebApi @Inject constructor(
             .put("queue", JSONArray(state.queue.map { item ->
                 JSONObject().put("id", item.trackId).put("title", item.title)
                     .put("artist", item.artist).put("duration", item.durationMs / 1000.0)
+                    .apply { if (item.trackId.startsWith("online:")) put("thumbnail", item.artworkUri) }
             }))
     }
 

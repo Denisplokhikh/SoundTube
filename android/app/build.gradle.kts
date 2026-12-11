@@ -92,6 +92,7 @@ android {
     }
 
     sourceSets["main"].assets.srcDir(rootProject.file("../web"))
+    sourceSets["androidTest"].assets.srcDir("schemas")
 
     packaging {
         jniLibs {

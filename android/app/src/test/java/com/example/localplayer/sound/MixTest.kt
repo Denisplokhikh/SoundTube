@@ -1,0 +1,94 @@
+package com.example.localplayer.sound
+
+import kotlin.random.Random
+import org.junit.Assert.*
+import org.junit.Test
+
+class MixTest {
+    private val now = 100L * 86_400_000
+    private fun song(i: Int, online: Boolean = false) = SoundTrack(
+        "$i", if (online) "online:youtube:$i" else "$i", "Song $i", "Artist $i", 180000, "", null,
+    )
+
+    private fun mix(
+        tracks: List<SoundTrack>,
+        plays: List<Listen> = emptyList(),
+        ratings: List<Feedback> = emptyList(),
+    ) = Mix(tracks, plays, ratings, emptyList(), now, Random(5))
+
+    @Test fun weightUsesListeningTimeOnly() {
+        assertEquals(-3, listenWeight(14000, 190000, true, false))
+        assertEquals(0, listenWeight(14000, 190000, false, false))
+        assertEquals(0, listenWeight(15000, 190000, true, false))
+        assertEquals(1, listenWeight(30000, 190000, false, false))
+        assertEquals(3, listenWeight(80000, 100000, false, false))
+        assertEquals(5, listenWeight(80000, 100000, false, true))
+        assertEquals(3, listenWeight(10000, 11000, false, false))
+    }
+
+    @Test fun allRatiosAndFiftySongWindow() {
+        val mix = mix((1..220).map { song(it, it % 2 == 0) })
+        for (mode in MixMode.entries) {
+            val previous = (1..50).map { it.toString() }
+            val songs = mix.next(20, mode, previous, null)
+            assertEquals(20, songs.size)
+            assertEquals(2 * mode.familiar, songs.count { !it.online })
+            assertEquals(20, songs.distinct().size)
+            assertFalse(songs.any { it.key in previous })
+        }
+    }
+
+    @Test fun thirtyTransitionsRefillWithoutRepeatingOrChoosingSameArtist() {
+        val mix = mix((1..100).map { song(it).copy(artist = "Name ${it % 6}") })
+        val queue = mutableListOf<SoundTrack>()
+        repeat(36) { index ->
+            if (queue.size - index <= 5) {
+                queue += mix.next(20, MixMode.BALANCED, queue.map { it.key }, null)
+            }
+            if (index > 0) assertNotEquals(queue[index - 1].artist, queue[index].artist)
+        }
+        assertEquals(queue.size, queue.distinct().size)
+    }
+
+    @Test fun smallLibraryNeverLoopsOneOrHiddenTrack() {
+        val songs = mix(listOf(song(1), song(2), song(3)), ratings = listOf(Feedback("3", -1, now)))
+            .next(30, MixMode.NEW, listOf("1"), null)
+        assertEquals(List(30) { if (it % 2 == 0) "2" else "1" }, songs.map { it.key })
+        assertTrue(mix(listOf(song(1))).next(20, MixMode.NEW, listOf("1"), null).isEmpty())
+        assertTrue(mix(emptyList()).next(20, MixMode.NEW, emptyList(), null).isEmpty())
+    }
+
+    @Test fun canManuallyRestartTheOnlyTrack() {
+        val only = song(1)
+        val library = mix(listOf(only), listOf(Listen("1", now, 170000, 3)))
+        assertEquals(listOf(only), library.next(1, MixMode.NEW, emptyList(), null))
+        assertTrue(library.next(20, MixMode.NEW, listOf("1"), null).isEmpty())
+    }
+
+    @Test fun recentSkipOutweighsAnOldPlayButDoesNotDisableExplicitLike() {
+        val history = listOf(Listen("1", now, 4000, -3), Listen("1", now - 60L * 86400000, 180000, 3))
+        val candidates = listOf(song(1), song(2))
+        assertEquals("2", mix(candidates, history).sections.getValue("personal").first().key)
+        assertEquals("1", mix(candidates, history, listOf(Feedback("1", 1, now)))
+            .sections.getValue("personal").first().key)
+    }
+
+    @Test fun downloadedCopyWinsAndDifferentVersionsSurvive() {
+        val local = song(1)
+        val copy = local.copy(mediaId = "online:youtube:1")
+        val upload = copy.copy(key = "2", title = "Song 1 (Official Audio)", mediaId = "online:youtube:2")
+        val live = copy.copy(key = "3", duration = 215000, mediaId = "online:youtube:3")
+        assertEquals(setOf(local, live), mix(listOf(copy, upload, live, local)).sections.getValue("personal").toSet())
+    }
+
+    @Test fun preferenceAndHistoryAffectSections() {
+        val items = (1..5).map { song(it, true) }
+        val plays = listOf(Listen("2", now, 1200, -3), Listen("3", now - 15L * 86400000, 160000, 3))
+        val result = mix(items, plays, listOf(Feedback("3", 1, now), Feedback("4", -1, now))).sections
+        assertEquals(listOf("2", "3"), result.getValue("recent").map { it.key })
+        assertEquals(listOf("3"), result.getValue("again").map { it.key })
+        assertEquals("3", result.getValue("personal").first().key)
+        assertEquals("2", result.getValue("personal").last().key)
+        assertEquals(setOf("1","5"), result.getValue("discover").map { it.key }.toSet())
+    }
+}

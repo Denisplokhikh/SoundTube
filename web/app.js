@@ -627,6 +627,7 @@ function applyStaticTranslations() {
 function applyLanguage() {
   document.documentElement.lang = state.lang;
   applyStaticTranslations();
+  if (android) mySound.translate();
   applyTheme();
 
   for (const button of document.querySelectorAll("[data-lang-choice]")) {
@@ -863,7 +864,7 @@ function searchRow(track, action = "") {
   return `<div class="online-row"><button type="button" class="online-play${current}" data-play="${esc(track.id)}">
     <img src="${esc(artworkUrl(track))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">
     <span class="online-meta"><strong>${esc(track.title)}</strong><small>${esc(metadata)}</small></span>
-    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}</div>`;
+    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}${android && state.view === "sound" ? mySound.seedButton(track) : ""}</div>`;
 }
 
 function renderLibrarySearch() {
@@ -1406,6 +1407,7 @@ async function loadLibrary(force = false) {
     state.tracks = data.entries;
     state.totalSize = data.total_size;
     state.libraryLoaded = true;
+    if (android) mySound.refresh();
     state.libraryDirty = false;
     updateStats();
     renderTracks();
@@ -1931,6 +1933,7 @@ const ambient = {
   time: 0,
   flash: 0,
 };
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -2273,11 +2276,9 @@ function ensureBlobs() {
 
   ambient.items = Array.from(nodes).map((node, index) => ({
     node,
-    phase: index * 1.9 + Math.random() * 1.2,
-    x: (Math.random() - 0.5) * window.innerWidth * 0.3,
-    y: (Math.random() - 0.5) * window.innerHeight * 0.3,
+    phase: index * Math.PI / 2,
     tone: null,
-    glow: 0.2,
+    glow: 0.32,
   }));
 }
 
@@ -2332,7 +2333,8 @@ function ambientTick(now) {
 
   const dt = ambient.last ? clamp((now - ambient.last) / 1000, 0, 0.08) : 0.016;
   ambient.last = now;
-  ambient.time += dt;
+  const still = reducedMotion.matches;
+  if (!still) ambient.time += dt;
 
   const time = ambient.time;
   const width = window.innerWidth;
@@ -2341,34 +2343,22 @@ function ambientTick(now) {
   const energy = clamp(vis.energy, 0, 1);
   ambient.flash = Math.max(0, ambient.flash - dt * 1.4);
   const flash = ambient.flash;
-  const still = ambient.reduced;
 
   items.forEach((blob, index) => {
-    // позиция: лиссажу-орбита, догоняем её с мягким отставанием
-    const orbitX = Math.sin(time * (0.18 + index * 0.03) + blob.phase) * width * 0.3;
-    const orbitY =
-      Math.cos(time * (0.14 + index * 0.035) + blob.phase * 1.6) * height * 0.26;
-
-    if (!still) {
-      const ease = 1 - Math.exp(-dt * 0.9);
-      blob.x += (orbitX - blob.x) * ease;
-      blob.y += (orbitY - blob.y) * ease;
-    }
-
-    blob.node.style.translate = `${blob.x.toFixed(1)}px ${blob.y.toFixed(1)}px`;
-
-    // дыхание + удар: пятно раздувается и вспыхивает
     const breathe = 0.5 + 0.5 * Math.sin(time * (0.45 + index * 0.08) + blob.phase * 2.2);
     const kick = pulse * (0.5 + index * 0.12) + flash * (0.45 + index * 0.1);
-    blob.glow += (0.16 + energy * 0.18 + breathe * 0.1 + kick * 0.52 - blob.glow) * 0.35;
-    const glow = clamp(blob.glow, 0.08, 0.95);
+    blob.glow += (0.32 + energy * 0.18 + breathe * 0.1 + kick * 0.52 - blob.glow) * 0.35;
+    blob.node.style.opacity = clamp(blob.glow, 0.08, 0.95).toFixed(3);
 
-    if (!still) {
-      const scale = 0.94 + breathe * 0.05 + pulse * (0.05 + index * 0.012) + flash * 0.07;
-      blob.node.style.scale = scale.toFixed(3);
-    }
-    blob.node.style.opacity = glow.toFixed(3);
+    if (still && blob.node.style.transform) return;
 
+    // Общий угол для обеих осей сохраняет движение на поворотах эллипса.
+    const angle = time * (0.4 + index * 0.055) + blob.phase;
+    const x = Math.sin(angle) * width * (0.32 - index * 0.025);
+    const y = Math.cos(angle) * height * (0.23 + index * 0.02);
+    const scale = still ? 1 : 0.94 + breathe * 0.05 + pulse * (0.05 + index * 0.012) + flash * 0.07;
+    blob.node.style.transform =
+      `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
   });
 }
 
@@ -2388,7 +2378,6 @@ function startVisuals() {
   if (!state.fullscreen) return;
   ensureBlobs();
   applyBlobColors(ambient.tones.length ? ambient.tones : buildTones(accentPalette()));
-  ambient.reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   resumeAudioGraph();
   if (!vis.raf) {
     vis.updatedAt = 0;
@@ -2552,7 +2541,7 @@ function playFromList(trackId, tracks = state.visible) {
   const index = tracks.findIndex((track) => track.id === trackId);
   if (index < 0) return;
 
-  if (trackId === state.currentId && audio.src && !audio.error) {
+  if (trackId === state.currentId && audio.src && !audio.error && !(android && mySound.active)) {
     if (audio.paused) audio.play();
     else audio.pause();
     return;
@@ -2564,6 +2553,7 @@ function playFromList(trackId, tracks = state.visible) {
 }
 
 function playAll() {
+  if (android && state.view === "sound" && !onlineQuery) return mySound.start();
   const tracks = onlineQuery
     ? Object.values(searchTracks).find(group => group.length)
     : state.visible;
@@ -3393,6 +3383,7 @@ function openTrackMenu(button, trackId) {
   menu.setAttribute("role", "menu");
   menu.dataset.track = trackId;
   menu.innerHTML = `
+    ${android ? mySound.menu(track) : ""}
     <div class="menu-label">${esc(t("menu.addToPlaylist"))}</div>
     ${state.playlists
       .map(
@@ -3766,6 +3757,7 @@ window.addEventListener("popstate", (event) => {
 });
 
 function syncSearchView() {
+  $("#view-sound").hidden = state.view !== "sound" || Boolean(onlineQuery) || similarOpen;
   $("#view-online").hidden = !onlineQuery || similarOpen;
   $("#view-similar").hidden = !similarOpen;
   $("#view-tracks").hidden = Boolean(onlineQuery) || similarOpen ||
@@ -3802,7 +3794,14 @@ function switchView(view) {
   closeTrackMenu();
   renderPlaylists();
 
-  if (view === "library") {
+  if (android) {
+    mySound.enter(view);
+    const search = $("#search");
+    search.placeholder = view === "sound"
+      ? (state.lang === "ru" ? "Найти трек или исполнителя" : "Find a song or artist")
+      : t("search.placeholder");
+  }
+  if (view === "library" || view === "sound") {
     if (!state.libraryLoaded) loadLibrary();
     else if (state.libraryDirty) loadLibrary(true);
   }
@@ -4444,6 +4443,7 @@ function setupAndroid() {
   }
 
   function showNativePlayer(snapshot) {
+    mySound.player(snapshot);
     if (!snapshot?.id) return;
     if (nativePlaybackStart?.id === snapshot.id) {
       if (snapshot.playing) {
@@ -4464,8 +4464,9 @@ function setupAndroid() {
       });
     }
     const track = state.queue.find((item) => item.id === snapshot.id) || known.get(snapshot.id) || snapshot;
+    if (snapshot.index >= 0 && state.queue[snapshot.index]?.id === snapshot.id) state.queueIndex = snapshot.index;
     if (state.currentId !== snapshot.id || !audio.src) {
-      const index = state.queue.findIndex((entry) => entry.id === snapshot.id);
+      const index = snapshot.index ?? state.queue.findIndex((entry) => entry.id === snapshot.id);
       if (index < 0) state.queue = [track];
       state.queueIndex = Math.max(0, index);
       audio.src = streamUrl(track);
@@ -4513,6 +4514,10 @@ function setupAndroid() {
       state.theme = preferences.theme;
       applyTheme();
     }
+    historyLock = true;
+    switchView(preferences?.startPage || "sound");
+    historyLock = false;
+    initMobileHistory();
     if (tab && ["tracks", "downloads", "settings", "playlists"].includes(tab)) {
       switchView(tab === "tracks" ? "library" : tab);
     }
@@ -4655,6 +4660,7 @@ function init() {
   }
   updateRepeatUI();
 
+  if (android) mySound.init();
   bindEvents();
   setupWindowControls();
   if (android) {

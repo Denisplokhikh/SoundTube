@@ -115,6 +115,10 @@ class PlayerController @Inject constructor(
             connect()
             return
         }
+        if (items.first().radioSession != null) {
+            playing.shuffleModeEnabled = false
+            playing.repeatMode = Player.REPEAT_MODE_OFF
+        }
         playing.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
         playing.prepare()
         playing.play()
@@ -238,6 +242,8 @@ class PlayerController @Inject constructor(
 
             PlayerState(
                 isConnected = true,
+                radio = current?.radioSession != null && player.playbackState != Player.STATE_IDLE,
+                ended = player.playbackState == Player.STATE_ENDED,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 currentTrackId = current?.mediaId,
@@ -270,27 +276,7 @@ class PlayerController @Inject constructor(
         )
     }
 
-    internal fun mediaItem(track: Track): MediaItem {
-        val file = track.localFilePath?.let(::File)
-        val uri = if (file != null && file.exists()) {
-            Uri.fromFile(file)
-        } else {
-            Uri.parse(track.sourceUrl)
-        }
-
-        return MediaItem.Builder()
-            .setMediaId(track.id)
-            .setUri(uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setDurationMs(track.durationMs.takeIf { it > 0L })
-                    .setArtworkUri(track.thumbnailPath?.let(Uri::parse))
-                    .build(),
-            )
-            .build()
-    }
+    internal fun mediaItem(track: Track) = localItem(track)
 
     private fun Int.toRepeatMode(): RepeatMode = when (this) {
         Player.REPEAT_MODE_ALL -> RepeatMode.ALL
@@ -305,4 +291,26 @@ class PlayerController @Inject constructor(
         /** До 3 секунд «назад» — это перезапуск трека, а не переход к предыдущему. */
         const val RESTART_THRESHOLD_MS = 3_000L
     }
+}
+
+internal fun localItem(track: Track): MediaItem {
+    val file = track.localFilePath?.let(::File)
+    val uri = if (file != null && file.exists()) {
+        Uri.fromFile(file)
+    } else {
+        Uri.parse(track.sourceUrl)
+    }
+
+    return MediaItem.Builder()
+        .setMediaId(track.id)
+        .setUri(uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setDurationMs(track.durationMs.takeIf { it > 0L })
+                .setArtworkUri(track.thumbnailPath?.let(Uri::parse))
+                .build(),
+        )
+        .build()
 }

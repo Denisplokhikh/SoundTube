@@ -1,0 +1,177 @@
+package com.example.localplayer.sound
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import androidx.room.withTransaction
+import com.example.localplayer.data.local.db.AppDatabase
+import com.example.localplayer.data.local.db.toDomain
+import com.example.localplayer.domain.model.SourcePlatform
+import com.example.localplayer.domain.model.Track
+import com.example.localplayer.domain.util.TrackIds
+import com.example.localplayer.web.AndroidOnlineMusic
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+internal fun Track.soundTrack(): SoundTrack {
+    val key = when {
+        !id.startsWith("online:") -> id
+        sourcePlatform == SourcePlatform.YOUTUBE -> TrackIds.youtube(id.substringAfter("online:youtube:"))
+        else -> TrackIds.forUrl(sourceUrl)
+    }
+    return SoundTrack(key, id, title, artist, durationMs, sourceUrl, thumbnailPath)
+}
+
+internal fun SoundTrack.domain() = Track(
+    mediaId, title, artist, duration, url,
+    SourcePlatform.fromKey(mediaId.substringAfter("online:", "").substringBefore(':')),
+    thumbnailPath = artwork,
+)
+
+internal enum class Change { FEED, RERANK, NETWORK, EMPTY }
+
+@Singleton
+internal class SoundRepository @Inject constructor(
+    @ApplicationContext context: Context,
+    private val db: AppDatabase,
+    private val online: AndroidOnlineMusic,
+) {
+    val dao = db.soundDao()
+    private val preferences = context.getSharedPreferences("soundtube.settings", Context.MODE_PRIVATE)
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val refreshLock = Mutex()
+    private val retryAfter = mutableMapOf<String, Long>()
+    val changes = MutableSharedFlow<Change>(extraBufferCapacity = 16)
+    val mode get() = MixMode.valueOf(preferences.getString("mix", "BALANCED")!!)
+    val wifiOnly get() = preferences.getBoolean("wifiOnly", false)
+    val startPage get() = preferences.getString("startPage", "sound")!!
+    val allowed: Boolean get() {
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            (!wifiOnly || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+    }
+
+    @Volatile private var lastAllowed = allowed
+
+    init {
+        connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = update()
+            override fun onLost(network: Network) = update()
+            private fun update() {
+                val current = allowed
+                if (current != lastAllowed) {
+                    lastAllowed = current
+                    changes.tryEmit(Change.NETWORK)
+                }
+            }
+        })
+    }
+
+    fun configure(newMode: String, wifi: Boolean, page: String) {
+        require(page == "library" || page == "sound")
+        val change = when {
+            wifi != wifiOnly -> Change.NETWORK
+            MixMode.valueOf(newMode) != mode -> Change.RERANK
+            else -> Change.FEED
+        }
+        preferences.edit().putString("mix", MixMode.valueOf(newMode).name)
+            .putBoolean("wifiOnly", wifi).putString("startPage", page).apply()
+        lastAllowed = allowed
+        changes.tryEmit(change)
+    }
+
+    suspend fun lookup(id: String): SoundTrack? {
+        if (!id.startsWith("online:")) return db.trackDao().findById(id)?.toDomain()?.soundTrack()
+        val parts = id.split(':', limit = 3)
+        val live = runCatching { online.track(parts[1], parts[2]).soundTrack() }.getOrNull()
+        return live ?: dao.find(id)?.also { online.restore(it) }
+    }
+
+    suspend fun rate(id: String, value: Int) {
+        require(value in -1..1)
+        val item = lookup(id)
+        require(item != null || value == 0)
+        db.withTransaction {
+            if (item?.online == true) dao.save(listOf(item))
+            dao.rate(Feedback(item?.key ?: id, value, System.currentTimeMillis()))
+        }
+        changes.emit(Change.RERANK)
+    }
+
+    suspend fun record(item: SoundTrack, event: Listen) {
+        db.withTransaction {
+            if (item.online) dao.save(listOf(item))
+            dao.log(event)
+        }
+        changes.emit(Change.FEED)
+    }
+
+    suspend fun clear(feedback: Boolean) {
+        db.withTransaction {
+            if (feedback) dao.clearFeedback() else dao.clearHistory()
+            dao.expire(Long.MAX_VALUE)
+            dao.prune()
+        }
+        changes.emit(Change.RERANK)
+    }
+
+    suspend fun local(id: String) = db.trackDao().findById(id)?.toDomain()
+        ?.takeIf { it.localFilePath?.let { path -> File(path).isFile } == true }
+
+    suspend fun mix(localOnly: Boolean = false): Mix = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val ratings = dao.ratings()
+        val events = dao.history()
+        val links = dao.cached(now)
+        val items = mutableListOf<SoundTrack>()
+        if (!localOnly && allowed) {
+            val valid = links.mapTo(mutableSetOf()) { it.candidate }
+            events.forEach { valid.add(it.key) }
+            ratings.forEach { valid.add(it.key) }
+            items.addAll(dao.online().filter { it.key in valid })
+        }
+        // Local entries come last and replace matching online versions by canonical ID.
+        db.trackDao().findDownloaded().filter { it.localFilePath?.let(::File)?.isFile == true }
+            .mapTo(items) { it.toDomain().soundTrack() }
+        Mix(items, events, ratings, links, now)
+    }
+
+    /** One lookup at a time. Never hold the Room transaction during a provider request. */
+    suspend fun discover(seed: SoundTrack) = withContext(Dispatchers.IO) {
+        refreshLock.withLock {
+            val now = System.currentTimeMillis()
+            if (!allowed || (retryAfter[seed.key] ?: 0) > now || dao.cached(now).any { it.seed == seed.key }) {
+                return@withLock
+            }
+            val source = if (seed.online) seed.domain() else local(seed.mediaId) ?: return@withLock
+            val tracks = try {
+                online.recommendations(source).map { it.soundTrack() }
+                    .filterNot { it.key == seed.key }.distinctBy { it.key }.take(20)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            ensureActive()
+            if (tracks.isEmpty()) {
+                retryAfter[seed.key] = now + 300_000
+                return@withLock
+            }
+            if (!allowed) return@withLock
+            db.withTransaction {
+                dao.expire(now)
+                dao.prune()
+                dao.save(tracks)
+                dao.cache(tracks.map { Suggestion(seed.key, it.key, now + 43_200_000L) })
+            }
+            changes.emit(Change.FEED)
+        }
+    }
+}

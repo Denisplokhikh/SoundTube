@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
                     """
                     (() => {
                         if (window.dismissAndroidUpdate?.()) return true;
+                        if (window.mySound?.back()) return true;
                         const dialog = document.querySelector('#delete-track-dialog[open]');
                         if (!dialog) return false;
                         dialog.close('cancel');
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleSharedLink(intent)
         handleDebugIntent(intent)
         lifecycleScope.launch { webApi.tasks.collect { web.event("downloads", true) } }
+        lifecycleScope.launch { webApi.soundChanges.collect { web.event("sound", it.name) } }
         lifecycleScope.launch { webApi.playerState.collect { web.event("player", webApi.playerSnapshot()) } }
         lifecycleScope.launch { webApi.playerPosition.collect { web.event("position", it) } }
         lifecycleScope.launch { webApi.spectrum.collect { web.event("spectrum", org.json.JSONArray(it.toList())) } }

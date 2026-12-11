@@ -41,7 +41,7 @@ internal class OnlineMediaSourceFactory(
         val parts = uri.pathSegments
         require(uri.host == "online" && parts.size == 2)
         return OnlineMediaSource(mediaItem) {
-            val stream = online.resolveStream(parts[0], parts[1])
+            val stream = online.resolveStream(parts[0], parts[1], mediaItem.requestMetadata.mediaUri?.toString())
             val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(stream.headers)
             val factory = DefaultMediaSourceFactory(http)
             drmProvider?.let(factory::setDrmSessionManagerProvider)

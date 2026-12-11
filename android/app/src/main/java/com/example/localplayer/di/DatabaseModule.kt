@@ -20,6 +20,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
+            .addMigrations(com.example.localplayer.sound.SOUND_MIGRATION)
             .addCallback(AppDatabase.seedSystemPlaylists)
             .build()
 
