@@ -842,6 +842,7 @@ let searchOriginScroll = 0;
 const LIBRARY_SEARCH_PAGE_SIZE = 20;
 let librarySearchLimit = LIBRARY_SEARCH_PAGE_SIZE;
 let preparedNextId;
+let nativePlaybackStart = null;
 const savingOnline = new Set();
 const searchTracks = {};
 let similarOpen = false;
@@ -907,7 +908,7 @@ async function fetchOnlineGroup(source, query, signal, retry = false) {
   }
   if (!signal.aborted) {
     renderOnlineGroup(source);
-    if (source === "youtube") prepareOnlineTrack(searchTracks.youtube[0]);
+    prepareOnlineTrack(searchTracks[source].find(track => !track.relative_path));
   }
 }
 
@@ -1322,6 +1323,7 @@ function trackRow(track, index, style = "") {
 }
 
 function resetNowPlaying() {
+  nativePlaybackStart = null;
   clearCrossfade();
   playbackOffset = null;
   state.currentId = null;
@@ -1416,6 +1418,10 @@ async function loadLibrary(force = false) {
 
 function startTrack(track) {
   if (android) {
+    const playbackStart = track.source_id && !track.relative_path
+      ? { id: track.id, time: performance.now() }
+      : null;
+    nativePlaybackStart = playbackStart;
     showPlayingTrack(track);
     audio.src = streamUrl(track);
     audio.duration = track.duration || 0;
@@ -1432,7 +1438,10 @@ function startTrack(track) {
       android.command("volume", { value: audio.muted ? 0 : audio.volume }),
       android.command("shuffle", { enabled: state.shuffle }),
       android.command("repeat", { mode: state.repeat }),
-    ])).catch((error) => showToast(error.message));
+    ])).catch((error) => {
+      if (nativePlaybackStart === playbackStart) nativePlaybackStart = null;
+      showToast(error.message);
+    });
     return;
   }
   clearCrossfade();
@@ -4436,6 +4445,15 @@ function setupAndroid() {
 
   function showNativePlayer(snapshot) {
     if (!snapshot?.id) return;
+    if (nativePlaybackStart?.id === snapshot.id) {
+      if (snapshot.playing) {
+        performance.clearMeasures("soundtube:ttfn");
+        performance.measure("soundtube:ttfn", { start: nativePlaybackStart.time });
+        nativePlaybackStart = null;
+      } else if (snapshot.error) {
+        nativePlaybackStart = null;
+      }
+    }
     const known = new Map([...state.tracks, ...state.queue].map((track) => [track.id, track]));
     if (snapshot.queue?.length) {
       state.queue = snapshot.queue.map((item) => {
