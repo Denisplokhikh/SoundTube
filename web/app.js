@@ -75,6 +75,26 @@ const MESSAGES = {
     "update.installTitle": "Установить версию {version} и перезапустить SoundTube",
     "update.installing": "Устанавливаю обновление…",
     "update.failed": "Не удалось установить обновление. Попробуйте ещё раз.",
+    "apkUpdate.settings": "Обновление приложения",
+    "apkUpdate.title": "Доступно обновление",
+    "apkUpdate.version": "Версия {version}",
+    "apkUpdate.current": "Установлена версия {version}",
+    "apkUpdate.latest": "У вас последняя версия · {version}",
+    "apkUpdate.check": "Проверить обновления",
+    "apkUpdate.details": "Посмотреть обновление",
+    "apkUpdate.download": "Скачать",
+    "apkUpdate.skip": "Пропустить версию",
+    "apkUpdate.hint": "После загрузки Android попросит подтвердить установку.",
+    "apkUpdate.progress": "Скачивание обновления",
+    "apkUpdate.cancel": "Отменить скачивание",
+    "apkUpdate.downloading": "Скачивание обновления… {percent}%",
+    "apkUpdate.ready": "Обновление скачано и готово к установке.",
+    "apkUpdate.install": "Установить",
+    "apkUpdate.checkError": "Не удалось проверить обновления. Попробуйте ещё раз.",
+    "apkUpdate.downloadError": "Не удалось скачать обновление. Проверьте сеть и свободное место.",
+    "apkUpdate.invalidError": "Проверка файла обновления не пройдена.",
+    "apkUpdate.permissionError": "Разрешите SoundTube устанавливать приложения из этого источника.",
+    "apkUpdate.installError": "Не удалось открыть установщик Android.",
     "views.library": "Библиотека",
     "views.downloads": "Загрузки",
     "columns.title": "Название",
@@ -298,6 +318,26 @@ const MESSAGES = {
     "update.installTitle": "Install version {version} and restart SoundTube",
     "update.installing": "Installing update…",
     "update.failed": "Could not install the update. Please try again.",
+    "apkUpdate.settings": "App updates",
+    "apkUpdate.title": "Update available",
+    "apkUpdate.version": "Version {version}",
+    "apkUpdate.current": "Installed version {version}",
+    "apkUpdate.latest": "You're up to date · {version}",
+    "apkUpdate.check": "Check for updates",
+    "apkUpdate.details": "View update",
+    "apkUpdate.download": "Download",
+    "apkUpdate.skip": "Skip this version",
+    "apkUpdate.hint": "After downloading, Android will ask you to confirm installation.",
+    "apkUpdate.progress": "Downloading update",
+    "apkUpdate.cancel": "Cancel download",
+    "apkUpdate.downloading": "Downloading update… {percent}%",
+    "apkUpdate.ready": "The update is downloaded and ready to install.",
+    "apkUpdate.install": "Install",
+    "apkUpdate.checkError": "Could not check for updates. Please try again.",
+    "apkUpdate.downloadError": "Could not download the update. Check your connection and free space.",
+    "apkUpdate.invalidError": "The update file could not be verified.",
+    "apkUpdate.permissionError": "Allow SoundTube to install apps from this source.",
+    "apkUpdate.installError": "Could not open the Android installer.",
     "views.library": "Library",
     "views.downloads": "Downloads",
     "columns.title": "Title",
@@ -598,6 +638,7 @@ function applyLanguage() {
   syncVolumeUI();
   syncCrossfadeSettings();
   if (state.updateInfo !== null) renderUpdateBadge(state.updateInfo);
+  if (androidUpdate) renderAndroidUpdate();
 
   if (similarOpen && similarSeed) {
     $("#similar-title").textContent = t("similar.title", { title: similarSeed.title });
@@ -4462,6 +4503,130 @@ function setupAndroid() {
   }).catch((error) => showToast(error.message));
 }
 
+let androidUpdate = null;
+let androidUpdateInstallError = null;
+let androidUpdateActionPending = false;
+function renderAndroidUpdate() {
+  const { enabled, current, version, size, checking, progress, ready, error, checked } = androidUpdate;
+  const card = $("#android-update-card");
+  const dialog = $("#android-update-dialog");
+  card.hidden = !enabled;
+  if (!enabled) return;
+
+  const downloading = Number.isInteger(progress);
+  const busy = checking || downloading || androidUpdateActionPending;
+  const issue = androidUpdateInstallError || error;
+  const status = issue ? t(`apkUpdate.${issue}Error`)
+    : downloading ? t("apkUpdate.downloading", { percent: progress })
+    : checking ? t("update.checking")
+    : ready ? t("apkUpdate.ready")
+    : version ? t("apkUpdate.version", { version })
+    : t(checked ? "apkUpdate.latest" : "apkUpdate.current", { version: current });
+
+  $("#android-update-status").textContent = status;
+  const cardAction = $("#android-update-card-action");
+  const cardActionLabel = ready ? "apkUpdate.install" : "apkUpdate.details";
+  cardAction.textContent = t(version ? cardActionLabel : "apkUpdate.check");
+  cardAction.classList.toggle("primary", Boolean(version));
+  cardAction.classList.toggle("ghost", !version);
+  cardAction.disabled = busy;
+  $("#android-update-check").hidden = !version;
+  $("#android-update-check").disabled = busy;
+
+  if (!version) {
+    if (dialog.open) dialog.close();
+    return;
+  }
+  const sizeLabel = new Intl.NumberFormat(state.lang, {
+    style: "unit", unit: "megabyte", maximumFractionDigits: 1,
+  }).format(size / 1_000_000);
+  $("#android-update-meta").textContent = `${t("apkUpdate.version", { version })} · ${sizeLabel}`;
+  $("#android-update-hint").textContent = issue || checking || downloading || ready ? status : t("apkUpdate.hint");
+  const bar = $("#android-update-progress");
+  bar.hidden = !downloading;
+  if (downloading) bar.value = progress;
+  const action = $("#android-update-download");
+  action.disabled = busy;
+  action.querySelector("span").textContent = downloading ? `${progress}%`
+    : t(ready ? "apkUpdate.install" : "apkUpdate.download");
+  const dismissButton = $("#android-update-dismiss");
+  dismissButton.disabled = androidUpdateActionPending && !downloading;
+  const dismissLabel = ready ? "dialog.close" : "apkUpdate.skip";
+  dismissButton.textContent = t(downloading ? "apkUpdate.cancel" : dismissLabel);
+}
+
+function setupAndroidUpdate() {
+  const dialog = $("#android-update-dialog");
+  let startupCheck = true;
+
+  function dismiss() {
+    if (!dialog.open) return false;
+    if (androidUpdate.progress != null) {
+      request("cancel", { version: androidUpdate.version });
+      return true;
+    }
+    if (androidUpdateActionPending) return true;
+    dialog.close();
+    if (!androidUpdate.ready) {
+      request("skip", { version: androidUpdate.version });
+    }
+    return true;
+  }
+
+  async function request(action, body) {
+    try {
+      const result = await api(`/api/android/update/${action}`, {
+        method: "POST", body: JSON.stringify(body || {}),
+      });
+      if (result === "installer" && dialog.open) dialog.close();
+      if (result === "permission" || result === "install") showInstallError(result);
+    } catch (error) {
+      showToast(error.message);
+    }
+  }
+
+  function showInstallError(error) {
+    androidUpdateInstallError = error;
+    renderAndroidUpdate();
+  }
+
+  window.dismissAndroidUpdate = dismiss;
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    dismiss();
+  });
+  $("#android-update-dismiss").addEventListener("click", dismiss);
+  $("#android-update-card-action").addEventListener("click", () => {
+    if (androidUpdate.version) dialog.showModal();
+    else check();
+  });
+  function check() {
+    androidUpdateInstallError = null;
+    request("check");
+  }
+  $("#android-update-check").addEventListener("click", check);
+  $("#android-update-download").addEventListener("click", async () => {
+    androidUpdateInstallError = null;
+    androidUpdateActionPending = true;
+    renderAndroidUpdate();
+    await request("install", { version: androidUpdate.version });
+    androidUpdateActionPending = false;
+    renderAndroidUpdate();
+  });
+
+  android.events.addEventListener("app-update", ({ detail }) => {
+    if (androidUpdate?.version !== detail.version) androidUpdateInstallError = null;
+    androidUpdate = detail;
+    renderAndroidUpdate();
+    if (!startupCheck || detail.checking || (!detail.checked && !detail.error)) return;
+    startupCheck = false;
+    if (detail.enabled && detail.version && !detail.skipped && detail.progress == null && !dialog.open) {
+      dialog.showModal();
+    }
+  });
+  android.events.addEventListener("app-update-install-error", ({ detail }) => showInstallError(detail));
+}
+
 function init() {
   LIST_PADDING_TOP = parseFloat(getComputedStyle($("#track-list")).paddingTop) || 6;
   const stored = localStorage.getItem("melodown.volume");
@@ -4474,8 +4639,10 @@ function init() {
 
   bindEvents();
   setupWindowControls();
-  if (android) setupAndroid();
-  else setupLanPanel();
+  if (android) {
+    setupAndroidUpdate();
+    setupAndroid();
+  } else setupLanPanel();
   applyLanguage();
   if (!android) {
     setupMediaSession();

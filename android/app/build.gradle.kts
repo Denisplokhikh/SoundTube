@@ -18,6 +18,8 @@ android {
         versionCode = 10401
         versionName = "1.4.1"
 
+        buildConfigField("boolean", "APK_UPDATES", "false")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Подпись приложения в лаунчере; для сборки «рядом с обычной» переопределяется.
@@ -64,6 +66,7 @@ android {
         }
         release {
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("local")
+            buildConfigField("boolean", "APK_UPDATES", (releaseKeystore != null).toString())
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
