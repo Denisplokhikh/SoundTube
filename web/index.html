@@ -474,6 +474,13 @@
               </div>
             </div>
 
+            <div class="settings-card" id="android-update-card" hidden>
+              <h2 data-i18n="apkUpdate.settings">Обновление приложения</h2>
+              <p id="android-update-status" class="settings-hint" role="status"></p>
+              <button id="android-update-card-action" class="ghost apk-update-button" type="button"></button>
+              <button id="android-update-check" class="ghost apk-update-button" type="button"
+                data-i18n="apkUpdate.check" hidden>Проверить обновления</button>
+            </div>
             <div class="settings-card" id="settings-folder-card">
               <h2 data-i18n="settings.folder">Папка для скачивания</h2>
               <p class="settings-hint" data-i18n="settings.folderHint">
@@ -968,6 +975,31 @@
       </form>
     </div>
 
+    <dialog id="android-update-dialog" class="apk-update-dialog" aria-labelledby="android-update-title"
+      aria-describedby="android-update-meta android-update-hint">
+      <div class="apk-update-emblem" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
+        </svg>
+      </div>
+      <h2 id="android-update-title" data-i18n="apkUpdate.title">Доступно обновление</h2>
+      <p id="android-update-meta" class="apk-update-meta"></p>
+      <p id="android-update-hint" class="apk-update-hint" role="status"></p>
+      <progress id="android-update-progress" class="apk-update-progress" max="100" value="0"
+        data-i18n-aria-label="apkUpdate.progress" aria-label="Скачивание обновления" hidden></progress>
+      <div class="apk-update-actions">
+        <button id="android-update-download" class="primary apk-update-button" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v13m-4-4 4 4 4-4M5 20h14" />
+          </svg>
+          <span></span>
+        </button>
+        <button id="android-update-dismiss" class="ghost apk-update-button" type="button" autofocus></button>
+      </div>
+    </dialog>
+
     <div id="toast" class="toast" hidden></div>
     <div id="offline-banner" class="offline-banner" hidden>
       <span data-i18n="lan.offline">Нет связи с ПК</span>
@@ -1008,7 +1040,7 @@
 
     <script src="/android.js"></script>
     <script src="/auth.js"></script>
-    <script src="/app.js?v=16"></script>
+    <script src="/app.js?v=15"></script>
     <script src="/mobile.js?v=1.6.1"></script>
   </body>
 </html>

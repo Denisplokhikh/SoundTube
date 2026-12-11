@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -15,12 +16,15 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.core.view.ViewCompat
+import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.localplayer.core.i18n.AppLocale
+import com.example.localplayer.data.update.AppUpdater
 import com.example.localplayer.ui.player.PlayerViewModel
 import com.example.localplayer.ui.screens.downloads.DownloadsViewModel
 import com.example.localplayer.web.AndroidWebApi
@@ -29,6 +33,7 @@ import com.example.localplayer.web.WebExports
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -37,12 +42,24 @@ class MainActivity : ComponentActivity() {
     private val playerViewModel: PlayerViewModel by viewModels()
 
     @Inject internal lateinit var webApi: AndroidWebApi
+    @Inject internal lateinit var appUpdater: AppUpdater
     private lateinit var web: SoundTubeWebView
     private lateinit var webContainer: FrameLayout
     private var incomingLink: String? = null
     private var pageReady = false
     private var pendingExport: WebExports.Document? = null
     private var fileSelection: ValueCallback<Array<Uri>>? = null
+    private var awaitingUpdatePermission: File? = null
+    private val updatePermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val apk = awaitingUpdatePermission
+        awaitingUpdatePermission = null
+        if (apk != null) {
+            val failure = if (packageManager.canRequestPackageInstalls()) {
+                if (launchApkInstaller(apk)) null else "install"
+            } else "permission"
+            failure?.let { web.event("app-update-install-error", it) }
+        }
+    }
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         fileSelection?.onReceiveValue(uri?.let { arrayOf(it) })
         fileSelection = null
@@ -98,6 +115,7 @@ class MainActivity : ComponentActivity() {
                 web.evaluateJavascript(
                     """
                     (() => {
+                        if (window.dismissAndroidUpdate?.()) return true;
                         const dialog = document.querySelector('#delete-track-dialog[open]');
                         if (!dialog) return false;
                         dialog.close('cancel');
@@ -118,6 +136,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { webApi.playerPosition.collect { web.event("position", it) } }
         lifecycleScope.launch { webApi.spectrum.collect { web.event("spectrum", org.json.JSONArray(it.toList())) } }
         lifecycleScope.launch { webApi.lanState.collect { web.event("lan-sync", webApi.lanSnapshot(it)) } }
+        lifecycleScope.launch {
+            appUpdater.state.collect { if (pageReady) web.event("app-update", it.snapshot()) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,10 +168,30 @@ class MainActivity : ComponentActivity() {
         return when {
             path == "/api/android/ready" -> {
                 pageReady = true
+                web.event("app-update", appUpdater.state.value.snapshot())
+                lifecycleScope.launch { appUpdater.check() }
                 JSONObject().put("url", incomingLink).put("player", webApi.playerSnapshot())
                     .put("preferences", webApi.preferences())
                     .put("tab", if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_DEBUG_TAB) else null)
                     .also { incomingLink = null }
+            }
+            path == "/api/android/update/check" && request.optString("method") == "POST" -> {
+                appUpdater.check(force = true)
+                null
+            }
+            path == "/api/android/update/skip" && request.optString("method") == "POST" -> {
+                appUpdater.skip(body?.optString("version").orEmpty())
+                null
+            }
+            path == "/api/android/update/cancel" && request.optString("method") == "POST" -> {
+                appUpdater.cancelDownload(body?.optString("version").orEmpty())
+                null
+            }
+            path == "/api/android/update/install" && request.optString("method") == "POST" -> {
+                val apk = appUpdater.prepare(body?.optString("version").orEmpty())
+                if (apk != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    installUpdate(apk)
+                } else null
             }
             path == "/api/android/system-bars" -> {
                 val color = Color.parseColor(requireNotNull(body).getString("background"))
@@ -184,6 +225,28 @@ class MainActivity : ComponentActivity() {
             else -> webApi.request(request)
         }
     }
+
+    private fun installUpdate(apk: File): String? {
+        if (packageManager.canRequestPackageInstalls()) {
+            return if (launchApkInstaller(apk)) "installer" else "install"
+        }
+        if (awaitingUpdatePermission != null) return null
+        return runCatching {
+            awaitingUpdatePermission = apk
+            updatePermission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            "settings"
+        }.getOrElse {
+            awaitingUpdatePermission = null
+            "permission"
+        }
+    }
+
+    private fun launchApkInstaller(apk: File): Boolean = runCatching {
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+        startActivity(Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }.isSuccess
 
     private fun save(document: WebExports.Document) {
         check(pendingExport == null) { "A save dialog is already open" }
