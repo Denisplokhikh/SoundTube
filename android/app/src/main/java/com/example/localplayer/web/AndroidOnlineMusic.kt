@@ -8,7 +8,6 @@ import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.StreamResolveException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
-import com.example.localplayer.data.downloader.SoundcloudMetadata
 import com.example.localplayer.sound.SoundTrack
 import android.os.SystemClock
 import android.util.LruCache
@@ -26,10 +25,12 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private val titleNoise = Regex("""\b(official|video|audio|lyrics|visualizer)\b|[^\p{L}\p{N}]+""")
+private fun normalizedTitle(value: String) = value.lowercase().replace(titleNoise, "")
+
 @Singleton
 internal class AndroidOnlineMusic @Inject constructor(
     private val engine: YoutubeDLClient,
-    private val soundcloud: SoundcloudMetadata,
     private val youtube: YouTubeMusic,
     @ApplicationContext private val context: Context,
 ) {
@@ -89,31 +90,41 @@ internal class AndroidOnlineMusic @Inject constructor(
         entries.put(id, TrackMeta(id.substringAfter(':'), item.title, item.artist, item.duration, item.url, item.artwork))
     }
 
-    /** Fill missing names in flat SoundCloud results in one batch. */
-    suspend fun recommendations(seed: Track): List<Track> {
-        val candidates = if (seed.sourcePlatform == SourcePlatform.LOCAL) {
-            val query = "${seed.artist} ${seed.title}".trim().take(200)
-            val hit = search("youtube", query).firstOrNull() ?: return emptyList()
-            similar(track("youtube", hit.getString("source_id")), true)
-        } else similar(seed, true)
-        val missing = candidates.mapNotNull {
-            if (it.optString("source") != "soundcloud") return@mapNotNull null
-            entries.get("soundcloud:" + it.getString("source_id"))
-                ?.takeIf { meta -> meta.needsSoundcloudMetadata }?.soundcloudId
+    /**
+     * My Sound is a YouTube Music mix: even a SoundCloud or local seed is matched
+     * to the YouTube Music catalogue before asking InnerTubeX for radio tracks.
+     */
+    suspend fun youtubeMatch(track: Track): Track? {
+        if (track.sourcePlatform == SourcePlatform.YOUTUBE &&
+            YouTubeMusic.videoId(track.sourceUrl) != null
+        ) {
+            return track
         }
-        if (missing.isNotEmpty()) {
-            val names = soundcloud.fetchTracks(missing)
-            for (row in candidates) {
-                val key = "soundcloud:" + row.getString("source_id")
-                val meta = entries.get(key) ?: continue
-                val extra = names[meta.soundcloudId] ?: continue
-                entries.put(key, meta.copy(title = extra.title, artist = extra.artist ?: meta.artist,
-                    durationMs = extra.durationMs, thumbnail = extra.thumbnail ?: meta.thumbnail))
+        val wanted = normalizedTitle(track.title)
+        val queries = listOf("${track.artist} ${track.title}".trim().take(200), track.title.trim().take(200))
+            .filter { it.isNotEmpty() }.distinct()
+        var fallback: Track? = null
+        for (query in queries) {
+            val found = attempt { search("youtube", query) }.orEmpty().mapNotNull { row ->
+                runCatching { track("youtube", row.getString("source_id")) }.getOrNull()
             }
+            if (fallback == null) fallback = found.firstOrNull()
+            if (wanted.isEmpty()) continue
+            found.firstOrNull { candidate ->
+                val name = normalizedTitle(candidate.title)
+                name == wanted || name.contains(wanted) || wanted.contains(name)
+            }?.let { return it }
         }
-        return candidates.mapNotNull {
-            runCatching { track(it.getString("source"), it.getString("source_id")) }.getOrNull()
-        }
+        return fallback
+    }
+
+    suspend fun recommendations(seed: Track): List<Track> {
+        val youtubeSeed = youtubeMatch(seed) ?: return emptyList()
+        return similar(youtubeSeed, true)
+            .filter { it.optString("source") == "youtube" }
+            .mapNotNull { row ->
+                runCatching { track("youtube", row.getString("source_id")) }.getOrNull()
+            }
     }
 
     private fun remember(source: String, metadata: TrackMeta): JSONObject? {
