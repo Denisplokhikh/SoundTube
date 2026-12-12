@@ -2,6 +2,8 @@ package com.example.localplayer.data.downloader
 
 import java.io.File
 
+data class ArtistLink(val id: String, val name: String)
+
 /**
  * Метаданные трека в том виде, в каком они нужны приложению.
  *
@@ -18,6 +20,7 @@ data class TrackMeta(
     /** Каноническая ссылка на трек (у SoundCloud — короткий permalink, не on.soundcloud.com). */
     val webpageUrl: String?,
     val thumbnail: String?,
+    val artists: List<ArtistLink> = emptyList(),
 ) {
 
     /**

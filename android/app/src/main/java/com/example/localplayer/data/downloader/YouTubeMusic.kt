@@ -89,7 +89,36 @@ class YouTubeMusic @Inject constructor() {
             api.searchPage(query, SearchFilter.SONGS).items.filterIsInstance<SongItem>()
         }.orEmpty() else emptyList()
         return (songs + extra)
-            .distinctBy { it.id }.take(30).map { it.meta() }
+            .distinctBy { it.id }.take(30).map { song ->
+                song.meta((top as? ArtistItem)?.takeIf { song in featured })
+            }
+    }
+
+    suspend fun artists(query: String): List<ArtistItem> =
+        api.searchPage(query, SearchFilter.ARTISTS).items.filterIsInstance<ArtistItem>()
+            .distinctBy { it.id }.take(12)
+
+    suspend fun credits(videoId: String): List<ArtistLink> =
+        api.watchQueue(videoId = videoId).items.items.firstOrNull { it.id == videoId }?.links().orEmpty()
+
+    suspend fun portrait(id: String): String? = api.artistPage(id)?.artist?.thumbnail
+
+    suspend fun artist(id: String): Pair<ArtistPage, List<TrackMeta>> {
+        val page = api.artistPage(id) ?: throw IOException("Artist unavailable")
+        // The video shelf often repeats the song shelf with different video IDs.
+        val songs = page.sections.flatMap { it.items }.filterIsInstance<SongItem>()
+            .distinctBy { it.id }.distinctBy { it.title.trim().lowercase() }.map { it.meta(page.artist) }
+        return page to songs
+    }
+
+    suspend fun album(id: String): Pair<AlbumItem, List<TrackMeta>> {
+        val page = api.albumPage(id) ?: throw IOException("Album unavailable")
+        val songs = collectSongs(page.songs, page.songsContinuation).distinctBy { it.id }
+        return page.album to songs.map { song ->
+            val meta = song.meta()
+            meta.copy(thumbnail = meta.thumbnail ?: page.album.thumbnail,
+                artist = meta.artist?.ifBlank { page.album.artists.joinToString(", ") { it.name } })
+        }
     }
 
     suspend fun radio(id: String): List<TrackMeta> =
@@ -205,16 +234,29 @@ class YouTubeMusic @Inject constructor() {
         }
     }
 
-    private fun SongItem.meta(): TrackMeta {
+    private fun SongItem.links() = artists.filterNot { playCount.matches(it.name.trim()) }.mapNotNull { artist ->
+        artist.id?.takeIf { it.isNotBlank() }?.let { ArtistLink(it, artist.name) }
+    }.distinctBy { it.id }
+
+    private fun SongItem.meta(owner: ArtistItem? = null): TrackMeta {
         if (explicit) {
             if (this@YouTubeMusic.explicit.size >= 1024) this@YouTubeMusic.explicit.clear()
             this@YouTubeMusic.explicit.add(id)
         }
-        return TrackMeta(id, title, artists.joinToString(", ") { it.name },
-            (durationSeconds ?: 0) * 1000L, "https://www.youtube.com/watch?v=$id", thumbnail)
+        // On artist shelves the byline can be a play count instead of a credit.
+        val names = artists.filterNot { playCount.matches(it.name.trim()) }.joinToString(", ") { it.name }
+        val fallback = owner?.takeIf { names.isBlank() }
+        val credits = if (fallback == null) links() else listOf(ArtistLink(fallback.id, fallback.title))
+        return TrackMeta(id, title, fallback?.title ?: names,
+            (durationSeconds ?: 0) * 1000L, "https://www.youtube.com/watch?v=$id", thumbnail, credits)
     }
 
     companion object {
+        private val playCount = Regex(
+            """[\d\s.,\u00a0\u202f]+(?:[kmb]|тыс\.?|млн|млрд)?[\s\u00a0\u202f]*(?:plays?|views?|прослушивани[йяе]|просмотр(?:а|ов)?)""",
+            RegexOption.IGNORE_CASE,
+        )
+
         fun videoId(url: String): String? = TrackIds.forUrl(url)
             .takeIf { it.startsWith(TrackIds.YOUTUBE_PREFIX) }?.removePrefix(TrackIds.YOUTUBE_PREFIX)
     }

@@ -128,6 +128,22 @@ internal class AndroidWebApi @Inject constructor(
             "settings" -> JSONObject().put("audio_format", "m4a").put("music_dir", "SoundTube")
                 .put("is_default_music_dir", true)
             "home" -> home()
+            "subscriptions" -> withContext(Dispatchers.IO) {
+                when (method) {
+                    "GET" -> Unit
+                    "POST" -> sound.subscriptions.follow(body)
+                    "DELETE" -> sound.subscriptions.unfollow(requireNotNull(id))
+                    else -> error("Unknown subscription operation")
+                }
+                if (method != "GET") sound.changes.emit(Change.RERANK)
+                JSONArray(sound.subscriptions.all())
+            }
+            "artists" -> withContext(Dispatchers.IO) {
+                if (id == null) online.artists(uri.getQueryParameter("q").orEmpty(), uri.getQueryParameter("video"))
+                else if (parts.getOrNull(3) == "portrait") online.portrait(id)
+                else online.artist(id)
+            }
+            "albums" -> withContext(Dispatchers.IO) { online.album(requireNotNull(id)) }
             "history" -> {
                 require(method == "DELETE")
                 sound.clear(false)

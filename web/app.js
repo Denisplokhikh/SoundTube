@@ -245,7 +245,7 @@ const MESSAGES = {
     "jobs.partialToast": "Часть треков не скачалась: {title}",
     "jobs.deleteConfirm": "Удалить задачу из списка? Скачанные файлы останутся.",
     "menu.addToPlaylist": "Добавить в плейлист",
-    "menu.newPlaylist": "+ Новый плейлист",
+    "menu.newPlaylist": "Новый плейлист",
     "menu.similar": "Показать похожие",
     "menu.deleteFromDisk": "Удалить с устройства",
     "status.pending": "в очереди",
@@ -496,7 +496,7 @@ const MESSAGES = {
     "jobs.partialToast": "Some tracks failed: {title}",
     "jobs.deleteConfirm": "Delete this task from the list? Downloaded files will stay.",
     "menu.addToPlaylist": "Add to playlist",
-    "menu.newPlaylist": "+ New playlist",
+    "menu.newPlaylist": "New playlist",
     "menu.similar": "Show similar",
     "menu.deleteFromDisk": "Delete from device",
     "status.pending": "queued",
@@ -643,7 +643,10 @@ function applyStaticTranslations() {
 function applyLanguage() {
   document.documentElement.lang = state.lang;
   applyStaticTranslations();
-  if (android) mySound.translate();
+  if (android) {
+    mySound.translate();
+    artistProfiles.translate();
+  }
   applyTheme();
 
   for (const button of document.querySelectorAll("[data-lang-choice]")) {
@@ -716,6 +719,7 @@ function setTheme(theme) {
 }
 
 function setNowPlaceholders() {
+  if (android) artistProfiles.player(null);
   $("#now-title").textContent = t("player.nothingPlaying");
   $("#now-artist").textContent = t("player.selectTrack");
   $("#fs-title").textContent = t("player.nothingPlaying");
@@ -875,13 +879,13 @@ function prepareOnlineTrack(track) {
   api(`${streamUrl(track)}/prepare`, { method: "POST" }).catch(() => {});
 }
 
-function searchRow(track, action = "") {
+function searchRow(track, action = "", showSeed = android && state.view === "sound") {
   const current = track.id === state.currentId ? " current" : "";
   const metadata = [track.artist, track.album].filter(Boolean).join(" · ");
   return `<div class="online-row"><button type="button" class="online-play${current}" data-play="${esc(track.id)}">
     <img src="${esc(artworkUrl(track))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">
     <span class="online-meta"><strong>${esc(track.title)}</strong><small>${esc(metadata)}</small></span>
-    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}${android && state.view === "sound" ? mySound.seedButton(track) : ""}</div>`;
+    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}${showSeed ? mySound.seedButton(track) : ""}</div>`;
 }
 
 function renderLibrarySearch() {
@@ -931,6 +935,7 @@ async function fetchOnlineGroup(source, query, signal, retry = false) {
 }
 
 function clearSearchRequest() {
+  if (android) $("#search-artists").hidden = true;
   clearTimeout(onlineSearchTimer);
   onlineSearchTimer = null;
   onlineRequest?.abort();
@@ -972,6 +977,7 @@ function updateSearch(immediate = false) {
 function startOnlineSearch(query, signal) {
   onlineSearchTimer = null;
   if (signal.aborted) return;
+  if (android) artistProfiles.search(query, signal);
   for (const source of Object.keys(onlineSources)) fetchOnlineGroup(source, query, signal);
 }
 
@@ -979,6 +985,7 @@ async function onlineAction(event) {
   const button = event.target.closest("button");
   if (!button || !onlineQuery) return;
   const source = button.closest("[data-search-group]").dataset.searchGroup;
+  if (source === "artists") return;
   const tracks = searchTracks[source];
   const { play, save, retry } = button.dataset;
   if (button.hasAttribute("data-search-more")) {
@@ -1032,6 +1039,7 @@ function closeSimilar({ restore = true } = {}) {
 
 function openSimilar(track) {
   if (!track?.relative_path) return;
+  if (android) artistProfiles.close();
   closeTrackMenu();
   closeSimilar({ restore: false });
 
@@ -1321,7 +1329,7 @@ function trackRow(track, index, style = "") {
         <div class="t-artist">${esc(track.artist)}</div>
       </div>
       <div class="t-album">${esc(track.album || "")}</div>
-      <div class="t-duration">${formatTime(track.duration)}</div>
+      <div class="t-duration">${track.duration ? formatTime(track.duration) : ""}</div>
       <div class="t-actions">${action}</div>
     </div>
   `;
@@ -1388,6 +1396,7 @@ async function deleteTrack(trackId) {
   }
 
   state.tracks = state.tracks.filter((item) => item.id !== trackId);
+  if (android) artistProfiles.refreshTracks();
   state.playlistTracks = state.playlistTracks.filter((item) => item.id !== trackId);
 
   const queueIndex = state.queue.findIndex((item) => item.id === trackId);
@@ -1409,6 +1418,7 @@ async function loadLibrary(force = false) {
   try {
     const data = await api(`/api/library${force ? "?refresh=true" : ""}`);
     state.tracks = data.entries;
+    if (android) artistProfiles.refreshTracks();
     state.totalSize = data.total_size;
     state.libraryLoaded = true;
     if (android) mySound.refresh();
@@ -1571,16 +1581,20 @@ function finishTrack() {
 
 /** Обновляет подсветку текущего трека без перерисовки всего списка. */
 function markCurrentRow() {
-  for (const row of document.querySelectorAll("#track-list .track-row, #online-results [data-play]")) {
+  for (const row of document.querySelectorAll("#track-list .track-row, #online-results [data-play], #view-artist [data-play]")) {
     row.classList.toggle("current", (row.dataset.id || row.dataset.play) === state.currentId);
   }
 }
 
 function updateNowPlaying(track) {
   $("#now-title").textContent = track.title;
-  $("#now-artist").textContent = track.artist;
   $("#now-title").title = track.title;
-  $("#now-artist").title = track.artist;
+  if (android) artistProfiles.player(track);
+  else {
+    $("#now-artist").textContent = track.artist;
+    $("#now-artist").title = track.artist;
+    $("#fs-artist").textContent = track.artist;
+  }
 
   const image = $("#now-cover");
   const coverUrl = artworkUrl(track);
@@ -1603,7 +1617,6 @@ function updateNowPlaying(track) {
   if (cover.getAttribute("src") !== fullUrl) cover.src = fullUrl;
 
   $("#fs-title").textContent = track.title;
-  $("#fs-artist").textContent = track.artist;
   $("#fs-album").textContent = track.album || "";
   $("#fs-title").title = track.title;
 
@@ -3426,6 +3439,7 @@ let trackMenu = null;
 
 function trackById(trackId) {
   return (
+    (android && artistProfiles.track(trackId)) ||
     state.tracks.find((track) => track.id === trackId) ||
     state.playlistTracks.find((track) => track.id === trackId) ||
     state.queue.find((track) => track.id === trackId) ||
@@ -3446,7 +3460,7 @@ function openTrackMenu(button, trackId) {
 
   const sheet = android || isMobileLayout();
   const local = Boolean(track.relative_path);
-  const inPlaylist = state.view === "playlist";
+  const inPlaylist = state.view === "playlist" && !(android && artistProfiles.open);
   const currentPlaylist = state.playlists.find((playlist) => playlist.id === state.playlistId);
   const managed = Boolean(currentPlaylist?.system) || Boolean(state.playlistId?.startsWith("sys:"));
   const seedLabel = t("track.mySound", { title: track.title });
@@ -3470,12 +3484,13 @@ function openTrackMenu(button, trackId) {
        </div>`
     : "";
 
+  const menuIcon = name => android ? mySound.icon(name) : "";
   const seed = android
-    ? `<button class="menu-item" type="button"${role} data-sound-action="seed" data-id="${esc(track.id)}" aria-label="${esc(seedLabel)}" title="${esc(seedLabel)}">${esc(seedLabel)}</button>`
+    ? `<button class="menu-item" type="button"${role} data-sound-action="seed" data-id="${esc(track.id)}" aria-label="${esc(seedLabel)}" title="${esc(seedLabel)}">${menuIcon("sound")}${esc(seedLabel)}</button>`
     : "";
 
   const remove = inPlaylist && !managed && local
-    ? `<button class="menu-item" type="button"${role} data-remove-from-playlist="${esc(track.id)}">${esc(t("track.removeFromPlaylist"))}</button>`
+    ? `<button class="menu-item" type="button"${role} data-remove-from-playlist="${esc(track.id)}">${menuIcon("remove")}${esc(t("track.removeFromPlaylist"))}</button>`
     : "";
 
   const choices = local
@@ -3483,7 +3498,7 @@ function openTrackMenu(button, trackId) {
         .filter((playlist) => !playlist.system && !(inPlaylist && playlist.id === state.playlistId))
         .map(
           (playlist) => `<button class="menu-item" type="button"${role} data-add-to="${esc(playlist.id)}">
-            ${esc(playlist.name)}<span class="pl-count">${playlist.track_count}</span>
+            ${menuIcon("playlist")}${esc(playlist.name)}<span class="pl-count">${playlist.track_count}</span>
           </button>`,
         )
         .join("")
@@ -3491,16 +3506,16 @@ function openTrackMenu(button, trackId) {
 
   const add = local
     ? `<div class="menu-label">${esc(t("menu.addToPlaylist"))}</div>${choices}
-       <button class="menu-item" type="button"${role} data-new-playlist="1">${esc(t("menu.newPlaylist"))}</button>`
+       <button class="menu-item" type="button"${role} data-new-playlist="1">${menuIcon("add") || "+ "}${esc(t("menu.newPlaylist"))}</button>`
     : "";
 
   const fileActions = local
     ? `<div class="menu-sep"></div>
-       <button class="menu-item" type="button"${role} disabled>${esc(t("track.downloaded"))}</button>
-       <button class="menu-item danger" type="button"${role} data-delete-disk="${esc(track.id)}">${esc(t("menu.deleteFromDisk"))}</button>`
+       <button class="menu-item" type="button"${role} disabled>${menuIcon("saved")}${esc(t("track.downloaded"))}</button>
+       <button class="menu-item danger" type="button"${role} data-delete-disk="${esc(track.id)}">${menuIcon("trash")}${esc(t("menu.deleteFromDisk"))}</button>`
     : track.source_url
       ? `<div class="menu-sep"></div>
-         <button class="menu-item" type="button"${role} data-download-track="${esc(track.id)}">${esc(t("online.download"))}</button>`
+         <button class="menu-item" type="button"${role} data-download-track="${esc(track.id)}">${menuIcon("download")}${esc(t("online.download"))}</button>`
       : "";
 
   const feedback = android
@@ -3509,11 +3524,12 @@ function openTrackMenu(button, trackId) {
 
   const extras = local
     ? `<div class="menu-sep"></div>
-       <button class="menu-item" type="button"${role} data-similar="${esc(track.id)}">${esc(t("menu.similar"))}</button>
-       ${android ? `<button class="menu-item" type="button"${role} data-export-track="${esc(track.id)}">${esc(t("track.exportMusic"))}</button>` : ""}`
+       <button class="menu-item" type="button"${role} data-similar="${esc(track.id)}">${menuIcon("similar")}${esc(t("menu.similar"))}</button>
+       ${android ? `<button class="menu-item" type="button"${role} data-export-track="${esc(track.id)}">${menuIcon("export")}${esc(t("track.exportMusic"))}</button>` : ""}`
     : "";
 
-  menu.innerHTML = `${header}${seed}${remove}${add}${fileActions}${feedback}${extras}`;
+  const artist = android ? artistProfiles.menu(track) : "";
+  menu.innerHTML = `${header}${seed}${artist}${remove}${add}${fileActions}${feedback}${extras}`;
 
   if (sheet) {
     const layer = document.createElement("div");
@@ -3887,6 +3903,7 @@ function syncSearchView() {
 }
 
 function switchView(view) {
+  if (android) artistProfiles.close();
   closeSimilar({ restore: false });
   clearSearchRequest();
   $("#search").value = "";
@@ -3904,6 +3921,7 @@ function switchView(view) {
     view === "downloads" || view === "settings" || view === "playlists";
 
   const inPlaylist = view === "playlist";
+  if (android) $("#library-artists").hidden = view !== "library";
   $("#tracks-title").textContent = inPlaylist ? state.playlistName : t("views.library");
   const systemPlaylist = android && state.playlists.some((playlist) => playlist.id === state.playlistId && playlist.system);
   $("#playlist-rename").hidden = !inPlaylist || systemPlaylist;
@@ -4156,6 +4174,8 @@ function bindEvents() {
     }
     if (state.fullscreen) {
       setFullscreen(false);
+    } else if (android && artistProfiles.open) {
+      artistProfiles.back();
     } else if (similarOpen) {
       closeSimilar();
     } else if (onlineQuery) {
@@ -4384,7 +4404,12 @@ function bindEvents() {
   bindSeek($("#seek"));
   bindSeek($("#fs-seek"));
 
-  $(".now").addEventListener("click", () => setFullscreen(true));
+  $("#player").addEventListener("click", event => {
+    if (event.target.closest(".now") ||
+        (android && isMobileLayout() && !event.target.closest("button, input, label"))) {
+      setFullscreen(true);
+    }
+  });
   $("#titlebar-collapse").addEventListener("click", () => setFullscreen(false));
   $("#titlebar-now").addEventListener("click", () => {
     if (!currentTrack() || state.fullscreen) return;
@@ -4493,6 +4518,7 @@ function bindEvents() {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
 
     if (event.code === "Space") {
+      if (event.target.closest("#fs-profile, #expand")) return;
       event.preventDefault();
       if (!audio.src) playAll();
       else if (audio.paused) audio.play();
@@ -4788,7 +4814,10 @@ function init() {
   }
   updateRepeatUI();
 
-  if (android) mySound.init();
+  if (android) {
+    mySound.init();
+    artistProfiles.init();
+  }
   bindEvents();
   setupWindowControls();
   if (android) {

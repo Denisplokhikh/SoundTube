@@ -27,6 +27,7 @@ internal class Mix(
     suggestions: List<Suggestion>,
     now: Long,
     private val random: Random = Random.Default,
+    followedSongs: Set<String> = emptySet(),
 ) {
     private val ratings = feedback.associate { it.key to it.rating }
     private val plays = events.filter { it.playedMs > 0 }
@@ -75,7 +76,7 @@ internal class Mix(
         scores = pool.associate {
             it.key to ((taste[it.key] ?: 0.0).coerceIn(-10.0, 12.0) +
                 (affinity[artists[it.key]] ?: 0.0).coerceIn(-10.0, 20.0) * 0.25 +
-                (matches[it.key] ?: 0.0))
+                (matches[it.key] ?: 0.0) + (if (it.key in followedSongs) 1.5 else 0.0))
         }
         val ranked = pool.shuffled(random).sortedByDescending { scores[it.key] }
         seeds = ranked.filter { familiar(it) && scores.getValue(it.key) >= 0 }

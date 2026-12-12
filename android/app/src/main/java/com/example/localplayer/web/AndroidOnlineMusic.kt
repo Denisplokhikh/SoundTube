@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.example.localplayer.R
 import com.example.localplayer.data.downloader.YouTubeMusic
+import com.metrolist.innertubex.pages.AlbumItem
+import com.metrolist.innertubex.pages.ArtistItem
 import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.StreamResolveException
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -21,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,6 +39,7 @@ internal class AndroidOnlineMusic @Inject constructor(
 ) {
     private val cache = LruCache<String, List<JSONObject>>(48)
     private val entries = LruCache<String, TrackMeta>(512)
+    private val portraits = LruCache<String, String>(128)
     private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val streams = OnlineStreamCache(
         streamScope,
@@ -69,6 +73,44 @@ internal class AndroidOnlineMusic @Inject constructor(
         }.mapNotNull { remember(source, it) }
     }
 
+    private fun artistCard(item: ArtistItem) = JSONObject().put("id", item.id)
+        .put("name", item.title).put("thumbnail", item.thumbnail).put("subtitle", item.subtitle)
+        .also { item.thumbnail?.let { url -> portraits.put(item.id, url) } }
+
+    suspend fun portrait(id: String): String? = portraits.get(id)
+        ?: youtube.portrait(id)?.also { portraits.put(id, it) }
+
+    private fun albumCard(item: AlbumItem) = JSONObject().put("id", item.id)
+        .put("name", item.title).put("thumbnail", item.thumbnail).put("year", item.year)
+
+    suspend fun artists(query: String, video: String?): JSONObject {
+        require(query.length <= 200)
+        if (!video.isNullOrBlank()) {
+            require(video.matches(Regex("[A-Za-z0-9_-]{11}")))
+            val credits = entries.get("youtube:$video")?.artists?.takeIf { it.isNotEmpty() }
+                ?: attempt { youtube.credits(video) }.orEmpty()
+            if (credits.isNotEmpty()) return JSONObject().put("exact", true)
+                .put("items", JSONArray(credits.map { JSONObject().put("id", it.id).put("name", it.name) }))
+        }
+        val results = if (query.isBlank()) emptyList() else youtube.artists(query).map(::artistCard)
+        return JSONObject().put("exact", false).put("items", JSONArray(results))
+    }
+
+    suspend fun artist(id: String): JSONObject {
+        val (page, songs) = youtube.artist(id)
+        val items = page.sections.flatMap { it.items }.distinctBy { it.id }
+        return artistCard(page.artist).put("id", id).put("description", page.description)
+            .put("subscribers", page.subscriberCountText)
+            .put("tracks", JSONArray(songs.mapNotNull { remember("youtube", it) }))
+            .put("albums", JSONArray(items.filterIsInstance<AlbumItem>().map(::albumCard)))
+            .put("related", JSONArray(items.filterIsInstance<ArtistItem>().filter { it.id != id }.map(::artistCard)))
+    }
+
+    suspend fun album(id: String): JSONObject {
+        val (album, songs) = youtube.album(id)
+        return albumCard(album).put("tracks", JSONArray(songs.mapNotNull { remember("youtube", it) }))
+    }
+
     suspend fun similar(track: Track, refresh: Boolean): List<JSONObject> {
         val source = track.sourcePlatform.key
         if (source == "local") return emptyList()
@@ -87,6 +129,8 @@ internal class AndroidOnlineMusic @Inject constructor(
 
     fun restore(item: SoundTrack) {
         val id = item.mediaId.removePrefix("online:")
+        // A live search result also carries artist IDs that the playback snapshot omits.
+        if (entries.get(id) != null) return
         entries.put(id, TrackMeta(id.substringAfter(':'), item.title, item.artist, item.duration, item.url, item.artwork))
     }
 

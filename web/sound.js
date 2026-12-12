@@ -26,6 +26,15 @@ window.mySound = (() => {
     play: "M7 4v16l13-8z", pause: "M8 5v14m8-14v14", arrow: "M9 5l7 7-7 7",
     heart: "M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7Z",
     hide: "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M7 12h10",
+    playlist: "M3 5h12M3 10h10M3 15h6M19 18V7l3-1M19 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+    add: "M5 12h14M12 5v14",
+    artist: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0",
+    remove: "M3 5h15M3 10h11M3 15h6M14 17h8",
+    download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+    saved: "M5 12l5 5L20 6",
+    trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    similar: "M5 6h4l6 12h5m-3-3 3 3-3 3M5 18h4l1-2m4-8 1-2h5m-3-3 3 3-3 3",
+    export: "M13 4h7v7M20 4 10 14M10 5H4v15h15v-6",
     more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
   };
   function icon(name, filled = false) {
@@ -57,11 +66,12 @@ window.mySound = (() => {
     const id = track.id;
     const like = rating(id) === 1 ? "unlike" : "like";
     const hide = rating(id) === -1 ? "unhide" : "hide";
-    return [like, hide].map(key => action(key, id, key, text(key), "menu-item")).join("");
+    return action(like, id, like, icon("heart") + text(like), "menu-item") +
+      action(hide, id, hide, icon("hide") + text(hide), "menu-item");
   }
 
   function menu(track) {
-    return action("seed", track.id, "seed", text("seed"), "menu-item") + feedback(track) +
+    return action("seed", track.id, "seed", icon("sound") + text("seed"), "menu-item") + artistProfiles.menu(track) + feedback(track) +
       '<div class="menu-sep"></div>';
   }
 
@@ -70,12 +80,22 @@ window.mySound = (() => {
     const label = unavailable ? "retry" : playing ? "pause" : active() ? "resume" : "start";
     $("#sound-start").innerHTML = icon(playing ? "pause" : "play", !playing) + text(label);
     $(".sound-hero").classList.toggle("playing", Boolean(playing));
-    const id = snapshot?.id;
-    if (!id) return;
-    const like = rating(id) === 1 ? "unlike" : "like";
-    const hide = rating(id) === -1 ? "unhide" : "hide";
-    $("#sound-actions").innerHTML = action(like, id, like, icon("heart", like === "unlike"), "sound-icon") +
-      action("seed", id, "seed", icon("sound"), "sound-icon") + action(hide, id, hide, icon("hide"), "sound-icon");
+    const id = snapshot?.id || "";
+    const score = rating(id);
+    for (const [selector, key, pressed] of [
+      ["#fs-dislike", score === -1 ? "unhide" : "hide", score === -1],
+      ["#fs-like", score === 1 ? "unlike" : "like", score === 1],
+      ["#fs-sound", "seed"],
+    ]) {
+      const button = $(selector);
+      button.disabled = !id;
+      button.dataset.id = id;
+      button.dataset.soundAction = key;
+      button.title = text(key);
+      button.setAttribute("aria-label", text(key));
+      if (pressed !== undefined) button.setAttribute("aria-pressed", String(pressed));
+    }
+    $("#fs-sound span").textContent = text("title");
     for (const button of document.querySelectorAll("#shuffle,#fs-shuffle,#repeat,#fs-repeat")) {
       button.disabled = active();
     }
@@ -168,7 +188,9 @@ window.mySound = (() => {
       dialog.close();
       return true;
     }
-    if (state.fullscreen || state.view !== "sound") return false;
+    if (state.fullscreen || $("#delete-track-dialog")?.open) return false;
+    if (artistProfiles.back()) return true;
+    if (state.view !== "sound") return false;
     if (onlineQuery) {
       $("#search").value = "";
       updateSearch();
@@ -199,7 +221,7 @@ window.mySound = (() => {
     }
     starting = true;
     try {
-      if (id && state.view !== "sound") switchView("sound");
+      if (id && (state.view !== "sound" || artistProfiles.open)) switchView("sound");
       unavailable = !await android.command("radio", id ? { id } : {});
       if (unavailable) showToast(text(data?.allowed ? "none" : "local"));
       if (onlineQuery && !unavailable) back();
@@ -223,7 +245,8 @@ window.mySound = (() => {
     closeTrackMenu();
     if (key === "hidden") return hidden();
     if (key === "options") {
-      dialog.innerHTML = menu({ id }) + `<button class="ghost" data-sound-back>${text("back")}</button>`;
+      const track = Object.values(data.sections).flat().find(item => item.id === id);
+      dialog.innerHTML = menu(track || { id }) + `<button class="ghost" data-sound-back>${text("back")}</button>`;
       dialog.showModal();
       return;
     }
@@ -244,14 +267,31 @@ window.mySound = (() => {
     const nav = cls => `<button class="nav-item ${cls}" data-view="sound" type="button">${icon("sound")}<span></span></button>`;
     $('#mnav [data-view="downloads"]').insertAdjacentHTML("beforebegin", nav("mnav-item"));
     $('.sidebar [data-view="library"]').insertAdjacentHTML("beforebegin", nav(""));
-    $("#fullscreen-player").insertAdjacentHTML("beforeend", '<div id="sound-actions"></div>');
+    const pills = $(".fs-pills");
+    pills.prepend($("#fs-shuffle"));
+    pills.append($("#fs-mute"));
+    const transport = $(".fs-controls");
+    transport.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="fs-dislike" disabled>${icon("hide")}</button>`);
+    transport.insertAdjacentHTML("beforeend", `<button type="button" class="icon-btn" id="fs-like" disabled>${icon("heart")}</button>`);
+    $(".fs-body").insertAdjacentHTML("beforebegin", `<button type="button" id="fs-sound" disabled>${icon("sound")}<span>${text("title")}</span></button>`);
     document.body.insertAdjacentHTML("beforeend", '<dialog id="sound-dialog"></dialog>');
     $("#sound-settings").hidden = false;
-    $(".sound-art").innerHTML = Array.from({ length: 45 }, (_, i) => {
-      const x = (i - 22) / 22;
-      const h = 4 + (1 - x * x) * (32 + 54 * Math.cos(i * 0.39) ** 2);
-      return `<i style="height:${h}%;animation-delay:-${i * 0.17}s"></i>`;
+    const ribbon = (reverse) => Array.from({ length: 22 }, (_, i) => {
+      const u = i / 21;
+      const d = reverse
+        ? `M-30 130 C70 ${220 - u * 72} 112 ${-75 + u * 165} 190 ${95 + u * 28} S285 ${204 - u * 147} 340 30`
+        : `M-30 90 C85 ${52 + u * 154} 135 ${240 - u * 122} 195 ${77 + u * 33} S280 ${53 + u * 160} 340 140`;
+      return `<path d="${d}" opacity="${.28 + .54 * u}"/>`;
     }).join("");
+    $(".sound-art").innerHTML = `<svg viewBox="0 0 260 200" preserveAspectRatio="none">
+      <defs><linearGradient id="moon-light" gradientUnits="userSpaceOnUse" x1="0" x2="260">
+        <stop stop-color="#acaaff" stop-opacity="0"/>
+        <stop offset=".38" stop-color="#d0a6ff"/>
+        <stop offset=".72" stop-color="#e6f4ff"/>
+        <stop offset="1" stop-color="#8fbbff"/>
+      </linearGradient></defs>
+      <g>${ribbon(false)}</g><g>${ribbon(true)}</g>
+    </svg>`;
     $("#sound-start").addEventListener("click", () => start());
     document.addEventListener("click", handle(async event => {
       const b = event.target.closest("button");
@@ -290,5 +330,5 @@ window.mySound = (() => {
     snapshot = value;
     controls();
   }
-  return { init, enter, refresh, translate, start, player, back, menu, feedback, seedButton, unlikeButton, text, get active() { return active(); } };
+  return { init, enter, refresh, translate, start, player, back, menu, feedback, seedButton, unlikeButton, text, icon, get active() { return active(); } };
 })();

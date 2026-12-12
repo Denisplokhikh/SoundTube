@@ -5,7 +5,6 @@ import androidx.media3.datasource.DataSpec
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.localplayer.data.downloader.YouTubeMusic
-import com.example.localplayer.data.downloader.SoundcloudMetadata
 import com.example.localplayer.data.downloader.YoutubeDLClient
 import com.example.localplayer.sound.soundTrack
 import com.example.localplayer.web.AndroidOnlineMusic
@@ -50,7 +49,7 @@ class YouTubeMusicLiveTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveYouTube") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val music = YouTubeMusic()
-        fun online() = AndroidOnlineMusic(YoutubeDLClient(context), SoundcloudMetadata(context), music, context)
+        fun online() = AndroidOnlineMusic(YoutubeDLClient(context), music, context)
         runBlocking {
             withTimeout(120_000) {
                 val provider = online()

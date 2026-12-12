@@ -81,6 +81,13 @@ class MixTest {
         assertEquals(setOf(local, live), mix(listOf(copy, upload, live, local)).sections.getValue("personal").toSet())
     }
 
+    @Test fun followedRecordingsGetABoostButHiddenSongsStayHidden() {
+        val songs = (1..4).map { song(it).copy(artist = "Same name") }
+        val result = Mix(songs, emptyList(), listOf(Feedback("3", -1, now), Feedback("4", 1, now)),
+            emptyList(), now, Random(5), followedSongs = setOf("2", "3"))
+        assertEquals(listOf("4", "2", "1"), result.sections.getValue("personal").map { it.key })
+    }
+
     @Test fun preferenceAndHistoryAffectSections() {
         val items = (1..5).map { song(it, true) }
         val plays = listOf(Listen("2", now, 1200, -3), Listen("3", now - 15L * 86400000, 160000, 3))

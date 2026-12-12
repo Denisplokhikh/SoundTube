@@ -30,7 +30,8 @@
     <link rel="stylesheet" href="/themes.css" />
     <link rel="stylesheet" href="/styles.css?v=1.6.4" />
     <link rel="stylesheet" href="/mobile.css?v=1.6.3" />
-    <link rel="stylesheet" href="/sound.css?v=1" />
+    <link rel="stylesheet" href="/sound.css?v=5" />
+    <link rel="stylesheet" href="/artists.css?v=2" />
   </head>
   <body>
     <header class="titlebar" id="titlebar" data-tauri-drag-region="deep">
@@ -205,6 +206,7 @@
       </aside>
 
       <main class="main">
+        <section id="view-artist" class="view" hidden></section>
         <header class="topbar" id="topbar">
           <label class="search">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -267,6 +269,7 @@
         <section id="view-online" class="view" hidden>
           <header class="view-head"><h1 data-i18n="search.title">Результаты поиска</h1></header>
           <div id="online-results">
+            <section id="search-artists" data-search-group="artists" hidden></section>
             <section data-search-group="library">
               <h2 data-i18n="views.library">Библиотека</h2>
               <div id="search-library"></div>
@@ -312,6 +315,7 @@
           </div>
         </section>
         <section id="view-tracks" class="view">
+          <section id="library-artists" hidden></section>
           <header class="view-head">
             <div class="view-title">
               <h1 id="tracks-title">Библиотека</h1>
@@ -1083,8 +1087,9 @@
 
     <script src="/android.js?v=1.6.2"></script>
     <script src="/auth.js"></script>
-    <script src="/sound.js?v=1"></script>
-    <script src="/app.js?v=20"></script>
+    <script src="/sound.js?v=5"></script>
+    <script src="/artists.js?v=2"></script>
+    <script src="/app.js?v=24"></script>
     <script src="/mobile.js?v=1.6.1"></script>
   </body>
 </html>

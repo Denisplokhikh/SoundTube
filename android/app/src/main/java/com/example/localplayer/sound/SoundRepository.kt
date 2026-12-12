@@ -46,6 +46,7 @@ internal class SoundRepository @Inject constructor(
     private val db: AppDatabase,
     private val online: AndroidOnlineMusic,
 ) {
+    val subscriptions = ArtistSubscriptions(context)
     val dao = db.soundDao()
     private val preferences = context.getSharedPreferences("soundtube.settings", Context.MODE_PRIVATE)
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -157,7 +158,7 @@ internal class SoundRepository @Inject constructor(
             .map { it.toDomain().soundTrack() }
             .filter { it.isYoutube }
             .mapTo(items) { it }
-        Mix(items, events, ratings, links, now)
+        Mix(items, events, ratings, links, now, followedSongs = subscriptions.followedSongs())
     }
 
     /** One lookup at a time. Never hold the Room transaction during a provider request. */

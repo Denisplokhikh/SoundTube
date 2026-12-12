@@ -3,7 +3,6 @@ package com.example.localplayer.sound
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
-import com.example.localplayer.data.downloader.SoundcloudMetadata
 import com.example.localplayer.data.downloader.YoutubeDLClient
 import com.example.localplayer.data.downloader.YouTubeMusic
 import com.example.localplayer.data.local.db.AppDatabase
@@ -28,7 +27,7 @@ class SoundPlaybackTest {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val file = File.createTempFile("liked", ".m4a", context.cacheDir)
         try {
-            val online = AndroidOnlineMusic(YoutubeDLClient(context), SoundcloudMetadata(context), YouTubeMusic(), context)
+            val online = AndroidOnlineMusic(YoutubeDLClient(context), YouTubeMusic(), context)
             val sound = SoundRepository(context, db, online)
             val url = "https://www.youtube.com/watch?v=wZ-kJBmc--s"
             val song = SoundTrack("yt:wZ-kJBmc--s", "online:youtube:wZ-kJBmc--s", "Song", "Artist", 1000, url, null)
@@ -58,7 +57,7 @@ class SoundPlaybackTest {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val file = File.createTempFile("silence", ".wav", context.cacheDir)
         val scope = MainScope()
-        val online = AndroidOnlineMusic(YoutubeDLClient(context), SoundcloudMetadata(context), YouTubeMusic(), context)
+        val online = AndroidOnlineMusic(YoutubeDLClient(context), YouTubeMusic(), context)
         val sound = SoundRepository(context, db, online)
         val player = withContext(Dispatchers.Main) { ExoPlayer.Builder(context).build() }
         try {
@@ -67,8 +66,11 @@ class SoundPlaybackTest {
                 .put("RIFF".toByteArray()).putInt(16036).put("WAVEfmt ".toByteArray())
                 .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
                 .put("data".toByteArray()).putInt(16000).array())
+            // Offline mixes use downloaded YouTube tracks, not arbitrary local files.
             val tracks = (1..64).map {
-                Track("file-$it", "Track $it", "Artist $it", 1000, "", SourcePlatform.LOCAL, file.path)
+                val video = "test${it.toString().padStart(7, '0')}"
+                Track("yt:$video", "Track $it", "Artist $it", 1000,
+                    "https://www.youtube.com/watch?v=$video", SourcePlatform.YOUTUBE, file.path)
             }
             db.trackDao().upsertAll(tracks.map { it.toEntity() })
             sound.dao.cache(tracks.map { Suggestion(it.id, it.id, Long.MAX_VALUE) })
