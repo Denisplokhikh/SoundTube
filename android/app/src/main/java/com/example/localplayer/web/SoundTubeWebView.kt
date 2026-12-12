@@ -12,7 +12,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.example.localplayer.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -31,7 +30,8 @@ internal class SoundTubeWebView(
     private var port: WebMessagePort? = null
 
     init {
-        if (BuildConfig.DEBUG) setWebContentsDebuggingEnabled(true)
+        // Debugging is process-wide, including the YouTube sign-in browser.
+        setWebContentsDebuggingEnabled(false)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = false

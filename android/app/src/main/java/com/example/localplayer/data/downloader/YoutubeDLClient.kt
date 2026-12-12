@@ -292,6 +292,8 @@ class YoutubeDLClient @Inject constructor(
     /** Забирает отметку «отменено пользователем»: одна отмена — одна сработка. */
     fun consumeCancellation(trackId: String): Boolean = cancelledByUser.remove(trackId)
 
+    fun isCancelled(trackId: String): Boolean = trackId in cancelledByUser
+
     /** Снимает отметку, если загрузка всё-таки успела дойти до конца. */
     fun clearCancellation(trackId: String) {
         cancelledByUser -= trackId

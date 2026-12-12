@@ -25,6 +25,9 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.LocalPlayer">
 
+        <activity android:name=".YouTubeLoginActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

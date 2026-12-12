@@ -66,6 +66,7 @@ sealed interface SubmitResult {
 class DownloadRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val client: YoutubeDLClient,
+    private val youtube: com.example.localplayer.data.downloader.YouTubeMusic,
     private val soundcloud: SoundcloudMetadata,
     private val trackDao: TrackDao,
     private val workManager: WorkManager,
@@ -231,7 +232,7 @@ class DownloadRepository @Inject constructor(
                         }
                     }
                     try {
-                        client.getTracks(url)
+                        if (platformFor(url) == SourcePlatform.YOUTUBE) youtube.tracks(url) else client.getTracks(url)
                     } finally {
                         ticker.cancel()
                     }
@@ -524,7 +525,7 @@ class DownloadRepository @Inject constructor(
     private fun platformFor(url: String): SourcePlatform {
         val host = runCatching { URI(url).host?.lowercase() }.getOrNull().orEmpty()
         return when {
-            host == "youtu.be" || host.endsWith("youtube.com") -> SourcePlatform.YOUTUBE
+            host == "youtu.be" || host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com") -> SourcePlatform.YOUTUBE
             host.endsWith("soundcloud.com") || host == "snd.sc" -> SourcePlatform.SOUNDCLOUD
             else -> SourcePlatform.LOCAL
         }

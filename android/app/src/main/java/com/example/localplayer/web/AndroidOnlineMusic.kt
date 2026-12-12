@@ -1,6 +1,13 @@
 package com.example.localplayer.web
 
+import android.content.Context
 import android.net.Uri
+import com.example.localplayer.R
+import com.example.localplayer.data.downloader.YouTubeMusic
+import com.metrolist.innertubex.extraction.ExtractedStream
+import com.metrolist.innertubex.extraction.StreamResolveException
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import com.example.localplayer.data.downloader.SoundcloudMetadata
 import com.example.localplayer.sound.SoundTrack
 import android.os.SystemClock
@@ -23,44 +30,57 @@ import javax.inject.Singleton
 internal class AndroidOnlineMusic @Inject constructor(
     private val engine: YoutubeDLClient,
     private val soundcloud: SoundcloudMetadata,
+    private val youtube: YouTubeMusic,
+    @ApplicationContext private val context: Context,
 ) {
     private val cache = LruCache<String, List<JSONObject>>(48)
     private val entries = LruCache<String, TrackMeta>(512)
+    private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val streams = OnlineStreamCache(
-        CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        streamScope,
         SystemClock::elapsedRealtime,
-        engine::audioStream,
+        resolve = engine::audioStream,
     )
+    private val youtubeStreams = OnlineStreamCache<ExtractedStream>(
+        streamScope,
+        SystemClock::elapsedRealtime,
+        lifetimeMs = { stream ->
+            stream.expiresAt?.let { it.toEpochMilliseconds() - System.currentTimeMillis() - 30_000L } ?: 120_000L
+        },
+    ) { id ->
+        try {
+            youtube.stream(id)
+        } catch (failure: StreamResolveException) {
+            val loginRequired = failure.diagnostics?.attempts.orEmpty().any { it.outcome == "playability:LOGIN_REQUIRED" }
+            if (!loginRequired) throw failure
+            val message = if (youtube.signedIn) R.string.youtube_session_rejected else R.string.youtube_sign_in_required
+            throw IOException(context.getString(message))
+        }
+    }
+    private val youtubeSession get() = "youtube:${youtube.sessionGeneration}"
 
     suspend fun search(source: String, query: String): List<JSONObject> {
-        val prefix = when (source) {
-            "youtube" -> "ytsearch20"
-            "soundcloud" -> "scsearch20"
-            else -> error("Unsupported music source")
-        }
         require(query.isNotBlank() && query.length <= 200) { "Enter a track name" }
-        return engine.getTracks("$prefix:$query").mapNotNull { remember(source, it) }
+        return when (source) {
+            "youtube" -> youtube.search(query)
+            "soundcloud" -> engine.getTracks("scsearch20:$query")
+            else -> error("Unsupported music source")
+        }.mapNotNull { remember(source, it) }
     }
 
     suspend fun similar(track: Track, refresh: Boolean): List<JSONObject> {
         val source = track.sourcePlatform.key
         if (source == "local") return emptyList()
-        if (!refresh) cache.get(track.id)?.let { return it }
-        val recommendation = when (source) {
-            "youtube" -> {
-                val uri = Uri.parse(track.sourceUrl)
-                val id = uri.getQueryParameter("v") ?: uri.lastPathSegment
-                id?.takeIf { it.matches(Regex("[\\w-]{11}")) }
-                    ?.let { "https://www.youtube.com/playlist?list=RD$it" }
-            }
-            else -> track.sourceUrl.trimEnd('/') + "/recommended"
-        }
-        val direct = recommendation?.let { url -> attempt { engine.getTracks(url, limit = 20) } }
-            .orEmpty().mapNotNull { remember(source, it) }
+        val cacheKey = if (source == "youtube") "$youtubeSession:${track.id}" else track.id
+        if (!refresh) cache.get(cacheKey)?.let { return it }
+        val direct = attempt {
+            if (source == "youtube") youtube.radio(requireNotNull(YouTubeMusic.videoId(track.sourceUrl)))
+            else engine.getTracks(track.sourceUrl.trimEnd('/') + "/recommended", limit = 20)
+        }.orEmpty().mapNotNull { remember(source, it) }
         val suggestions = direct.ifEmpty {
             attempt { search(source, track.artist.take(200)) }.orEmpty()
         }.filter { it.optString("source_url") != track.sourceUrl }
-        if (suggestions.isNotEmpty()) cache.put(track.id, suggestions)
+        if (suggestions.isNotEmpty()) cache.put(cacheKey, suggestions)
         return suggestions
     }
 
@@ -121,8 +141,11 @@ internal class AndroidOnlineMusic @Inject constructor(
     }
 
     fun prepare(source: String, id: String) {
-        streams.prepare(source, track(source, id).sourceUrl)
+        if (source == "youtube") youtubeStreams.prepare(youtubeSession, id)
+        else if (source == "soundcloud") streams.prepare(source, track(source, id).sourceUrl)
     }
+
+    suspend fun youtubeStream(id: String) = youtubeStreams.get(youtubeSession, id)
 
     fun mediaItem(source: String, id: String): MediaItem {
         val track = track(source, id)
@@ -134,8 +157,10 @@ internal class AndroidOnlineMusic @Inject constructor(
                 .setArtworkUri(track.thumbnailPath?.let(Uri::parse)).build()).build()
     }
 
-    suspend fun resolveStream(source: String, id: String, url: String?): YoutubeDLClient.AudioStream =
-        streams.get(source, url ?: track(source, id).sourceUrl)
+    suspend fun resolveStream(source: String, id: String, url: String?): YoutubeDLClient.AudioStream {
+        require(source == "soundcloud")
+        return streams.get(source, url ?: track(source, id).sourceUrl)
+    }
 
     private suspend fun <T> attempt(operation: suspend () -> T): T? = try {
         operation()

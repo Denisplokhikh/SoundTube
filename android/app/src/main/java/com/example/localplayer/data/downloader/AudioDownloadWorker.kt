@@ -52,6 +52,7 @@ class AudioDownloadWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val client: YoutubeDLClient,
+    private val youtube: com.example.localplayer.media.YouTubeAudio,
     private val fileManager: AudioFileManager,
     private val database: AppDatabase,
     private val trackDao: TrackDao,
@@ -140,7 +141,7 @@ class AudioDownloadWorker @AssistedInject constructor(
             )
 
             val startedAt = SystemClock.elapsedRealtime()
-            val downloaded = client.download(url, fileManager.newWorkDir(track.id), track.id) { fraction, line ->
+            val report: (Float, String) -> Unit = { fraction, line ->
                 progress.value = DownloadState.Downloading(
                     url = url,
                     progress = fraction.coerceIn(0f, 1f),
@@ -149,6 +150,11 @@ class AudioDownloadWorker @AssistedInject constructor(
                     stage = DownloadStage.of(line, fraction),
                 )
             }
+
+            val dir = fileManager.newWorkDir(track.id)
+            val downloaded = if (track.sourcePlatform == SourcePlatform.YOUTUBE.key) {
+                youtube.download(requireNotNull(YouTubeMusic.videoId(url)), dir, { client.isCancelled(track.id) }, report)
+            } else client.download(url, dir, track.id, report)
 
             // В плоском списке SoundCloud иногда отдаёт ссылки api-v2, и id такого трека
             // не совпадает с id того же трека, импортированного по permalink. Каноническую

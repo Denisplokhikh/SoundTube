@@ -11,6 +11,7 @@ import coil.memory.MemoryCache
 import com.example.localplayer.core.AppLog
 import com.example.localplayer.core.i18n.AppLocale
 import com.example.localplayer.data.downloader.YoutubeDLClient
+import com.example.localplayer.data.downloader.YouTubeMusic
 import com.example.localplayer.data.local.files.DurationBackfill
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,8 @@ class MelodownApp : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject
     lateinit var youtubeDL: YoutubeDLClient
 
+    @Inject lateinit var music: YouTubeMusic
+
     @Inject
     lateinit var durationBackfill: DurationBackfill
 
@@ -52,6 +55,10 @@ class MelodownApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        if (getSharedPreferences(YouTubeLoginActivity.PREFS, MODE_PRIVATE)
+                .getBoolean(YouTubeLoginActivity.CONNECTED, false)) {
+            music.setSession(YouTubeLoginActivity.sessionCookie())
+        }
         AppLog.i("App started")
         appScope.launch {
             val result = youtubeDL.ensureInitialized()

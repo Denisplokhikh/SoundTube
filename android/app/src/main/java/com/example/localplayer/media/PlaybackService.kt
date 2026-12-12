@@ -36,6 +36,7 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     @Inject internal lateinit var effects: PlaybackEffects
     @Inject internal lateinit var online: AndroidOnlineMusic
+    @Inject lateinit var audio: YouTubeAudio
     @Inject internal lateinit var sound: com.example.localplayer.sound.SoundRepository
     private val scope = MainScope()
     @Volatile private var localCrossfade = false
@@ -56,7 +57,7 @@ class PlaybackService : MediaSessionService() {
                 return CrossfadeAudioSink(output) { if (localCrossfade) effects.transitionMs else 0L }
             }
         }
-        val sources = OnlineMediaSourceFactory(this, online)
+        val sources = OnlineMediaSourceFactory(this, online, audio)
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(sources)
             .setAudioAttributes(
@@ -76,6 +77,13 @@ class PlaybackService : MediaSessionService() {
         player.addListener(
             object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
+                    if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
+                            Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED) && player.nextMediaItemIndex != C.INDEX_UNSET) {
+                        val next = player.getMediaItemAt(player.nextMediaItemIndex)
+                        if (next.mediaId.startsWith("online:youtube:") && (next.radioSession == null || sound.allowed)) {
+                            online.prepare("youtube", next.mediaId.removePrefix("online:youtube:"))
+                        }
+                    }
                     if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
                         localCrossfade = player.mediaItemCount > 1 && player.repeatMode != Player.REPEAT_MODE_ONE &&
                             (0 until player.mediaItemCount).all {
@@ -85,7 +93,7 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    AppLog.w("Playback error: ${error.errorCodeName}", error)
+                    AppLog.w("Playback error: ${error.errorCodeName}")
                 }
             },
         )

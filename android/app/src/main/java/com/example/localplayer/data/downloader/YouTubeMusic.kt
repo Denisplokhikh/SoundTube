@@ -1,0 +1,183 @@
+package com.example.localplayer.data.downloader
+
+import android.net.Uri
+import com.example.localplayer.domain.util.TrackIds
+import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.cipher.PlayerConfigRepository
+import com.metrolist.innertubex.cipher.RemotePlayerConfigStore
+import com.metrolist.innertubex.cipher.YouTubeCipherService
+import com.metrolist.innertubex.extraction.*
+import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.response.AccountMenuResponse
+import com.metrolist.innertubex.models.response.PlayerResponse
+import com.metrolist.innertubex.pages.*
+import com.metrolist.innertubex.sabr.ExperimentalSabrApi
+import com.metrolist.innertubex.sabr.SabrAudioStream
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.io.IOException
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class YouTubeMusic @Inject constructor() {
+    private val http by lazy {
+        HttpClient(OkHttp) {
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 20_000
+                requestTimeoutMillis = 45_000
+            }
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+    }
+    private val api by lazy { InnerTube(http) }
+    private val explicit = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    val sessionGeneration get() = api.sessionSnapshot().generation
+    val signedIn get() = api.hasSapCookieAuth()
+
+    fun setSession(cookie: String?) {
+        api.replaceSession(cookie, null, null, "0", useLoginForBrowse = !cookie.isNullOrBlank())
+    }
+
+    suspend fun verifySession(cookie: String): Boolean = withContext(Dispatchers.IO) {
+        val probe = api.createIsolatedSession(includeAccount = false)
+        try {
+            probe.cookie = cookie
+            if (!probe.hasSapCookieAuth()) return@withContext false
+            val menu = probe.accountMenu(YouTubeClient.WEB_REMIX).body<AccountMenuResponse>()
+            menu.actions.any { action ->
+                val popup = action.openPopupAction?.popup
+                val renderer = popup?.multiPageMenuRenderer ?: popup?.popupContent?.multiPageMenuRenderer
+                renderer?.header?.activeAccountHeaderRenderer != null
+            }
+        } finally {
+            probe.close()
+        }
+    }
+    private val extractor by lazy {
+        val config = RemotePlayerConfigStore(http, PlayerConfigRepository.disabled())
+        val cipher = YouTubeCipherService(http, config)
+        InnerTubeExtractor(YtConfigParserImpl(http, api, config, cipherService = cipher), cipher, api)
+    }
+
+    suspend fun search(query: String): List<TrackMeta> {
+        val results = api.searchPage(query).items
+        val top = results.firstOrNull()
+        val featured = optional {
+            when (top) {
+                is AlbumItem -> api.albumPage(top.id)?.songs.orEmpty()
+                is ArtistItem -> api.artistPage(top.id)?.sections.orEmpty().flatMap { it.items }.filterIsInstance<SongItem>()
+                else -> emptyList()
+            }
+        }.orEmpty()
+        val songs = featured + results.filterIsInstance<SongItem>()
+        val extra = if (songs.size < 10) optional {
+            api.searchPage(query, SearchFilter.SONGS).items.filterIsInstance<SongItem>()
+        }.orEmpty() else emptyList()
+        return (songs + extra)
+            .distinctBy { it.id }.take(30).map { it.meta() }
+    }
+
+    suspend fun radio(id: String): List<TrackMeta> =
+        api.watchQueue(videoId = id, playlistId = "RDAMVM$id").items.items
+            .filterNot { it.id == id }.distinctBy { it.id }.map { it.meta() }
+
+    suspend fun tracks(url: String): List<TrackMeta> {
+        val uri = Uri.parse(url)
+        val id = videoId(url)
+        val list = uri.getQueryParameter("list")?.takeIf { it.isNotBlank() }
+        if (id != null) {
+            val song = optional { api.watchQueue(videoId = id).items.items.find { it.id == id } }
+            if (song != null) return listOf(song.meta())
+            // Ordinary YouTube videos may have no Music queue entry.
+            val details = api.player(YouTubeClient.WEB, id).body<PlayerResponse>().videoDetails
+                ?.takeIf { it.videoId == id } ?: throw IOException("Video unavailable")
+            return listOf(TrackMeta(id, details.title, details.author,
+                (details.lengthSeconds?.toLongOrNull() ?: 0L) * 1000L,
+                "https://www.youtube.com/watch?v=$id", "https://i.ytimg.com/vi/$id/hqdefault.jpg"))
+        }
+        val songs = when {
+            list != null -> {
+                val page = api.playlistPage(list)?.items ?: throw IOException("Playlist unavailable")
+                collectSongs(page.items, page.continuation)
+            }
+            uri.path?.startsWith("/browse/") == true -> {
+                val album = api.albumPage(requireNotNull(uri.lastPathSegment)) ?: throw IOException("Album unavailable")
+                collectSongs(album.songs, album.songsContinuation)
+            }
+            else -> throw IOException("Unsupported YouTube link")
+        }
+        return songs.distinctBy { it.id }.map { it.meta() }.ifEmpty { throw IOException("No playable tracks") }
+    }
+
+    private suspend fun collectSongs(first: List<YTItem>, next: PageContinuation?): List<SongItem> {
+        val songs = first.filterIsInstance<SongItem>().toMutableList()
+        val seen = mutableSetOf<PageContinuation>()
+        var cursor = next
+        while (cursor != null && seen.add(cursor)) {
+            val page = api.moreItems(cursor)
+            songs += page.items.filterIsInstance<SongItem>()
+            cursor = page.continuation
+        }
+        return songs
+    }
+
+    suspend fun lyrics(id: String): String? {
+        val browse = api.watchQueue(videoId = id).lyricsBrowseId ?: return null
+        return optional { api.syncedLyrics(browse) }?.lines?.takeIf { it.isNotEmpty() }?.joinToString("\n") {
+            val ms = it.startMillis
+            String.format(Locale.ROOT, "[%02d:%02d.%03d]%s", ms / 60000, ms / 1000 % 60, ms % 1000, it.text)
+        } ?: api.lyrics(browse)?.text
+    }
+
+    private suspend fun <T> optional(block: suspend () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun stream(id: String, download: Boolean = false): ExtractedStream = withContext(Dispatchers.IO) {
+        require(id.matches(Regex("[\\w-]{11}")))
+        val quality = if (download) AudioQuality.MP4 else AudioQuality.HIGH
+        val hints = ContentHints(isExplicit = if (id in explicit) true else null)
+        val direct = hints.withStreamCapabilities(allowHls = !download, allowSabr = false)
+        try {
+            extractor.extract(id, direct, audioQuality = quality)?.let { return@withContext it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: StreamResolveException) {
+            if (failure.reason == StreamResolveException.Reason.AGE_RESTRICTED) throw failure
+        }
+        extractor.extract(id, hints.copy(sabrFirst = true).withStreamCapabilities(allowHls = !download),
+            audioQuality = quality) ?: throw IOException("No playable YouTube audio")
+    }
+
+    @OptIn(ExperimentalSabrApi::class)
+    fun sabr(stream: ExtractedStream) = SabrAudioStream(http, requireNotNull(stream.sabrBootstrap)).bytes()
+
+    private fun SongItem.meta(): TrackMeta {
+        if (explicit) {
+            if (this@YouTubeMusic.explicit.size >= 1024) this@YouTubeMusic.explicit.clear()
+            this@YouTubeMusic.explicit.add(id)
+        }
+        return TrackMeta(id, title, artists.joinToString(", ") { it.name },
+            (durationSeconds ?: 0) * 1000L, "https://www.youtube.com/watch?v=$id", thumbnail)
+    }
+
+    companion object {
+        fun videoId(url: String): String? = TrackIds.forUrl(url)
+            .takeIf { it.startsWith(TrackIds.YOUTUBE_PREFIX) }?.removePrefix(TrackIds.YOUTUBE_PREFIX)
+    }
+}

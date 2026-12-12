@@ -30,6 +30,7 @@ import java.io.IOException
 internal class OnlineMediaSourceFactory(
     context: Context,
     private val online: AndroidOnlineMusic,
+    private val audio: YouTubeAudio,
 ) : MediaSource.Factory {
     private val local = DefaultMediaSourceFactory(context)
     private var drmProvider: DrmSessionManagerProvider? = null
@@ -41,6 +42,13 @@ internal class OnlineMediaSourceFactory(
         val parts = uri.pathSegments
         require(uri.host == "online" && parts.size == 2)
         return OnlineMediaSource(mediaItem) {
+            if (parts[0] == "youtube") {
+                val yt = online.youtubeStream(parts[1])
+                val factory = DefaultMediaSourceFactory(audio.factory(yt))
+                errorPolicy?.let(factory::setLoadErrorHandlingPolicy)
+                return@OnlineMediaSource factory.createMediaSource(mediaItem.buildUpon()
+                    .setUri(yt.playbackUri).setMimeType(if (yt.isHls) MimeTypes.APPLICATION_M3U8 else null).build())
+            }
             val stream = online.resolveStream(parts[0], parts[1], mediaItem.requestMetadata.mediaUri?.toString())
             val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(stream.headers)
             val factory = DefaultMediaSourceFactory(http)

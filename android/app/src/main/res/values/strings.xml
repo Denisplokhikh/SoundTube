@@ -56,7 +56,7 @@
     <string name="library_title">Library</string>
     <string name="library_subtitle_local">Local library</string>
     <string name="library_subtitle_filtering">Found %1$d of %2$d · %3$s</string>
-    <string name="search_placeholder">Track, artist, album</string>
+    <string name="search_placeholder">Track or artist</string>
     <string name="empty_library_title">Your library is empty</string>
     <string name="empty_library_message">Download your first track — it will show up here and play offline.</string>
     <string name="empty_search_title">Nothing found</string>
@@ -287,4 +287,8 @@
         <item quantity="one">%d playlist</item>
         <item quantity="other">%d playlists</item>
     </plurals>
+    <string name="youtube_confirm">Finish YouTube Music sign-in</string>
+    <string name="youtube_sign_in_required">YouTube requires sign-in. Open Settings → YouTube Music → Sign in.</string>
+    <string name="youtube_session_rejected">YouTube denied playback. Check this track in YouTube Music and sign in again.</string>
+    <string name="youtube_login_failed">Could not verify your YouTube Music account. Finish signing in and try again.</string>
 </resources>

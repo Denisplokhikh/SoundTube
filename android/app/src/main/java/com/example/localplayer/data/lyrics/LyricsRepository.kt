@@ -1,6 +1,7 @@
 package com.example.localplayer.data.lyrics
 
 import com.example.localplayer.core.AppLog
+import com.example.localplayer.data.downloader.YouTubeMusic
 import com.example.localplayer.domain.lyrics.LrcParser
 import com.example.localplayer.domain.lyrics.Lyrics
 import com.example.localplayer.domain.lyrics.LyricsQuery
@@ -29,7 +30,7 @@ import javax.inject.Singleton
  * с аудиофайлом, чтобы второй раз не ходить в сеть.
  */
 @Singleton
-class LyricsRepository @Inject constructor() {
+class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
 
     @Serializable
     private data class LrclibEntry(
@@ -74,6 +75,20 @@ class LyricsRepository @Inject constructor() {
                 }
             }
 
+            YouTubeMusic.videoId(track.sourceUrl)?.let { id ->
+                val text = try {
+                    kotlinx.coroutines.withTimeoutOrNull(8000L) { youtube.lyrics(id) }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (!text.isNullOrBlank()) {
+                    missCache.remove(track.id)
+                    if (audioFile != null) saveSidecar(audioFile, text)
+                    return@withContext buildResult(text, "YouTube Music")
+                }
+            }
             val payload = fetchLrclib(track)
             var raw = ""
             var source = Lyrics.SOURCE_LRCLIB

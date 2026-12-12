@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.ValueCallback
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -24,6 +25,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.localplayer.core.i18n.AppLocale
+import com.example.localplayer.data.downloader.YouTubeMusic
 import com.example.localplayer.data.update.AppUpdater
 import com.example.localplayer.ui.player.PlayerViewModel
 import com.example.localplayer.ui.screens.downloads.DownloadsViewModel
@@ -43,6 +45,10 @@ class MainActivity : ComponentActivity() {
 
     @Inject internal lateinit var webApi: AndroidWebApi
     @Inject internal lateinit var appUpdater: AppUpdater
+    @Inject lateinit var music: YouTubeMusic
+    private val youtubeLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        web.event("youtube-session", music.signedIn)
+    }
     private lateinit var web: SoundTubeWebView
     private lateinit var webContainer: FrameLayout
     private var incomingLink: String? = null
@@ -168,6 +174,20 @@ class MainActivity : ComponentActivity() {
         val path = request.getString("path")
         val body = request.optJSONObject("body")
         return when {
+            path == "/api/android/youtube" -> music.signedIn
+            path == "/api/android/youtube/login" && request.optString("method") == "POST" -> {
+                youtubeLogin.launch(Intent(this, YouTubeLoginActivity::class.java))
+                null
+            }
+            path == "/api/android/youtube/logout" && request.optString("method") == "POST" -> {
+                getSharedPreferences(YouTubeLoginActivity.PREFS, MODE_PRIVATE).edit().clear().apply()
+                music.setSession(null)
+                CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    if (!isDestroyed) web.event("youtube-session", false)
+                }
+                null
+            }
             path == "/api/android/ready" -> {
                 pageReady = true
                 web.event("app-update", appUpdater.state.value.snapshot())

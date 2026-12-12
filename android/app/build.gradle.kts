@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -9,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.example.localplayer"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.example.localplayer"
@@ -58,7 +57,13 @@ android {
             // `gradlew assembleDebug -PsideBySide` — APK, который ставится рядом
             // с обычным приложением: свой applicationId, своя библиотека и свои
             // настройки, release-сборка на телефоне не затрагивается.
-            if (project.hasProperty("sideBySide")) {
+            if (project.hasProperty("liveTest")) {
+                applicationIdSuffix = ".livetest"
+            } else if (project.hasProperty("innerTubePreview")) {
+                applicationIdSuffix = ".innertube"
+                versionNameSuffix = "-innertube"
+                manifestPlaceholders["appLabel"] = "SoundTube InnerTubeX"
+            } else if (project.hasProperty("sideBySide")) {
                 applicationIdSuffix = ".debug"
                 versionNameSuffix = "-dev"
                 manifestPlaceholders["appLabel"] = "SoundTube dev"
@@ -81,9 +86,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     buildFeatures {
         compose = true
@@ -106,12 +108,18 @@ android {
     }
 }
 
+// Hilt's Java processor must read the same Kotlin metadata as the app compiler.
+configurations.configureEach {
+    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:${libs.versions.kotlin.get()}")
+}
+
 ksp {
     // Схемы Room коммитим: по ним будем писать миграции при синхронизации с десктопом.
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
+    implementation(libs.innertubex)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

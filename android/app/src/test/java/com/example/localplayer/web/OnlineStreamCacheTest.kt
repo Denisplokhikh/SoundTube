@@ -15,6 +15,21 @@ import java.io.IOException
 
 class OnlineStreamCacheTest {
     @Test
+    fun youtubeStreamsExpireEarlyAndAreNotSharedAcrossSessions() = runBlocking {
+        var now = 0L
+        var requests = 0
+        val cache = OnlineStreamCache<Int>(this, { now }, lifetimeMs = { 500L }) { ++requests }
+        cache.prepare("youtube:guest", "song")
+        assertEquals(1, cache.get("youtube:guest", "song"))
+        now = 499L
+        assertEquals(1, cache.get("youtube:guest", "song"))
+        assertEquals(2, cache.get("youtube:account", "song"))
+        now = 500L
+        assertEquals(3, cache.get("youtube:guest", "song"))
+        assertEquals(2, cache.get("youtube:account", "song"))
+    }
+
+    @Test
     fun playbackSharesWarmupAndCanStartWhileOtherTracksAreResolving() = runBlocking {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {

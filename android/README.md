@@ -1,7 +1,7 @@
 # SoundTube Android — локальный плеер и загрузчик
 
 Нативное Android-приложение-компаньон для десктопного SoundTube: качает аудио прямо
-на устройстве (`youtubedl-android` = yt-dlp + ffmpeg), хранит библиотеку в Room,
+на устройстве (InnerTubeX для YouTube Music, yt-dlp для SoundCloud), хранит библиотеку в Room,
 играет через Media3. Без облака и без сервера; синхронизация с десктопом — JSON или LAN.
 
 ## Статус
@@ -15,7 +15,14 @@
 | 5 | Compose UI: навигация, экраны, мини-плеер | ✅ |
 | 6 | JSON export/import, LAN-sync | ⏳ |
 
-## Загрузчик (шаг 3)
+## Мой звук и YouTube Music
+
+«Мой звук» формирует непрерывную очередь с учётом библиотеки, истории и оценок.
+InnerTubeX поставляет кандидатов для рекомендаций YouTube, а очередью управляет
+`SoundPlayback`. В настройках «Моего звука» можно ограничить онлайн-рекомендации сетью Wi-Fi.
+Для треков с ограниченным доступом откройте **Настройки → YouTube Music → Войти**.
+
+## Загрузчик SoundCloud (шаг 3)
 
 * `MelodownApp` инициализирует `YoutubeDL` + `FFmpeg` в фоне при старте; состояние движка —
   `YoutubeDLClient.state` (`NotInitialized → Initializing → Ready/Failed`), обновление
@@ -138,7 +145,9 @@ back) убирает обратно в мини-плеер. Обложка — �
 
 ## Сборка
 
-JDK 17 и Android SDK 35. Wrapper 8.9 уже лежит в репозитории:
+Android SDK 37 и JDK 21 (включая сетевые тесты InnerTubeX). Для установки рядом
+с основным приложением используйте `gradlew.bat :app:assembleDebug -PinnerTubePreview`.
+Для обычной сборки используйте Gradle Wrapper из репозитория:
 
 ```bash
 ./gradlew :app:assembleDebug

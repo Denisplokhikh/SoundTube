@@ -47,7 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
                         INSERT OR IGNORE INTO playlists (id, name, createdAt, updatedAt, isDeleted)
                         VALUES (?, ?, ?, ?, 0)
                         """.trimIndent(),
-                        arrayOf(id, name, now, now),
+                        arrayOf<Any>(id, name, now, now),
                     )
                 }
             }

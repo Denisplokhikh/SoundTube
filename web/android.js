@@ -61,11 +61,47 @@ const android = location.origin === "https://appassets.androidplatform.net" ? ((
     removeAttribute: (name) => {
       if (name === "src") {
         audio.src = "";
-        audio.dispatchEvent(new Event("emptied"));
         command("stop");
       }
     },
   });
 
+  const account = document.createElement("div");
+  account.className = "settings-card";
+  account.id = "android-youtube-account";
+  const heading = document.createElement("h2");
+  heading.textContent = "YouTube Music";
+  const status = document.createElement("p");
+  status.className = "settings-hint";
+  status.setAttribute("role", "status");
+  const action = document.createElement("button");
+  action.className = "ghost apk-update-button";
+  action.type = "button";
+  account.append(heading, status, action);
+  account.hidden = true;
+  document.querySelector("#android-update-card")?.before(account);
+  let connected = false;
+  function renderAccount(value) {
+    connected = value;
+    const ru = document.documentElement.lang === "ru";
+    status.textContent = connected ? (ru ? "Аккаунт подключён" : "Account connected")
+      : (ru ? "Гостевой режим. Для части треков YouTube требует вход." : "Guest mode. Some tracks require sign-in.");
+    action.textContent = connected ? (ru ? "Выйти" : "Sign out") : (ru ? "Войти" : "Sign in");
+    action.disabled = false;
+    account.hidden = false;
+  }
+  action.onclick = async () => {
+    action.disabled = true;
+    try {
+      await request(`/api/android/youtube/${connected ? "logout" : "login"}`, { method: "POST" });
+    } catch (e) {
+      status.textContent = e.message;
+      action.disabled = false;
+    }
+  };
+  events.addEventListener("youtube-session", ({ detail }) => renderAccount(detail));
+  request("/api/android/youtube").then(renderAccount).catch(() => {});
+  new MutationObserver(() => renderAccount(connected))
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   return { request, events, command, audio };
 })() : null;

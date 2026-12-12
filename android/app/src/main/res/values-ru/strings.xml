@@ -56,7 +56,7 @@
     <string name="library_title">Библиотека</string>
     <string name="library_subtitle_local">Локальная библиотека</string>
     <string name="library_subtitle_filtering">Найдено %1$d из %2$d · %3$s</string>
-    <string name="search_placeholder">Трек, артист, альбом</string>
+    <string name="search_placeholder">Трек или исполнитель</string>
     <string name="empty_library_title">Библиотека пуста</string>
     <string name="empty_library_message">Скачайте первый трек — он появится здесь и будет играть без интернета.</string>
     <string name="empty_search_title">Ничего не найдено</string>
@@ -291,4 +291,8 @@
         <item quantity="many">%d плейлистов</item>
         <item quantity="other">%d плейлиста</item>
     </plurals>
+    <string name="youtube_confirm">Завершить вход в YouTube Music</string>
+    <string name="youtube_sign_in_required">YouTube запрашивает вход. Откройте Настройки → YouTube Music → Войти.</string>
+    <string name="youtube_session_rejected">YouTube не разрешил воспроизведение. Проверьте доступ к треку в YouTube Music и войдите повторно.</string>
+    <string name="youtube_login_failed">Не удалось подтвердить аккаунт YouTube Music. Завершите вход и попробуйте ещё раз.</string>
 </resources>

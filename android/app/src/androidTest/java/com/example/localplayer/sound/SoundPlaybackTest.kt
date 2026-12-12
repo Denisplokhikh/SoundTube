@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.localplayer.data.downloader.SoundcloudMetadata
 import com.example.localplayer.data.downloader.YoutubeDLClient
+import com.example.localplayer.data.downloader.YouTubeMusic
 import com.example.localplayer.data.local.db.AppDatabase
 import com.example.localplayer.data.local.db.toEntity
 import com.example.localplayer.domain.model.SourcePlatform
@@ -27,7 +28,7 @@ class SoundPlaybackTest {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val file = File.createTempFile("silence", ".wav", context.cacheDir)
         val scope = MainScope()
-        val online = AndroidOnlineMusic(YoutubeDLClient(context), SoundcloudMetadata(context))
+        val online = AndroidOnlineMusic(YoutubeDLClient(context), SoundcloudMetadata(context), YouTubeMusic(), context)
         val sound = SoundRepository(context, db, online)
         val player = withContext(Dispatchers.Main) { ExoPlayer.Builder(context).build() }
         try {
