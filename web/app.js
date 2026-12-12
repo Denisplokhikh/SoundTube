@@ -1583,8 +1583,19 @@ function updateNowPlaying(track) {
   if (image.getAttribute("src") !== coverUrl) image.src = coverUrl;
 
   const cover = $("#fs-cover");
-  cover.onerror = () => cover.removeAttribute("src");
-  if (cover.getAttribute("src") !== coverUrl) cover.src = coverUrl;
+  let fullUrl = coverUrl;
+  if (android && !track.relative_path) {
+    if (/^https:\/\/(?:yt3|lh3)\.googleusercontent\.com\//.test(coverUrl)) {
+      fullUrl = coverUrl.replace(/=w\d+-h\d+/, "=w1200-h1200");
+    } else if (/^https:\/\/i[12]\.sndcdn\.com\//.test(coverUrl)) {
+      fullUrl = coverUrl.replace(/-(?:large|small|t\d+x\d+|crop)(?=\.)/, "-t1080x1080");
+    }
+  }
+  cover.onerror = () => {
+    if (cover.getAttribute("src") !== coverUrl) cover.src = coverUrl;
+    else cover.removeAttribute("src");
+  };
+  if (cover.getAttribute("src") !== fullUrl) cover.src = fullUrl;
 
   $("#fs-title").textContent = track.title;
   $("#fs-artist").textContent = track.artist;
@@ -1716,6 +1727,7 @@ async function ensureTrackLyrics(track, { refresh = false } = {}) {
       if (refresh) params.set("refresh", "true");
     } else {
       endpoint = `${streamUrl(track)}/lyrics`;
+      if (android && refresh) params.set("refresh", "true");
       params.set("title", track.title);
       params.set("artist", track.artist || "");
       if (track.duration > 0) params.set("duration", track.duration);
@@ -1751,6 +1763,7 @@ const LYRICS_SOURCE_LABELS = {
 };
 
 function lyricsSourceLabel(source) {
+  if (android && ["YouTube Music", "NetEase Cloud Music"].includes(source)) return source;
   const key = LYRICS_SOURCE_LABELS[source];
   return key ? t(key) : "";
 }

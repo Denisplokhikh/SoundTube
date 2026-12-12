@@ -47,7 +47,9 @@ object LyricsQuery {
         """\s*(?:[\(\[]\s*(?:feat|ft)\b\.?\s+[^\)\]]+[\)\]]|\b(?:feat|ft)\b\.?\s+.+$)""",
         RegexOption.IGNORE_CASE,
     )
-    private val NORMALIZE_RE = Regex("""[^0-9a-zа-яё]+""")
+    private val NORMALIZE_RE = Regex("""[^\p{L}\p{N}]+""")
+    private val ARTIST_SEPARATOR = Regex("""\s*[,;、]\s*|\s+(?:&|x|и)\s+""", RegexOption.IGNORE_CASE)
+    fun leadArtist(artist: String) = ARTIST_SEPARATOR.split(artist, limit = 2).first().trim()
     private val JUNK_ARTISTS = setOf(
         "unknown artist",
         "неизвестный исполнитель",
@@ -76,7 +78,7 @@ object LyricsQuery {
     }
 
     fun normalize(value: String?): String =
-        NORMALIZE_RE.replace((value ?: "").lowercase(), "")
+        NORMALIZE_RE.replace((value ?: "").lowercase().replace('ё', 'е'), "")
 
     /**
      * Собирает варианты запроса к LRCLIB по порядку приоритета.
@@ -84,7 +86,7 @@ object LyricsQuery {
      */
     fun buildQueryVariants(title: String, artist: String?): List<Pair<String, String?>> {
         val cleanTitle = stripNoise(FEAT_RE.replace(stripNoise(title), "").ifEmpty { title })
-        val cleanArtist = stripNoise(FEAT_RE.replace(stripNoise(artist ?: ""), "").ifEmpty { artist ?: "" })
+        val cleanArtist = stripNoise(FEAT_RE.replace(stripNoise(artist.orEmpty().removeSuffix(" - Topic")), ""))
             .let { if (it.lowercase() in JUNK_ARTISTS) "" else it }
 
         val variants = mutableListOf<Pair<String, String?>>()
@@ -110,6 +112,7 @@ object LyricsQuery {
         }
 
         push(cleanTitle, cleanArtist.ifEmpty { null })
+        if (cleanArtist.isNotBlank()) push(cleanTitle, leadArtist(cleanArtist))
 
         // Вариант без содержимого скобок и хвостов «prod. by ...»:
         // «LAXVE (PROD. NOIRNOVEL)» -> «LAXVE», «10percOFF prod. by s7eepy» -> «10percOFF».
@@ -163,6 +166,8 @@ object LyricsQuery {
         targetArtist: String?,
         targetDurationSec: Double?,
     ): Boolean {
+        if (!targetTitle.isNullOrBlank() && !item.trackName.isNullOrBlank() &&
+            normalize(stripNoise(item.trackName)) != normalize(stripNoise(targetTitle))) return false
         if (targetArtist.isNullOrEmpty()) return true
         if (artistScore(item.artistName, targetArtist) >= 1) return true
         val duration = item.durationSec ?: return false

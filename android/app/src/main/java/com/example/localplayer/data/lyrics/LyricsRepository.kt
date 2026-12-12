@@ -7,6 +7,9 @@ import com.example.localplayer.domain.lyrics.Lyrics
 import com.example.localplayer.domain.lyrics.LyricsQuery
 import com.example.localplayer.domain.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -14,6 +17,10 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import kotlin.coroutines.resume
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -21,14 +28,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Поиск текстов песен на устройстве: LRCLIB с запасным источником lyrics.ovh.
- *
- * Порядок поиска повторяет десктопный `app/core/lyrics.py`: сначала соседний `.lrc`
- * файл рядом с аудио, затем LRCLIB (точный запрос `/api/get`, потом `/api/search` по
- * вариантам названия), затем lyrics.ovh. Найденный текст сохраняется в `.lrc` рядом
- * с аудиофайлом, чтобы второй раз не ходить в сеть.
- */
+/** Prefer local LRC and timed lyrics. A single provider's instrumental flag is not definitive. */
 @Singleton
 class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
 
@@ -47,9 +47,18 @@ class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
         val lyrics: String? = null,
     )
 
+    @Serializable private data class Search(val result: Matches? = null)
+    @Serializable private data class Matches(val songs: List<Song> = emptyList())
+    @Serializable private data class Song(val id: Long, val name: String, val duration: Long = 0,
+                                         val artists: List<Artist> = emptyList())
+    @Serializable private data class Artist(val name: String)
+    @Serializable private data class SongLyrics(val lrc: Lrc? = null)
+    @Serializable private data class Lrc(val lyric: String? = null)
+
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(REQUEST_TIMEOUT_SEC, TimeUnit.SECONDS)
         .readTimeout(REQUEST_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .callTimeout(REQUEST_TIMEOUT_SEC, TimeUnit.SECONDS)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -75,67 +84,44 @@ class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
                 }
             }
 
-            YouTubeMusic.videoId(track.sourceUrl)?.let { id ->
-                val text = try {
-                    kotlinx.coroutines.withTimeoutOrNull(8000L) { youtube.lyrics(id) }
+            val lrclib = async { withTimeoutOrNull(6500L) { fetchLrclib(track) } }
+            val youtubeText = YouTubeMusic.videoId(track.sourceUrl)?.let { id ->
+                try {
+                    withTimeoutOrNull(6500L) { youtube.lyrics(id) }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     null
                 }
-                if (!text.isNullOrBlank()) {
-                    missCache.remove(track.id)
-                    if (audioFile != null) saveSidecar(audioFile, text)
-                    return@withContext buildResult(text, "YouTube Music")
-                }
             }
-            val payload = fetchLrclib(track)
-            var raw = ""
-            var source = Lyrics.SOURCE_LRCLIB
-            var instrumental = false
-
-            if (payload != null) {
-                if (payload.instrumental &&
-                    payload.syncedLyrics.isNullOrBlank() &&
-                    payload.plainLyrics.isNullOrBlank()
-                ) {
-                    instrumental = true
-                } else {
-                    raw = (payload.syncedLyrics ?: payload.plainLyrics ?: "").trim()
-                }
+            fun found(text: String, source: String): Lyrics {
+                missCache.remove(track.id)
+                if (audioFile != null) saveSidecar(audioFile, text)
+                return buildResult(text, source)
             }
-
-            if (raw.isEmpty() && !instrumental) {
-                fetchOvh(track)?.let {
-                    raw = it
-                    source = Lyrics.SOURCE_OVH
-                }
+            if (!youtubeText.isNullOrBlank() && LrcParser.parse(youtubeText).lines.any { it.text.isNotBlank() }) {
+                lrclib.cancel()
+                return@withContext found(youtubeText, "YouTube Music")
             }
-
-            if (instrumental) {
-                rememberMiss(track.id, instrumental = true)
-                return@withContext Lyrics(
-                    found = false,
-                    instrumental = true,
-                    source = Lyrics.SOURCE_LRCLIB,
-                )
+            val payload = lrclib.await()
+            payload?.syncedLyrics?.takeIf { it.isNotBlank() }?.let {
+                return@withContext found(it, Lyrics.SOURCE_LRCLIB)
             }
-
-            if (raw.isEmpty()) {
-                rememberMiss(track.id, instrumental = false)
-                // Как на десктопе: при принудительном обновлении ещё раз смотрим на диск.
-                val local = if (refresh && audioFile != null) readSidecar(audioFile) else null
-                return@withContext local ?: Lyrics(found = false)
+            if (!youtubeText.isNullOrBlank()) return@withContext found(youtubeText, "YouTube Music")
+            payload?.plainLyrics?.takeIf { it.isNotBlank() }?.let {
+                return@withContext found(it, Lyrics.SOURCE_LRCLIB)
             }
-
-            missCache.remove(track.id)
-            if (audioFile != null) saveSidecar(audioFile, raw)
-            buildResult(raw, source)
+            withTimeoutOrNull(7500L) { fetchNetEase(track) }?.let { return@withContext found(it, "NetEase Cloud Music") }
+            fetchOvh(track)?.let { return@withContext found(it, Lyrics.SOURCE_OVH) }
+            if (refresh && audioFile != null) readSidecar(audioFile)?.let { return@withContext it }
+            val instrumental = payload?.instrumental == true
+            rememberMiss(track.id, instrumental)
+            Lyrics(found = false, instrumental = instrumental, source = Lyrics.SOURCE_LRCLIB.takeIf { instrumental })
         }
 
     // --- источники ---------------------------------------------------------
 
-    private fun fetchLrclib(track: Track): LyricsQuery.Candidate? {
+    private suspend fun fetchLrclib(track: Track): LyricsQuery.Candidate? {
         val variants = LyricsQuery.buildQueryVariants(track.title, track.artist)
         if (variants.isEmpty()) return null
         val durationSec = track.durationMs.takeIf { it > 0L }?.div(1000.0)
@@ -174,7 +160,7 @@ class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
     }
 
     /** Пробует точный `/api/get` и затем `/api/search` для одного варианта. */
-    private fun lookupVariant(
+    private suspend fun lookupVariant(
         title: String,
         artist: String?,
         durationSec: Double?,
@@ -184,7 +170,8 @@ class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
                 .addQueryParameter("track_name", title)
                 .addQueryParameter("artist_name", artist)
             val entry = parseEntry(get(builder.build()))
-            if (entry != null && entry.hasLyrics) {
+            if (entry != null && entry.hasLyrics && (durationSec == null || entry.durationSec == null ||
+                    kotlin.math.abs(durationSec - entry.durationSec) <= 15)) {
                 return entry
             }
         }
@@ -204,8 +191,32 @@ class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
         )
     }
 
+    internal suspend fun fetchNetEase(track: Track): String? {
+        val (title, artist) = LyricsQuery.cleanQueryMetadata(track.title, track.artist)
+        val lead = LyricsQuery.leadArtist(artist)
+        val key = LyricsQuery.normalize(lead)
+        if (title.isBlank() || key.isEmpty()) return null
+        val search = "https://music.163.com/api/search/get".toHttpUrl().newBuilder()
+            .addQueryParameter("s", "$lead $title").addQueryParameter("type", "1")
+            .addQueryParameter("limit", "10").addQueryParameter("offset", "0").build()
+        val body = get(search) ?: return null
+        val songs = runCatching { json.decodeFromString<Search>(body) }.getOrNull()?.result?.songs ?: return null
+        val matches = songs.filter { song ->
+            song.id > 0 && LyricsQuery.normalize(song.name) == LyricsQuery.normalize(title) &&
+                song.artists.any { LyricsQuery.normalize(it.name) == key } &&
+                (track.durationMs <= 0 || kotlin.math.abs(song.duration - track.durationMs) <= 6000)
+        }.sortedBy { kotlin.math.abs(it.duration - track.durationMs) }
+        for (song in matches.take(2)) {
+            val raw = get("https://music.163.com/api/song/lyric?id=${song.id}&lv=-1&kv=-1&tv=-1".toHttpUrl()) ?: continue
+            val text = runCatching { json.decodeFromString<SongLyrics>(raw) }.getOrNull()?.lrc?.lyric ?: continue
+            val clean = text.lineSequence().filterNot { CREDIT.containsMatchIn(it) }.joinToString("\n").trim()
+            if (LrcParser.parse(clean).lines.count { it.text.isNotBlank() } >= 2) return clean
+        }
+        return null
+    }
+
     /** Запасной источник простого (несинхронного) текста — api.lyrics.ovh. */
-    private fun fetchOvh(track: Track): String? {
+    private suspend fun fetchOvh(track: Track): String? {
         val (cleanTitle, cleanArtist) = LyricsQuery.cleanQueryMetadata(track.title, track.artist)
         if (cleanTitle.isEmpty() || cleanArtist.isEmpty()) return null
 
@@ -227,21 +238,25 @@ class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
 
     // --- транспорт и парсинг ----------------------------------------------
 
-    private fun get(url: HttpUrl): String? {
+    private suspend fun get(url: HttpUrl): String? = suspendCancellableCoroutine { result ->
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
             .header("User-Agent", USER_AGENT)
             .build()
-        return try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                response.body?.string()
+        val call = client.newCall(request)
+        result.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = result.resume(null)
+            override fun onResponse(call: Call, response: Response) {
+                val body = try {
+                    response.use { if (it.isSuccessful) it.body.string() else null }
+                } catch (_: IOException) {
+                    null
+                }
+                result.resume(body)
             }
-        } catch (e: IOException) {
-            AppLog.w("lyrics: сетевая ошибка", e)
-            null
-        }
+        })
     }
 
     private fun parseEntry(body: String?): LyricsQuery.Candidate? {
@@ -305,7 +320,8 @@ class LyricsRepository @Inject constructor(private val youtube: YouTubeMusic) {
     }
 
     private companion object {
-        const val REQUEST_TIMEOUT_SEC = 8L
+        const val REQUEST_TIMEOUT_SEC = 4L
+        val CREDIT = Regex("""^\s*(?:\[[^]]+]\s*)*(?:(?:作词|作曲|编曲|制作人|混音)\s*[:：]|纯音乐|暂无歌词)""")
         const val MISS_TTL_MS = 10 * 60 * 1000L
         const val USER_AGENT = "SoundTube (https://github.com/Denisplokhikh/SoundTube)"
 

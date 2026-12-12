@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import com.example.localplayer.data.local.files.TrackCovers
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -309,7 +310,8 @@ internal fun localItem(track: Track): MediaItem {
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setDurationMs(track.durationMs.takeIf { it > 0L })
-                .setArtworkUri(track.thumbnailPath?.let(Uri::parse))
+                .setArtworkUri(file?.let(TrackCovers::sidecar)?.takeIf(File::isFile)?.let(Uri::fromFile)
+                    ?: track.thumbnailPath?.let(Uri::parse))
                 .build(),
         )
         .build()

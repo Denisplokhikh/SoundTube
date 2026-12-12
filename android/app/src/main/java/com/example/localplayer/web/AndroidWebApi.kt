@@ -17,6 +17,7 @@ import com.example.localplayer.data.local.db.dao.TrackDao
 import com.example.localplayer.data.local.db.entity.TrackEntity
 import com.example.localplayer.data.local.db.toDomain
 import com.example.localplayer.data.local.files.AudioFileManager
+import com.example.localplayer.data.local.files.TrackCovers
 import com.example.localplayer.data.lyrics.LyricsRepository
 import com.example.localplayer.data.repository.DownloadRepository
 import com.example.localplayer.data.repository.LibraryRepository
@@ -61,7 +62,7 @@ internal class AndroidWebApi @Inject constructor(
     private val theme: ThemePreferences,
     private val online: AndroidOnlineMusic,
 ) {
-    private data class CoverSource(val thumbnail: File?, val audio: File?)
+    private data class CoverSource(val thumbnail: File?, val audio: File?, val remote: String?)
     private val covers = ConcurrentHashMap<String, CoverSource>()
     val soundChanges = sound.changes
     private var playRequest = 0L
@@ -94,6 +95,12 @@ internal class AndroidWebApi @Inject constructor(
         val source = covers[id] ?: return null
         source.thumbnail?.takeIf(File::isFile)?.let { return it.readBytes() }
         val audio = source.audio?.takeIf(File::isFile) ?: return null
+        val saved = TrackCovers.sidecar(audio)
+        if (saved.isFile && saved.length() in 1L..TrackCovers.MAX_BYTES) return saved.readBytes()
+        TrackCovers.fetch(source.remote)?.let {
+            TrackCovers.save(audio, it)
+            return it
+        }
         val metadata = MediaMetadataRetriever()
         return try {
             metadata.setDataSource(audio.absolutePath)
@@ -180,7 +187,7 @@ internal class AndroidWebApi @Inject constructor(
                 val identifier = parts.getOrNull(3).orEmpty()
                 when (parts.getOrNull(4)) {
                     "prepare" -> { online.prepare(source, identifier); null }
-                    "lyrics" -> lyricResponse(lyrics.load(online.track(source, identifier)))
+                    "lyrics" -> lyricResponse(lyrics.load(online.track(source, identifier), uri.getQueryParameter("refresh") == "true"))
                     else -> error("Unknown online operation")
                 }
             }
@@ -214,7 +221,7 @@ internal class AndroidWebApi @Inject constructor(
                 else -> null
             }
         }
-        covers[row.id] = CoverSource(thumbnail, file)
+        covers[row.id] = CoverSource(thumbnail, file, row.thumbnailPath?.takeIf { it.startsWith("https://") })
         return JSONObject().put("id", row.id).put("relative_path", row.id)
             .put("title", row.title).put("artist", row.artist).put("source_url", row.sourceUrl)
             .put("duration", row.durationMs / 1000.0).put("size", file?.length() ?: 0)

@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricsQueryTest {
+    @Test fun `collaborations also search by primary artist`() {
+        val variants = LyricsQuery.buildQueryVariants("Днями-ночами", "pyrokinesis, МУККА - Topic")
+        assertTrue("Днями-ночами" to "pyrokinesis" in variants)
+        assertEquals(LyricsQuery.normalize("Всё"), LyricsQuery.normalize("Все"))
+    }
+
+    @Test fun `same artist and duration cannot substitute another song`() {
+        val wrong = candidate("pyrokinesis", "Другая песня", 197.0, plain = "text")
+        assertFalse(LyricsQuery.isPlausible(wrong, "Днями-ночами", "pyrokinesis", 197.0))
+    }
+
 
     @Test
     fun `noise brackets are stripped but meaningful ones are kept`() {

@@ -93,6 +93,7 @@ class AudioFileManager @Inject constructor(
         if (path.isNullOrBlank()) return false
         val file = File(path)
         val deleted = file.isFile && file.delete()
+        if (deleted) TrackCovers.sidecar(file).delete()
         file.parentFile
             ?.takeIf { it != libraryRoot && it.list()?.isEmpty() == true }
             ?.delete()

@@ -22,6 +22,8 @@ import com.example.localplayer.data.local.db.dao.TrackDao
 import com.example.localplayer.data.local.db.entity.PlaylistTrackCrossRef
 import com.example.localplayer.data.local.db.entity.TrackEntity
 import com.example.localplayer.data.local.files.AudioFileManager
+import com.example.localplayer.data.local.files.TrackCovers
+import kotlinx.coroutines.withContext
 import com.example.localplayer.domain.model.DownloadStage
 import com.example.localplayer.domain.model.DownloadState
 import com.example.localplayer.domain.model.SourcePlatform
@@ -185,7 +187,10 @@ class AudioDownloadWorker @AssistedInject constructor(
             val thumbnail = meta?.thumbnail ?: track.thumbnailPath
             val durationMs = meta?.durationMs?.takeIf { it > 0L } ?: track.durationMs
 
+            val artwork = withContext(Dispatchers.IO) { TrackCovers.fetch(thumbnail) }
+            if (client.isCancelled(track.id)) throw IOException("Cancelled")
             val target = fileManager.moveIntoLibrary(downloaded.file, artist, title)
+            if (artwork != null) TrackCovers.save(target, artwork)
             val hash = runCatching { fileManager.sha256(target) }.getOrNull()
             val now = System.currentTimeMillis()
 
