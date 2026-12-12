@@ -213,12 +213,15 @@ const MESSAGES = {
     "empty.libraryEmpty": "Библиотека пуста",
     "empty.libraryHint": "Перейдите в «Загрузки» и вставьте ссылку на плейлист.",
     "empty.short": "Пока пусто",
-    "track.removeFromPlaylist": "Убрать из плейлиста",
-    "track.removeAria": "Убрать {title} из плейлиста",
+    "track.removeFromPlaylist": "Удалить из плейлиста",
+    "track.removeAria": "Удалить {title} из плейлиста",
+    "track.mySound": "Мой звук по треку «{title}»",
+    "track.downloaded": "Уже скачано",
+    "track.exportMusic": "Экспортировать в Music",
     "track.more": "Ещё",
     "track.actionsAria": "Действия с {title}",
     "track.deleteConfirm":
-      "Удалить файл «{title}»?\nОн будет удалён с диска без возможности восстановления.",
+      "Удалить файл «{title}»?\nОн будет удалён с устройства без возможности восстановления.",
     "track.deleted": "Удалено: {title}",
     "track.delete": "Удалить",
     "queue.empty": "Очередь пуста",
@@ -244,7 +247,7 @@ const MESSAGES = {
     "menu.addToPlaylist": "Добавить в плейлист",
     "menu.newPlaylist": "+ Новый плейлист",
     "menu.similar": "Показать похожие",
-    "menu.deleteFromDisk": "Удалить с диска",
+    "menu.deleteFromDisk": "Удалить с устройства",
     "status.pending": "в очереди",
     "status.running": "качает",
     "status.done": "готово",
@@ -463,10 +466,13 @@ const MESSAGES = {
     "empty.short": "Empty for now",
     "track.removeFromPlaylist": "Remove from playlist",
     "track.removeAria": "Remove {title} from the playlist",
+    "track.mySound": "My Sound from “{title}”",
+    "track.downloaded": "Already downloaded",
+    "track.exportMusic": "Export to Music",
     "track.more": "More",
     "track.actionsAria": "Actions for {title}",
     "track.deleteConfirm":
-      "Delete the file “{title}”?\nIt will be removed from the disk permanently.",
+      "Delete the file “{title}”?\nIt will be removed from your device permanently.",
     "track.deleted": "Deleted: {title}",
     "track.delete": "Delete",
     "queue.empty": "The queue is empty",
@@ -492,7 +498,7 @@ const MESSAGES = {
     "menu.addToPlaylist": "Add to playlist",
     "menu.newPlaylist": "+ New playlist",
     "menu.similar": "Show similar",
-    "menu.deleteFromDisk": "Delete from disk",
+    "menu.deleteFromDisk": "Delete from device",
     "status.pending": "queued",
     "status.running": "downloading",
     "status.done": "done",
@@ -1284,20 +1290,7 @@ function updateVisibleRows(force = false) {
 
 function trackRow(track, index, style = "") {
   const current = track.id === state.currentId;
-  const action = isLikedPlaylist() ? mySound.unlikeButton(track.id) :
-    state.view === "playlist"
-      ? `<button
-          class="row-action"
-          type="button"
-          data-remove="${esc(track.id)}"
-          title="${esc(t("track.removeFromPlaylist"))}"
-          aria-label="${esc(t("track.removeAria", { title: track.title }))}"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
-        </button>`
-      : `<button
+  const action = `<button
           class="row-action"
           type="button"
           data-more="${esc(track.id)}"
@@ -1371,7 +1364,7 @@ function resetNowPlaying() {
 }
 
 async function deleteTrack(trackId) {
-  const track = state.tracks.find((item) => item.id === trackId);
+  const track = trackById(trackId);
   const dialog = $("#delete-track-dialog");
   if (!track || dialog.open) return;
 
@@ -3029,6 +3022,17 @@ function importSource(url) {
   });
 }
 
+async function downloadTrack(track) {
+  if (!track?.source_url) return;
+  try {
+    await importSource(track.source_url);
+    showToast(t("online.queued"));
+    await loadJobs();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
 async function submitImport(event) {
   event.preventDefault();
   const input = $("#url");
@@ -3157,7 +3161,7 @@ async function createPlaylist(name, trackId = null) {
     await loadPlaylists();
 
     if (trackId) {
-      const track = state.tracks.find((item) => item.id === trackId);
+      const track = trackById(trackId);
       if (track) await addTrackToPlaylist(playlist.id, track);
     }
     return playlist;
@@ -3414,6 +3418,15 @@ async function deleteCurrentPlaylist() {
 
 let trackMenu = null;
 
+function trackById(trackId) {
+  return (
+    state.tracks.find((track) => track.id === trackId) ||
+    state.playlistTracks.find((track) => track.id === trackId) ||
+    state.queue.find((track) => track.id === trackId) ||
+    null
+  );
+}
+
 function closeTrackMenu() {
   if (!trackMenu) return;
   trackMenu.remove();
@@ -3422,41 +3435,106 @@ function closeTrackMenu() {
 
 function openTrackMenu(button, trackId) {
   closeTrackMenu();
-  const track = state.tracks.find((item) => item.id === trackId);
+  const track = trackById(trackId);
   if (!track) return;
 
-  const menu = document.createElement("div");
-  menu.className = "menu";
-  menu.setAttribute("role", "menu");
-  menu.dataset.track = trackId;
-  menu.innerHTML = `
-    ${android ? mySound.menu(track) : ""}
-    <div class="menu-label">${esc(t("menu.addToPlaylist"))}</div>
-    ${state.playlists
-      .filter(playlist => !android || !playlist.system)
-      .map(
-        (playlist) => `
-          <button class="menu-item" type="button" role="menuitem" data-add-to="${esc(playlist.id)}">
-            ${esc(playlist.name)}<span class="pl-count">${playlist.track_count}</span>
-          </button>
-        `,
-      )
-      .join("")}
-    <button class="menu-item" type="button" role="menuitem" data-new-playlist="1">${esc(
-      t("menu.newPlaylist"),
-    )}</button>
-    ${android ? `<button class="menu-item" type="button" role="menuitem" data-export-track="${esc(track.id)}">${state.lang === "ru" ? "Экспортировать в Music" : "Export to Music"}</button>` : ""}
-    <div class="menu-sep"></div>
-    <button class="menu-item" type="button" role="menuitem" data-similar="${esc(track.id)}">${esc(
-      t("menu.similar"),
-    )}</button>
-    <div class="menu-sep"></div>
-    <button class="menu-item danger" type="button" role="menuitem" data-delete-disk="${esc(track.id)}">${esc(
-      t("menu.deleteFromDisk"),
-    )}</button>
-  `;
+  const sheet = android || isMobileLayout();
+  const local = Boolean(track.relative_path);
+  const inPlaylist = state.view === "playlist";
+  const currentPlaylist = state.playlists.find((playlist) => playlist.id === state.playlistId);
+  const managed = Boolean(currentPlaylist?.system) || Boolean(state.playlistId?.startsWith("sys:"));
+  const seedLabel = t("track.mySound", { title: track.title });
+  const role = sheet ? "" : ' role="menuitem"';
 
-  document.body.appendChild(menu);
+  const menu = document.createElement("div");
+  menu.className = sheet ? "menu menu-sheet" : "menu";
+  menu.setAttribute("role", sheet ? "dialog" : "menu");
+  if (sheet) menu.setAttribute("aria-modal", "true");
+  menu.setAttribute("aria-label", t("track.actionsAria", { title: track.title }));
+  menu.dataset.track = trackId;
+
+  const header = sheet
+    ? `<div class="menu-head">
+         <span class="menu-cover">♪<img src="${esc(artworkUrl(track))}" alt="" loading="lazy" onerror="this.remove()" /></span>
+         <span class="menu-meta">
+           <strong>${esc(track.title)}</strong>
+           <small>${esc(track.artist || "")}</small>
+         </span>
+         <button class="menu-close" type="button" data-close-menu aria-label="${esc(t("dialog.close"))}" title="${esc(t("dialog.close"))}">&times;</button>
+       </div>`
+    : "";
+
+  const seed = android
+    ? `<button class="menu-item" type="button"${role} data-sound-action="seed" data-id="${esc(track.id)}" aria-label="${esc(seedLabel)}" title="${esc(seedLabel)}">${esc(seedLabel)}</button>`
+    : "";
+
+  const remove = inPlaylist && !managed && local
+    ? `<button class="menu-item" type="button"${role} data-remove-from-playlist="${esc(track.id)}">${esc(t("track.removeFromPlaylist"))}</button>`
+    : "";
+
+  const choices = local
+    ? state.playlists
+        .filter((playlist) => !playlist.system && !(inPlaylist && playlist.id === state.playlistId))
+        .map(
+          (playlist) => `<button class="menu-item" type="button"${role} data-add-to="${esc(playlist.id)}">
+            ${esc(playlist.name)}<span class="pl-count">${playlist.track_count}</span>
+          </button>`,
+        )
+        .join("")
+    : "";
+
+  const add = local
+    ? `<div class="menu-label">${esc(t("menu.addToPlaylist"))}</div>${choices}
+       <button class="menu-item" type="button"${role} data-new-playlist="1">${esc(t("menu.newPlaylist"))}</button>`
+    : "";
+
+  const fileActions = local
+    ? `<div class="menu-sep"></div>
+       <button class="menu-item" type="button"${role} disabled>${esc(t("track.downloaded"))}</button>
+       <button class="menu-item danger" type="button"${role} data-delete-disk="${esc(track.id)}">${esc(t("menu.deleteFromDisk"))}</button>`
+    : track.source_url
+      ? `<div class="menu-sep"></div>
+         <button class="menu-item" type="button"${role} data-download-track="${esc(track.id)}">${esc(t("online.download"))}</button>`
+      : "";
+
+  const feedback = android
+    ? `<div class="menu-sep"></div>${mySound.feedback(track)}`
+    : "";
+
+  const extras = local
+    ? `<div class="menu-sep"></div>
+       <button class="menu-item" type="button"${role} data-similar="${esc(track.id)}">${esc(t("menu.similar"))}</button>
+       ${android ? `<button class="menu-item" type="button"${role} data-export-track="${esc(track.id)}">${esc(t("track.exportMusic"))}</button>` : ""}`
+    : "";
+
+  menu.innerHTML = `${header}${seed}${remove}${add}${fileActions}${feedback}${extras}`;
+
+  if (sheet) {
+    const layer = document.createElement("div");
+    layer.className = "menu-layer";
+    layer.appendChild(menu);
+    document.body.appendChild(layer);
+    trackMenu = layer;
+  } else {
+    document.body.appendChild(menu);
+    trackMenu = menu;
+
+    const rect = button.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+
+    let left = rect.right - width;
+    if (left < 8) left = 8;
+
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - height - 6);
+    }
+
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  }
+
   menu.querySelector("[data-export-track]")?.addEventListener("click", async () => {
     closeTrackMenu();
     try {
@@ -3467,24 +3545,14 @@ function openTrackMenu(button, trackId) {
       showToast(error.message);
     }
   });
-  trackMenu = menu;
-
-  const rect = button.getBoundingClientRect();
-  const width = menu.offsetWidth;
-  const height = menu.offsetHeight;
-
-  let left = rect.right - width;
-  if (left < 8) left = 8;
-
-  let top = rect.bottom + 6;
-  if (top + height > window.innerHeight - 8) {
-    top = Math.max(8, rect.top - height - 6);
-  }
-
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
-  menu.querySelector(".menu-item")?.focus({ preventScroll: true });
+  menu.querySelector(".menu-item:not([disabled])")?.focus({ preventScroll: true });
 }
+
+window.dismissTrackMenu = () => {
+  if (!trackMenu) return false;
+  closeTrackMenu();
+  return true;
+};
 
 /* ---------- настройки ---------- */
 
@@ -4195,13 +4263,6 @@ function bindEvents() {
       return;
     }
 
-    const remove = event.target.closest("[data-remove]");
-    if (remove) {
-      event.stopPropagation();
-      removeFromPlaylist(remove.dataset.remove);
-      return;
-    }
-
     const row = event.target.closest(".track-row");
     if (row) playFromList(row.dataset.id);
   });
@@ -4224,22 +4285,34 @@ function bindEvents() {
       return;
     }
 
-    const item = event.target.closest("[data-add-to], [data-new-playlist], [data-similar], [data-delete-disk]");
+    const item = event.target.closest(
+      "[data-add-to], [data-new-playlist], [data-similar], [data-delete-disk], [data-remove-from-playlist], [data-download-track], [data-close-menu]",
+    );
     if (!item) return;
+
+    if (item.hasAttribute("data-close-menu")) {
+      closeTrackMenu();
+      return;
+    }
 
     const trackId = menu.dataset.track;
     closeTrackMenu();
 
     if (item.dataset.addTo) {
-      const track = state.tracks.find((entry) => entry.id === trackId);
+      const track = trackById(trackId);
       if (track) addTrackToPlaylist(item.dataset.addTo, track);
     } else if (item.dataset.newPlaylist) {
       promptNewPlaylist(trackId);
     } else if (item.dataset.similar) {
-      const track = state.tracks.find((entry) => entry.id === item.dataset.similar);
+      const track = trackById(item.dataset.similar);
       if (track) openSimilar(track);
     } else if (item.dataset.deleteDisk) {
       deleteTrack(item.dataset.deleteDisk);
+    } else if (item.dataset.removeFromPlaylist) {
+      removeFromPlaylist(item.dataset.removeFromPlaylist);
+    } else if (item.dataset.downloadTrack) {
+      const track = trackById(item.dataset.downloadTrack);
+      if (track) downloadTrack(track);
     }
   });
 

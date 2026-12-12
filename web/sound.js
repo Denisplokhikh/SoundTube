@@ -53,11 +53,15 @@ window.mySound = (() => {
   function unlikeButton(id) {
     return action("unlike", id, "unlike", icon("heart", true), "row-action liked-heart");
   }
-  function menu(track) {
+  function feedback(track) {
     const id = track.id;
     const like = rating(id) === 1 ? "unlike" : "like";
     const hide = rating(id) === -1 ? "unhide" : "hide";
-    return ["seed", like, hide].map(key => action(key, id, key, text(key), "menu-item")).join("") +
+    return [like, hide].map(key => action(key, id, key, text(key), "menu-item")).join("");
+  }
+
+  function menu(track) {
+    return action("seed", track.id, "seed", text("seed"), "menu-item") + feedback(track) +
       '<div class="menu-sep"></div>';
   }
 
@@ -195,6 +199,7 @@ window.mySound = (() => {
     }
     starting = true;
     try {
+      if (id && state.view !== "sound") switchView("sound");
       unavailable = !await android.command("radio", id ? { id } : {});
       if (unavailable) showToast(text(data?.allowed ? "none" : "local"));
       if (onlineQuery && !unavailable) back();
@@ -285,5 +290,5 @@ window.mySound = (() => {
     snapshot = value;
     controls();
   }
-  return { init, enter, refresh, translate, start, player, back, menu, seedButton, unlikeButton, text, get active() { return active(); } };
+  return { init, enter, refresh, translate, start, player, back, menu, feedback, seedButton, unlikeButton, text, get active() { return active(); } };
 })();

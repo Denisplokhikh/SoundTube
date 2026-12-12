@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                     """
                     (() => {
                         if (window.dismissAndroidUpdate?.()) return true;
+                        if (window.dismissTrackMenu?.()) return true;
                         if (window.mySound?.back()) return true;
                         const dialog = document.querySelector('#delete-track-dialog[open]');
                         if (!dialog) return false;
