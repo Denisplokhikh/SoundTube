@@ -1,6 +1,17 @@
 // The APK transfers a port to this document after loading the bundled page.
 const android = location.origin === "https://appassets.androidplatform.net" ? (() => {
   document.documentElement.classList.add("android-app");
+  const fontCard = document.getElementById("font-card");
+  if (fontCard) {
+    for (const font of fontCard.querySelectorAll('input[name="ui-font"]')) {
+      if (font.value === document.documentElement.dataset.font) font.checked = true;
+      font.addEventListener("change", () => {
+        document.documentElement.dataset.font = font.value;
+        localStorage.setItem("melodown.font", font.value);
+      });
+    }
+    fontCard.hidden = false;
+  }
   const pending = new Map();
   const events = new EventTarget();
   let nextId = 0;

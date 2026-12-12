@@ -17,6 +17,9 @@
         const params = new URLSearchParams(window.location.search);
         const theme = params.get("theme") || localStorage.getItem("melodown.theme");
         if (theme) document.documentElement.dataset.theme = theme;
+        if (location.origin === "https://appassets.androidplatform.net") {
+          document.documentElement.dataset.font = localStorage.getItem("melodown.font") || "mono";
+        }
         // Мобильная раскладка включается до app.js: от этого зависят
         // history-состояния и поведение кнопки «Назад».
         if (window.matchMedia("(max-width: 820px), (pointer: coarse) and (max-height: 500px)").matches) {
@@ -25,7 +28,7 @@
       } catch (error) {}
     </script>
     <link rel="stylesheet" href="/themes.css" />
-    <link rel="stylesheet" href="/styles.css?v=1.6.1" />
+    <link rel="stylesheet" href="/styles.css?v=1.6.2" />
     <link rel="stylesheet" href="/mobile.css?v=1.6.1" />
     <link rel="stylesheet" href="/sound.css?v=1" />
   </head>
@@ -472,6 +475,28 @@
                     aria-label="Бумага"
                   ></button>
                 </div>
+              </div>
+            </div>
+
+            <div class="settings-card" id="font-card" hidden>
+              <h2 id="font-heading" data-i18n="settings.font">Шрифт интерфейса</h2>
+              <div class="font-picker" role="radiogroup" aria-labelledby="font-heading">
+                <label data-font="mono">
+                  <input type="radio" name="ui-font" value="mono" checked />
+                  <span data-i18n="font.mono">Droid Sans Mono</span>
+                </label>
+                <label data-font="system">
+                  <input type="radio" name="ui-font" value="system" />
+                  <span data-i18n="font.system">Android Sans</span>
+                </label>
+                <label data-font="serif">
+                  <input type="radio" name="ui-font" value="serif" />
+                  <span data-i18n="font.serif">Noto Serif</span>
+                </label>
+                <label data-font="condensed">
+                  <input type="radio" name="ui-font" value="condensed" />
+                  <span data-i18n="font.condensed">Roboto Condensed</span>
+                </label>
               </div>
             </div>
 
@@ -1053,10 +1078,10 @@
       </button>
     </nav>
 
-    <script src="/android.js"></script>
+    <script src="/android.js?v=1.6.2"></script>
     <script src="/auth.js"></script>
     <script src="/sound.js?v=1"></script>
-    <script src="/app.js?v=18"></script>
+    <script src="/app.js?v=19"></script>
     <script src="/mobile.js?v=1.6.1"></script>
   </body>
 </html>
