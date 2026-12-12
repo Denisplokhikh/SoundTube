@@ -648,6 +648,7 @@ function applyLanguage() {
     setSimilarFeedback(similarFeedback);
   }
 
+  if (android && state.playlistId === "sys:liked") state.playlistName = mySound.text("liked");
   $("#tracks-title").textContent = state.view === "playlist" ? state.playlistName : t("views.library");
   if (state.view === "playlist") updatePlaylistSubtitle();
   else updateStats();
@@ -1213,7 +1214,7 @@ function renderTracks() {
     if (state.view === "playlist") {
       container.innerHTML = state.playlistTracks.length
         ? emptyState(t("empty.notFound"), t("empty.tryAnother"))
-        : emptyState(t("empty.playlistEmpty"), t("empty.playlistHint"));
+        : emptyState(t("empty.playlistEmpty"), isLikedPlaylist() ? mySound.text("likedHint") : t("empty.playlistHint"));
     } else if (!state.tracks.length) {
       container.innerHTML = emptyState(t("empty.libraryEmpty"), t("empty.libraryHint"));
     } else {
@@ -1273,7 +1274,7 @@ function updateVisibleRows(force = false) {
 
 function trackRow(track, index, style = "") {
   const current = track.id === state.currentId;
-  const action =
+  const action = isLikedPlaylist() ? mySound.unlikeButton(track.id) :
     state.view === "playlist"
       ? `<button
           class="row-action"
@@ -1310,7 +1311,7 @@ function trackRow(track, index, style = "") {
       </div>
       <div class="cover thumb">
         <span class="cover-note">♪</span>
-        <img src="${artworkUrl(track)}" alt="" width="38" height="38" loading="lazy" decoding="async" onerror="this.remove()" />
+        <img src="${esc(artworkUrl(track))}" alt="" width="38" height="38" loading="lazy" decoding="async" onerror="this.remove()" />
       </div>
       <div class="t-main">
         <div class="t-title">${esc(track.title)}</div>
@@ -1409,6 +1410,7 @@ async function loadLibrary(force = false) {
     state.libraryLoaded = true;
     if (android) mySound.refresh();
     state.libraryDirty = false;
+    if (force && isLikedPlaylist()) await refreshLikedPlaylist();
     updateStats();
     renderTracks();
   } catch (error) {
@@ -3044,6 +3046,27 @@ async function submitImport(event) {
 
 /* ---------- плейлисты ---------- */
 
+function isLikedPlaylist() {
+  return android && state.view === "playlist" && state.playlistId === "sys:liked";
+}
+
+let likedVersion = 0;
+async function refreshLikedPlaylist() {
+  const version = ++likedVersion;
+  const liked = await api(`/api/playlists/sys%3Aliked${isLikedPlaylist() ? "" : "?summary=true"}`);
+  if (version !== likedVersion) return;
+  const summary = state.playlists.find(item => item.id === liked.id);
+  if (summary) {
+    summary.track_count = liked.track_count;
+    renderPlaylists();
+  }
+  if (isLikedPlaylist() && liked.entries) {
+    state.playlistTracks = liked.entries;
+    updatePlaylistSubtitle();
+    renderTracks();
+  }
+}
+
 function updatePlaylistSubtitle() {
   if (state.view !== "playlist") return;
   const count = state.playlistTracks.length;
@@ -3064,7 +3087,8 @@ function renderPlaylists() {
   list.innerHTML = state.playlists
     .map((playlist) => {
       const active = state.view === "playlist" && playlist.id === state.playlistId;
-      const letter = esc((playlist.name || "?").trim().slice(0, 1).toUpperCase());
+      const liked = android && playlist.id === "sys:liked";
+      const letter = liked ? "♥" : esc((playlist.name || "?").trim().slice(0, 1).toUpperCase());
       const thumb = playlist.cover_path
         ? `<img src="/api/artwork?path=${encodeURIComponent(playlist.cover_path)}&v=2" alt="" loading="lazy" onerror="this.remove()" />`
         : "";
@@ -3073,7 +3097,7 @@ function renderPlaylists() {
         <li>
           <button type="button" class="${active ? "is-active" : ""}" data-playlist="${esc(playlist.id)}">
             <span class="pl-thumb">${letter}${thumb}</span>
-            <span class="pl-name">${esc(playlist.name)}</span>
+            <span class="pl-name">${esc(liked ? mySound.text("liked") : playlist.name)}</span>
             <span class="pl-count">${playlist.track_count}</span>
           </button>
         </li>
@@ -3101,7 +3125,7 @@ async function openPlaylist(playlistId) {
   try {
     const data = await api(`/api/playlists/${encodeURIComponent(playlistId)}`);
     state.playlistId = data.id;
-    state.playlistName = data.name;
+    state.playlistName = android && data.id === "sys:liked" ? mySound.text("liked") : data.name;
     state.playlistTracks = data.entries;
     state.playlistMissing = data.missing;
     $("#search").value = "";
@@ -3399,6 +3423,7 @@ function openTrackMenu(button, trackId) {
     ${android ? mySound.menu(track) : ""}
     <div class="menu-label">${esc(t("menu.addToPlaylist"))}</div>
     ${state.playlists
+      .filter(playlist => !android || !playlist.system)
       .map(
         (playlist) => `
           <button class="menu-item" type="button" role="menuitem" data-add-to="${esc(playlist.id)}">
@@ -4152,6 +4177,7 @@ function bindEvents() {
   });
 
   $("#track-list").addEventListener("click", (event) => {
+    if (event.target.closest("[data-sound-action]")) return;
     const more = event.target.closest("[data-more]");
     if (more) {
       event.stopPropagation();

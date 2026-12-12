@@ -1,4 +1,10 @@
 /* My Sound is only mounted by the Android bridge. */
+html.android-app [data-playlist="sys:liked"] .pl-thumb {
+  background: linear-gradient(140deg, var(--accent), var(--panel-2));
+  color: white;
+  font-size: 20px;
+}
+html.android-app .track-row .liked-heart { color: var(--accent); opacity: 1; }
 html.android-app.mobile .mnav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 html.android-app.mobile .mnav-item { font-size: clamp(9px, 2.55vw, 11px); letter-spacing: -.25px; }
 html.android-app.mobile .mnav-item[data-view="sound"] svg {

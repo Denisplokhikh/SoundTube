@@ -23,6 +23,36 @@ import org.junit.Test
 
 /** A real Media3 timeline without an Activity, WebView, external files or provider requests. */
 class SoundPlaybackTest {
+    @Test fun likesPreferLocalCopiesWithoutDownloadingOrDeletingFiles() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val file = File.createTempFile("liked", ".m4a", context.cacheDir)
+        try {
+            val online = AndroidOnlineMusic(YoutubeDLClient(context), SoundcloudMetadata(context), YouTubeMusic(), context)
+            val sound = SoundRepository(context, db, online)
+            val url = "https://www.youtube.com/watch?v=wZ-kJBmc--s"
+            val song = SoundTrack("yt:wZ-kJBmc--s", "online:youtube:wZ-kJBmc--s", "Song", "Artist", 1000, url, null)
+            online.restore(song)
+            sound.rate(song.mediaId, 1)
+            sound.clear(false)
+            assertEquals(song.mediaId, sound.liked().single().mediaId)
+            assertEquals(0, db.trackDao().findPendingDownloads().size)
+
+            val local = Track(song.key, song.title, song.artist, song.duration, url, SourcePlatform.YOUTUBE, file.path)
+            db.trackDao().upsertAll(listOf(local.toEntity()))
+            assertEquals(local.id, sound.liked().single().mediaId)
+            sound.rate(local.id, 0)
+            assertEquals(0, sound.liked().size)
+            assertEquals(file.path, sound.local(local.id)?.localFilePath)
+            sound.rate(local.id, 1)
+            sound.rate(song.mediaId, -1)
+            assertEquals(0, sound.liked().size)
+        } finally {
+            db.close()
+            file.delete()
+        }
+    }
+
     @Test fun continuesBeyondTheFirstBatch() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()

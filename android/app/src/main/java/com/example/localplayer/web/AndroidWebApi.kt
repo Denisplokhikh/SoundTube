@@ -237,7 +237,13 @@ internal class AndroidWebApi @Inject constructor(
                 val created = requireNotNull(library.createPlaylist(body.getString("name"), null))
                 return@withContext playlistDetail(created.id)
             }
-            return@withContext JSONArray(playlists.findAll().map { playlist -> playlistDetail(playlist.id, false) })
+            val result = JSONArray().put(likedPlaylist(false))
+            for (playlist in playlists.findAll()) result.put(playlistDetail(playlist.id, false))
+            return@withContext result
+        }
+        if (id == "sys:liked") {
+            require(method == "GET" && section == null) { "This playlist is managed by likes" }
+            return@withContext likedPlaylist(uri.getQueryParameter("summary") != "true")
         }
         val playlist = requireNotNull(playlists.findById(id)) { "Playlist not found" }
         if (method != "GET") {
@@ -273,6 +279,15 @@ internal class AndroidWebApi @Inject constructor(
             }
         }
         if (section == null && method == "DELETE") null else playlistDetail(id)
+    }
+
+    private suspend fun likedPlaylist(includeTracks: Boolean): JSONObject {
+        val liked = sound.liked()
+        val name = if (language.mode.value == LanguageMode.RUSSIAN) "Понравившиеся" else "Liked songs"
+        return JSONObject().put("id", "sys:liked").put("name", name).put("system", true)
+            .put("track_count", liked.size).put("missing", 0).apply {
+                if (includeTracks) put("entries", JSONArray(liked.map(::soundRow)))
+            }
     }
 
     private suspend fun playlistDetail(id: String, includeTracks: Boolean = true): JSONObject {

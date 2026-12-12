@@ -125,6 +125,17 @@ internal class SoundRepository @Inject constructor(
     suspend fun local(id: String) = db.trackDao().findById(id)?.toDomain()
         ?.takeIf { it.localFilePath?.let { path -> File(path).isFile } == true }
 
+    /** Likes are the playlist. Keep the saved online version available even when offline. */
+    suspend fun liked() = withContext(Dispatchers.IO) {
+        val keys = dao.ratings().filter { it.rating == 1 }.map { it.key }
+        if (keys.isEmpty()) return@withContext emptyList<SoundTrack>()
+        val downloaded = keys.chunked(500).flatMap { db.trackDao().findByIds(it) }
+            .filter { !it.isDeleted && it.localFilePath?.let(::File)?.isFile == true }
+            .associate { it.id to it.toDomain().soundTrack() }
+        val saved = if (downloaded.size == keys.size) emptyMap() else dao.online().associateBy { it.key }
+        keys.mapNotNull { downloaded[it] ?: saved[it] }
+    }
+
     suspend fun mix(localOnly: Boolean = false): Mix = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val ratings = dao.ratings()

@@ -5,8 +5,10 @@ window.mySound = (() => {
     resume: ["Продолжить", "Resume"], seed: ["Запустить Мой звук", "Start My Sound"],
     FAMILIAR: ["Больше знакомого", "More familiar"], BALANCED: ["Баланс", "Balanced"], NEW: ["Больше нового", "More new"],
     recent: ["Недавно слушали", "Recently played"], personal: ["Специально для вас", "Made for you"],
-    discover: ["Музыкальные открытия", "Discover"], liked: ["Любимые треки", "Liked songs"], again: ["Снова в эфире", "Back on air"],
-    like: ["В любимые", "Like"], unlike: ["Убрать из любимых", "Unlike"],
+    discover: ["Музыкальные открытия", "Discover"], liked: ["Понравившиеся", "Liked songs"], again: ["Снова в эфире", "Back on air"],
+    like: ["В «Понравившиеся»", "Like"], unlike: ["Убрать из «Понравившихся»", "Unlike"],
+    likedHint: ["Нажмите на сердечко в плеере, чтобы добавить трек.", "Tap the heart in the player to add a song."],
+    resetWarning: ["Плейлист «Понравившиеся» тоже очистится.", "This will also clear Liked songs."],
     hide: ["Не рекомендовать", "Don't recommend"], unhide: ["Снова рекомендовать", "Allow again"],
     hidden: ["Исключённые треки", "Hidden songs"], reset: ["Сбросить оценки", "Reset ratings"],
     clear: ["Очистить историю", "Clear history"], confirm: ["Подтвердить действие?", "Confirm this action?"],
@@ -47,6 +49,9 @@ window.mySound = (() => {
   }
   function seedButton(track) {
     return action("seed", track.id, "seed", icon("sound"), "sound-icon");
+  }
+  function unlikeButton(id) {
+    return action("unlike", id, "unlike", icon("heart", true), "row-action liked-heart");
   }
   function menu(track) {
     const id = track.id;
@@ -220,13 +225,14 @@ window.mySound = (() => {
     if (dialog.open) dialog.close();
     if (key === "seed") return start(id);
     if (key === "clear" || key === "reset") {
-      if (!confirm(text(key) + "? " + text("confirm"))) return;
+      if (!confirm(text(key) + "? " + text(key === "reset" ? "resetWarning" : "confirm"))) return;
       await api(key === "clear" ? "/api/history" : "/api/recommendations/feedback", { method: "DELETE" });
     } else {
       const value = key === "like" ? 1 : key === "hide" ? -1 : 0;
       await post("/api/recommendations/feedback", { id, rating: value });
     }
     refresh();
+    if (key !== "clear") await refreshLikedPlaylist();
   }
 
   function init() {
@@ -279,5 +285,5 @@ window.mySound = (() => {
     snapshot = value;
     controls();
   }
-  return { init, enter, refresh, translate, start, player, back, menu, seedButton, get active() { return active(); } };
+  return { init, enter, refresh, translate, start, player, back, menu, seedButton, unlikeButton, text, get active() { return active(); } };
 })();
