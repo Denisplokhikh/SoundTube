@@ -37,24 +37,24 @@ The Android app uses the same interface as the desktop app, with background play
 
 ## ✨ Features
 
-- 🎧 **Two giants, one window** — YouTube, YouTube Music and SoundCloud side by side. No tab juggling, no copy-pasting URLs between apps.
-- 📦 **Batch downloads & full playlists** — Grab a single track or pull an entire playlist in one click. SoundCloud sets are parsed and queued just as easily as YouTube playlists.
-- 🎲 **Mixes without the endless scroll** — A YouTube mix or jam link imports the first 50 tracks — the same queue you see in the app, not an infinite recommendation stream (`MELODOWN_RADIO_LIMIT`).
-- 🖥️📱 **Shared interface** — Find your library, playlists, downloads, and player in the same places on desktop and Android.
-- 🎵 **Android playback** — Search and stream online tracks, play downloaded music in the background with lock-screen controls, and crossfade between compatible local tracks.
+- 🎧 **Three sources, one window** — YouTube, YouTube Music and SoundCloud in one search and one library.
+- 📦 **Whole playlists in one click** — A single track, a playlist or a SoundCloud set.
+- 🎲 **Mixes without the scroll** — A mix link imports its first 50 tracks, not an endless feed.
+- 🏷️ **Tagged on arrival** — ID3 / MP4 / Vorbis / FLAC tags and artwork, saved as `Artist/Album/Artist - Title`.
+- 🎚️ **Formats on your terms** — Keep the original stream or convert to MP3, M4A, Opus or FLAC.
+- 🔁 **No duplicates** — Tracks are matched by their source URL, so nothing downloads twice.
 
 <br>
 
-- 🏷️ **Tagged on arrival** — ID3 / MP4 / Vorbis / FLAC tags and embedded artwork, files organized as `Artist/Album/Artist - Title`.
-- 🎚️ **Formats on your terms** — Keep the original stream, or convert to MP3, M4A, Opus or FLAC.
-- 🔁 **No duplicates** — Every track is tracked by its source URL. Already downloaded? It gets skipped, not downloaded twice.
-- 🌈 **Living artwork** — A full-screen player whose waves borrow the palette from the cover and pulse with the beat.
-- 📝 **Lyrics that follow the song** — Synced lyrics come from LRCLIB and are cached as a `.lrc` next to the audio; if nothing is found, the app falls back to the track description on SoundCloud/YouTube (underground uploads often carry the full text there) and then to lyrics.ovh. Open the two-column full-screen view, click any line to jump to that moment (`L` toggles it).
-- 🔎 **Similar tracks on demand** — Open the menu on any library track and pick *Show similar*: SoundTube takes YouTube Mix or the SoundCloud “recommended” page for that track, falls back to other tracks by the artist, and finally to local artist/album/playlist matches. Play or download recommendations from the results screen. Library and cached matches appear first, and online results are added as they arrive.
-- 🔄 **Library transfer** — Copy audio, artwork, and playlists from desktop to Android over Wi-Fi. The JSON export also lets you transfer tracks with saved source links and re-download missing files.
-- 🌐 **Two languages** — The interface speaks Russian and English; flip it with the globe button in the top-right corner.
-- 📱 **Your library on the phone** — Turn on *Settings → Phone* and the same library opens on any device in your home network, with a PIN lock and an installable home-screen icon.
-- 🐳 **Docker, if that's your thing** — `docker compose up --build` and you have the same library on a home server.
+- 🎵 **Android playback** — Stream online, listen offline, with lock-screen controls and crossfade.
+- ✨ **My Sound** — A personal mix from your likes and history: tune how familiar or fresh it is, and follow artists from their profiles.
+- 🌈 **Living artwork** — The full-screen player borrows the cover's palette and pulses with the beat.
+- 📝 **Lyrics that follow the song** — Synced lyrics from LRCLIB, cached next to the audio; click a line to jump to it.
+- 🔎 **Similar tracks** — Open a track's menu and get YouTube and SoundCloud recommendations, ready to play or download.
+- 🔄 **Library transfer** — Audio, artwork and playlists from desktop to Android over Wi-Fi.
+- 🌐 **Two languages** — Russian and English.
+- 📱 **Your library in the browser** — The same library on any device at home, with a PIN lock and a home-screen icon.
+- 🐳 **Docker** — `docker compose up --build` puts the library on a home server.
 
 ---
 
@@ -62,12 +62,14 @@ The Android app uses the same interface as the desktop app, with background play
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/screenshots/android-library.jpg" width="300" alt="SoundTube Android library" /></td>
-    <td align="center"><img src="docs/screenshots/android-player.jpg" width="300" alt="SoundTube Android now playing" /></td>
+    <td align="center"><img src="docs/screenshots/android/my-sound.png" width="230" alt="SoundTube Android: My Sound mix with The Weeknd tracks" /><br /><sub><b>My Sound</b> — a mix tuned to your taste</sub></td>
+    <td align="center"><img src="docs/screenshots/android/player.png" width="230" alt="SoundTube Android: Blinding Lights by The Weeknd on the player" /><br /><sub><b>Player</b> — artwork, likes and playback controls</sub></td>
+    <td align="center"><img src="docs/screenshots/android/artist.png" width="230" alt="SoundTube Android: Daft Punk artist page with popular tracks" /><br /><sub><b>Artist</b> — popular tracks, albums and follows</sub></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Android library</b> — local and online search, with the mini-player</sub></td>
-    <td align="center"><sub><b>Android player</b> — full-screen artwork and playback controls</sub></td>
+    <td align="center"><img src="docs/screenshots/android/liked.png" width="230" alt="SoundTube Android: liked songs by The Weeknd, Dua Lipa and Coldplay" /><br /><sub><b>Liked songs</b> — saved with one tap, no download needed</sub></td>
+    <td align="center"><img src="docs/screenshots/android/album.png" width="230" alt="SoundTube Android: Discovery by Daft Punk album page" /><br /><sub><b>Album</b> — the whole track list, one tap to play</sub></td>
+    <td align="center"><img src="docs/screenshots/android/track-menu.png" width="230" alt="SoundTube Android: track menu for One More Time" /><br /><sub><b>Track menu</b> — mix, download, like or hide</sub></td>
   </tr>
 </table>
 
