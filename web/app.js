@@ -2289,10 +2289,16 @@ function bandLevel(bins, from, to) {
 
 /** Пятна живут в DOM постоянно, состояние — здесь. */
 function ensureBlobs() {
-  const nodes = document.querySelectorAll(".fs-aurora .fs-blob");
-  if (ambient.items.length === nodes.length) return;
+  const nodes = Array.from(document.querySelectorAll(".fs-aurora .fs-blob"))
+    .filter((node) => node.getClientRects().length > 0);
+  if (
+    ambient.items.length === nodes.length &&
+    ambient.items.every((item, index) => item.node === nodes[index])
+  ) {
+    return;
+  }
 
-  ambient.items = Array.from(nodes).map((node, index) => ({
+  ambient.items = nodes.map((node, index) => ({
     node,
     phase: index * Math.PI / 2,
     tone: null,
@@ -2389,7 +2395,7 @@ function visualTick(now) {
     if (state.lyricsOpen) syncLyricsProgress();
   }
 
-  if (!android) ambientTick(now);
+  ambientTick(now);
 }
 
 function startVisuals() {
