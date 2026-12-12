@@ -1,28 +1,20 @@
-# SoundTube Android — локальный плеер и загрузчик
+# SoundTube для Android — сборка и устройство приложения
 
-Нативное Android-приложение-компаньон для десктопного SoundTube: качает аудио прямо
-на устройстве (InnerTubeX для YouTube Music, yt-dlp для SoundCloud), хранит библиотеку в Room,
-играет через Media3. Без облака и без сервера; синхронизация с десктопом — JSON или LAN.
+[Скриншоты и возможности версии 1.6.0](../README.md) · [Сборка](#сборка) · [Релиз APK](#релиз-apk)
 
-## Статус
-
-| Шаг | Что | Готово |
-| --- | --- | --- |
-| 1 | Gradle, version catalog, манифест, сервис | ✅ |
-| 2 | Room (entities/DAO), доменные модели, детерминированные ID | ✅ |
-| 3 | Загрузчик: YoutubeDL init, WorkManager, репозиторий | ✅ |
-| 4 | Media3-плеер, контроллер, очередь | ✅ |
-| 5 | Compose UI: навигация, экраны, мини-плеер | ✅ |
-| 6 | JSON export/import, LAN-sync | ⏳ |
+SoundTube работает самостоятельно на Android 8.0 и новее. InnerTubeX обслуживает YouTube Music,
+yt-dlp — SoundCloud. Библиотека хранится в Room, воспроизведением управляет Media3.
+Для переноса библиотеки с ПК доступны JSON и синхронизация по локальной сети.
 
 ## Мой звук и YouTube Music
 
-«Мой звук» формирует непрерывную очередь с учётом библиотеки, истории и оценок.
-InnerTubeX поставляет кандидатов для рекомендаций YouTube, а очередью управляет
-`SoundPlayback`. В настройках «Моего звука» можно ограничить онлайн-рекомендации сетью Wi-Fi.
+`SoundRepository` отбирает для микса только записи YouTube Music с ключами `yt:`.
+Без сети доступны скачанные копии. `Mix` учитывает историю, оценки и записи исполнителей
+из локальных подписок, `SoundPlayback` пополняет очередь. Онлайн-рекомендации можно ограничить сетью Wi-Fi.
+Подписки хранятся отдельно в `soundtube.artists` и не зависят от аккаунта YouTube.
 Для треков с ограниченным доступом откройте **Настройки → YouTube Music → Войти**.
 
-## Загрузчик SoundCloud (шаг 3)
+## Загрузчик SoundCloud
 
 * `MelodownApp` инициализирует `YoutubeDL` + `FFmpeg` в фоне при старте; состояние движка —
   `YoutubeDLClient.state` (`NotInitialized → Initializing → Ready/Failed`), обновление
@@ -65,7 +57,7 @@ InnerTubeX поставляет кандидатов для рекомендац
   «Очистить», «Свернуть». Логи пишут загрузчик, репозиторий, движок и плеер — на телефоне
   без компьютера этого достаточно, чтобы понять, почему ссылка не скачалась.
 
-## Плеер (шаг 4)
+## Плеер
 
 * `media/PlaybackService.kt` — `MediaSessionService` с `ExoPlayer`: `USAGE_MEDIA` /
   `AUDIO_CONTENT_TYPE_MUSIC`, `setHandleAudioBecomingNoisy(true)` (пауза при отключении
@@ -79,7 +71,23 @@ InnerTubeX поставляет кандидатов для рекомендац
 * Проверка без тапов (debug): `adb shell am start -n com.example.localplayer/.MainActivity
   --ez debug_play true` — играет всю библиотеку.
 
-## Интерфейс (шаг 5)
+## Интерфейс
+
+`MainActivity` открывает `SoundTubeWebView`. Файлы из [web/](../web/) входят в APK,
+а `android.js` передаёт команды в `AndroidWebApi`. Внешний веб-сервер не нужен.
+
+* `app.js` — библиотека, поиск, плейлисты, загрузки, настройки и плеер.
+  Плейлисты площадок заполняются автоматически. `sys:liked` собирается из оценок:
+  если песня скачана, плеер выбирает локальную копию.
+* `sound.js` и `sound.css` — центральная вкладка «Мой звук», режимы микса,
+  оценки и кнопки полноэкранного плеера.
+* `artists.js` и `artists.css` — профили, альбомы, «Мои исполнители» и переход
+  по аватару от трека к исполнителю. При нескольких исполнителях открывается выбор.
+* `mobile.js` и `mobile.css` — нижняя навигация, мини-плеер и жесты.
+  Нажатие на обложку, название или исполнителя в мини-плеере разворачивает плеер.
+
+<details>
+<summary>Архив: прежние экраны Compose в каталоге ui/</summary>
 
 Material 3 с собственной терминальной темой: OLED-чёрный фон, панели `#121412`
 с рамкой 1.dp вместо теней, шалфейно-зелёный акцент `#A8D5A2` и моноширинная
@@ -132,12 +140,13 @@ back) убирает обратно в мини-плеер. Обложка — �
 `adb shell am start -n com.example.localplayer/.MainActivity --es debug_tab settings`
 (допустимо `tracks`, `playlists`, `downloads`, `settings`).
 
+</details>
+
 ## Локализация
 
-Интерфейс двуязычный: английский (по умолчанию) и русский. Строки лежат в
-`app/src/main/res/values/strings.xml` (английский, базовый) и `values-ru/strings.xml`
-(русский), склонения — в `plurals`. Язык выбирается в «Настройки → Язык»
-(система / English / Русский) и хранится в SharedPreferences (`language_mode`).
+Русские и английские подписи WebView находятся в `app.js`, `sound.js` и `artists.js`.
+Нативные строки находятся в `app/src/main/res/values/strings.xml` и `values-ru/strings.xml`.
+Язык выбирается в «Настройки → Язык».
 
 Локаль подменяется без AppCompat: `MelodownApp` и `MainActivity` оборачивают базовый
 контекст в `AppLocale.wrap()`, а смена языка пересоздаёт Activity. `AppLocale` также
@@ -152,6 +161,16 @@ Android SDK 37 и JDK 21 (включая сетевые тесты InnerTubeX). 
 ```bash
 ./gradlew :app:assembleDebug
 ```
+
+Для проверки без изменения установленной основной версии:
+
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug -PsideBySide
+./gradlew :app:connectedDebugAndroidTest -PsideBySide
+```
+
+Для второй команды подключите тестовое устройство. Проверки включают миграцию
+библиотеки, воспроизведение скачанных треков и выбор локальной копии для лайков.
 
 Либо просто откройте папку `android/` в Android Studio — она подхватит wrapper.
 `local.properties` с `sdk.dir` создаётся студией и в git не попадает.
@@ -172,7 +191,9 @@ gradle :app:testDebugUnitTest
 ## Релиз APK
 
 Для выпуска APK поставьте тег `android-vX.Y.Z` на коммит ветки `android` и отправьте тег на GitHub.
-Сборку и публикацию выполняет [Release Android](../.github/workflows/release-android.yml).
+[Release Android](../.github/workflows/release-android.yml) подписывает APK и прикрепляет его
+к релизу с этим тегом. Чтобы проверить файл до публикации, заранее создайте черновик
+с тем же тегом. Если релиза ещё нет, процесс создаёт публичный релиз.
 Релиз APK помечается `--latest=false`, чтобы десктопное приложение продолжало получать
 обновления через `/releases/latest`.
 
@@ -220,7 +241,9 @@ gradle :app:testDebugUnitTest
 ```
 app/src/main/java/com/example/localplayer/
 ├── MelodownApp.kt              @HiltAndroidApp, WorkManager через Hilt
-├── MainActivity.kt             Activity, тема, debug-intent
+├── MainActivity.kt             Activity, WebView, вход в YouTube Music, debug-intent
+├── web/                        SoundTubeWebView, AndroidWebApi, AndroidOnlineMusic
+├── sound/                      рекомендации, история, оценки и локальные подписки
 ├── core/                       AppLog — журнал, который видно в приложении
 ├── di/                         Room/DAO, WorkManager в Hilt
 ├── data/local/db/              AppDatabase, entity/, dao/, Mappers.kt
@@ -241,9 +264,9 @@ app/src/main/java/com/example/localplayer/
 
 ## База
 
-`localplayer.db`, версия 1, `exportSchema = true` — схемы пишутся в `app/schemas/`
-и коммитятся. Миграций пока нет: при изменении моделей поднимайте `version`
-и добавляйте `Migration`.
+`localplayer.db`, версия 2, `exportSchema = true`. Схемы версий 1 и 2 находятся в `app/schemas/`.
+`SOUND_MIGRATION` добавляет данные «Моего звука». Сохранность библиотеки и связей
+плейлистов при обновлении проверяет `SoundMigrationTest`.
 
 
 ## LAN-sync: библиотека с ПК по локальной сети
