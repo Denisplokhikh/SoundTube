@@ -348,10 +348,6 @@ html.mobile .fs-controls {
   gap: clamp(4px, 1.25vw, 10px);
 }
 
-html.mobile .fs-controls::before {
-  display: none;
-}
-
 html.mobile .fs-controls .icon-btn {
   width: clamp(44px, 13vw, 52px);
   height: clamp(44px, 13vw, 52px);
@@ -362,15 +358,24 @@ html.mobile .fs-controls .icon-btn svg {
   height: 24px;
 }
 
-html.mobile .fs-controls .fs-play-btn {
-  width: clamp(64px, 18vw, 80px);
-  height: clamp(64px, 18vw, 80px);
+html.mobile .fs-pills {
+  gap: 18px;
+  padding: 0 20px;
+}
+
+html.mobile .fs-pill {
+  height: 40px;
+}
+
+html.mobile .fs-play-btn {
+  width: 60px;
+  height: 60px;
   margin: 0;
 }
 
-html.mobile .fs-controls .fs-play-btn svg {
-  width: 30px;
-  height: 30px;
+html.mobile .fs-play-btn svg {
+  width: 26px;
+  height: 26px;
 }
 
 @media (max-width: 350px) {
@@ -879,6 +884,15 @@ html.mobile .track-row.current:hover {
 
   html.mobile .fullscreen {
     padding-top: calc(env(safe-area-inset-top) + 8px);
+  }
+
+  html.mobile .fs-play-btn {
+    width: 52px;
+    height: 52px;
+  }
+
+  html.mobile .fs-pill {
+    height: 34px;
   }
 }
 

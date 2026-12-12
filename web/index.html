@@ -28,8 +28,8 @@
       } catch (error) {}
     </script>
     <link rel="stylesheet" href="/themes.css" />
-    <link rel="stylesheet" href="/styles.css?v=1.6.3" />
-    <link rel="stylesheet" href="/mobile.css?v=1.6.2" />
+    <link rel="stylesheet" href="/styles.css?v=1.6.4" />
+    <link rel="stylesheet" href="/mobile.css?v=1.6.3" />
     <link rel="stylesheet" href="/sound.css?v=1" />
   </head>
   <body>
@@ -853,8 +853,27 @@
                 </svg>
               </button>
               <button
-                id="fs-repeat"
+                id="fs-mute"
                 class="icon-btn small"
+                type="button"
+                data-i18n-title="player.sound"
+                title="Звук"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-volume">
+                  <path d="M11 5 6 9H2v6h4l5 4V5z" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+                </svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-muted">
+                  <path d="M11 5 6 9H2v6h4l5 4V5z" />
+                  <path d="m16 9 5 6M21 9l-5 6" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="fs-pills">
+              <button
+                id="fs-repeat"
+                class="fs-pill"
                 type="button"
                 data-i18n-title="player.repeatOff"
                 title="Повтор выключен"
@@ -866,7 +885,7 @@
               </button>
               <button
                 id="fs-lyrics"
-                class="icon-btn small"
+                class="fs-pill"
                 type="button"
                 data-i18n-title="player.lyrics"
                 data-i18n-aria-label="player.lyrics"
@@ -884,22 +903,6 @@
             </div>
 
             <div class="fs-volume">
-              <button
-                id="fs-mute"
-                class="icon-btn small"
-                type="button"
-                data-i18n-title="player.sound"
-                title="Звук"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-volume">
-                  <path d="M11 5 6 9H2v6h4l5 4V5z" />
-                  <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
-                </svg>
-                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-muted">
-                  <path d="M11 5 6 9H2v6h4l5 4V5z" />
-                  <path d="m16 9 5 6M21 9l-5 6" />
-                </svg>
-              </button>
               <input
                 id="fs-volume"
                 type="range"

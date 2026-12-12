@@ -2035,18 +2035,10 @@ input[type="range"]::-moz-range-thumb {
 .fs-controls {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: clamp(6px, 2vw, 16px);
+  justify-content: space-between;
+  gap: clamp(4px, 1.4vw, 14px);
+  width: 100%;
   margin-top: clamp(2px, 1.2vh, 12px);
-}
-
-/* Невидимый противовес слева от shuffle, чтобы кнопка Play оставалась ровно по центру обложки */
-.fs-controls::before {
-  content: "";
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  pointer-events: none;
 }
 
 .fs-controls .icon-btn {
@@ -2065,6 +2057,56 @@ input[type="range"]::-moz-range-thumb {
   height: 22px;
 }
 
+/* Второй ряд управления: две широкие кнопки-пилюли под транспортом. */
+.fs-pills {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.6vw, 16px);
+  width: 100%;
+}
+
+.fs-pill {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 18px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.fs-pill:hover {
+  background: color-mix(in srgb, var(--panel-2) 78%, var(--line-2));
+  border-color: var(--line-2);
+}
+
+.fs-pill svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fs-pill.active,
+.fs-pill.mode-all,
+.fs-pill.mode-one {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.fs-pill .repeat-one {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: calc(50% + 9px);
+  margin: 0;
+}
+
 .fs-play-btn {
   width: clamp(56px, 8.5vh, 72px);
   height: clamp(56px, 8.5vh, 72px);
@@ -2080,24 +2122,8 @@ input[type="range"]::-moz-range-thumb {
 .fs-volume {
   display: flex;
   align-items: center;
-  gap: 6px;
   width: min(100%, 320px);
   margin-top: clamp(2px, 1vh, 10px);
-}
-
-.fs-volume .icon-btn {
-  width: 34px;
-  height: 34px;
-  color: var(--faint);
-}
-
-.fs-volume .icon-btn:hover {
-  color: var(--text);
-}
-
-.fs-volume .icon-btn svg {
-  width: 18px;
-  height: 18px;
 }
 
 #fs-volume {
