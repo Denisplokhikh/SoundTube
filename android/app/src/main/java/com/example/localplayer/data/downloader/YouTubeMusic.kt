@@ -7,12 +7,15 @@ import com.metrolist.innertubex.cipher.PlayerConfigRepository
 import com.metrolist.innertubex.cipher.RemotePlayerConfigStore
 import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.*
+import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.response.AccountMenuResponse
 import com.metrolist.innertubex.models.response.PlayerResponse
 import com.metrolist.innertubex.pages.*
 import com.metrolist.innertubex.sabr.ExperimentalSabrApi
 import com.metrolist.innertubex.sabr.SabrAudioStream
+import com.metrolist.innertubex.sabr.SabrFailureKind
+import com.metrolist.innertubex.sabr.findSabrProtocolException
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
@@ -22,6 +25,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.catch
 import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.util.Locale
@@ -166,6 +170,40 @@ class YouTubeMusic @Inject constructor() {
 
     @OptIn(ExperimentalSabrApi::class)
     fun sabr(stream: ExtractedStream) = SabrAudioStream(http, requireNotNull(stream.sabrBootstrap)).bytes()
+
+    @OptIn(ExperimentalSabrApi::class)
+    internal fun verifiedSabr(stream: ExtractedStream, attestation: YouTubeAttestation) = kotlinx.coroutines.flow.flow {
+        val bootstrap = requireNotNull(stream.sabrBootstrap)
+        val session = api.sessionSnapshot()
+        val profile = PlaybackClientCatalog.findManifest(stream.clientName.substringBefore("__"))
+        suspend fun proof(): ByteArray? {
+            if (sessionGeneration != session.generation) return null
+            val visitor = bootstrap.tokenVisitorData?.takeIf(String::isNotBlank)
+                ?: session.visitorData?.takeIf(String::isNotBlank)
+                ?: api.fetchFreshVisitorData(session) ?: return null
+            val cookie = session.cookie.takeIf { profile?.request?.cookies == true }
+            return attestation.proof(stream.videoId, visitor, cookie)
+                ?.takeIf { sessionGeneration == session.generation }
+        }
+        var delivered = 0L
+        SabrAudioStream(http, bootstrap, tokenSupplier = ::proof).bytes().catch { failure ->
+            val error = failure.findSabrProtocolException()
+            if (error?.httpStatusCode != 403 && error?.kind != SabrFailureKind.ATTESTATION_REQUIRED) throw failure
+            // A late proof can arrive after the server has rejected the request.
+            // Retry once with proof attached from byte zero, preserving the exact same rendition.
+            val verified = bootstrap.copy(poToken = proof() ?: throw failure)
+            var skip = delivered
+            SabrAudioStream(http, verified).bytes().collect { bytes ->
+                val offset = minOf(skip, bytes.size.toLong()).toInt()
+                skip -= offset
+                if (offset < bytes.size) emit(if (offset == 0) bytes else bytes.copyOfRange(offset, bytes.size))
+            }
+            if (skip > 0) throw failure
+        }.collect { bytes ->
+            emit(bytes)
+            delivered += bytes.size
+        }
+    }
 
     private fun SongItem.meta(): TrackMeta {
         if (explicit) {

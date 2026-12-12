@@ -22,6 +22,30 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @UnstableApi
 class YouTubeMusicLiveTest {
+    @Test fun fullAudioDownloads() {
+        val ids = InstrumentationRegistry.getArguments().getString("downloadIds")
+        assumeTrue(!ids.isNullOrBlank())
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val music = (context.applicationContext as MelodownApp).music
+        val dir = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "audio-test").toFile()
+        val isolated = object : android.content.ContextWrapper(context) {
+            override fun getCacheDir() = dir
+        }
+        val audio = YouTubeAudio(isolated, music)
+        try {
+            runBlocking {
+                withTimeout(180_000) {
+                    for (id in requireNotNull(ids).split(',')) {
+                        val result = audio.download(id, dir, { false }) { _, _ -> }
+                        assertTrue(result.file.length() > 0)
+                    }
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun mySoundRestoresYouTubeRecommendations() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveYouTube") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -13,6 +13,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import com.example.localplayer.data.downloader.DownloadResult
 import com.example.localplayer.data.downloader.YouTubeMusic
+import com.example.localplayer.data.downloader.YouTubeAttestation
 import com.metrolist.innertubex.extraction.ExtractedStream
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
@@ -29,6 +30,7 @@ class YouTubeAudio @Inject constructor(
     @ApplicationContext context: Context,
     private val music: YouTubeMusic,
 ) {
+    private val attestation = YouTubeAttestation(context)
     private val cache by lazy {
         SimpleCache(File(context.cacheDir, "yt-audio"), LeastRecentlyUsedCacheEvictor(256L shl 20),
             StandaloneDatabaseProvider(context))
@@ -42,7 +44,7 @@ class YouTubeAudio @Inject constructor(
             .setCacheKeyFactory { "yt:${stream.videoId}:${stream.itag}:${stream.contentLengthBytes}" }
             .setUpstreamDataSourceFactory {
                 when {
-                    stream.sabrBootstrap != null -> SabrSource(music, stream)
+                    stream.sabrBootstrap != null -> SabrSource(music, stream, attestation)
                     stream.requireBoundedRange || stream.useRangeChunks -> RangeSource(http.createDataSource(), stream)
                     else -> http.createDataSource()
                 }
@@ -136,7 +138,11 @@ private class RangeSource(private val http: HttpDataSource, stream: ExtractedStr
 
 /** Media3 reads synchronously on its loader thread; bound SABR read-ahead to one chunk. */
 @UnstableApi
-private class SabrSource(private val music: YouTubeMusic, private val stream: ExtractedStream) : BaseDataSource(true) {
+private class SabrSource(
+    private val music: YouTubeMusic,
+    private val stream: ExtractedStream,
+    private val attestation: YouTubeAttestation,
+) : BaseDataSource(true) {
     private var uri: Uri? = null
     private var chunks: kotlinx.coroutines.channels.ReceiveChannel<ByteArray>? = null
     private var data = ByteArray(0)
@@ -151,7 +157,8 @@ private class SabrSource(private val music: YouTubeMusic, private val stream: Ex
         uri = dataSpec.uri
         skip = dataSpec.position
         remaining = if (dataSpec.length >= 0) dataSpec.length else stream.contentLengthBytes?.minus(skip) ?: -1L
-        chunks = music.sabr(stream).buffer(1).produceIn(CoroutineScope(Dispatchers.IO))
+        chunks = music.verifiedSabr(stream, attestation)
+            .buffer(1).produceIn(CoroutineScope(Dispatchers.IO))
         transferStarted(dataSpec)
         return remaining
     }
