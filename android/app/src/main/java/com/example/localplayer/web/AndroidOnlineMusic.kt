@@ -200,6 +200,15 @@ internal class AndroidOnlineMusic @Inject constructor(
         else if (source == "soundcloud") streams.prepare(source, track(source, id).sourceUrl)
     }
 
+    fun prepareRadio(item: MediaItem) {
+        // The search entry may have been evicted while the radio queue was playing.
+        val uri = item.localConfiguration?.uri ?: return
+        when (uri.pathSegments.firstOrNull()) {
+            "youtube" -> uri.lastPathSegment?.let { prepare("youtube", it) }
+            "soundcloud" -> item.requestMetadata.mediaUri?.let { streams.prepare("soundcloud", it.toString()) }
+        }
+    }
+
     suspend fun youtubeStream(id: String) = youtubeStreams.get(youtubeSession, id)
 
     fun mediaItem(source: String, id: String): MediaItem {

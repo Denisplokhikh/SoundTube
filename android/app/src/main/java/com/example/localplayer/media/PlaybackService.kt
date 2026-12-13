@@ -17,6 +17,8 @@ import com.example.localplayer.core.AppLog
 import com.example.localplayer.MainActivity
 import com.example.localplayer.web.AndroidOnlineMusic
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -39,7 +41,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var audio: YouTubeAudio
     @Inject internal lateinit var sound: com.example.localplayer.sound.SoundRepository
     private val scope = MainScope()
-    @Volatile private var localCrossfade = false
+    @Volatile private var queueCrossfade = false
 
     override fun onCreate() {
         super.onCreate()
@@ -54,7 +56,7 @@ class PlaybackService : MediaSessionService() {
                     .setAudioProcessors(arrayOf(effects.processor()))
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
-                return CrossfadeAudioSink(output) { if (localCrossfade) effects.transitionMs else 0L }
+                return CrossfadeAudioSink(output) { if (queueCrossfade) effects.transitionMs else 0L }
             }
         }
         val sources = OnlineMediaSourceFactory(this, online, audio)
@@ -76,19 +78,48 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(
             object : Player.Listener {
+                private var radioPreparation: Job? = null
+
                 override fun onEvents(player: Player, events: Player.Events) {
-                    if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
-                            Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED) && player.nextMediaItemIndex != C.INDEX_UNSET) {
-                        val next = player.getMediaItemAt(player.nextMediaItemIndex)
-                        if (next.mediaId.startsWith("online:youtube:") && (next.radioSession == null || sound.allowed)) {
-                            online.prepare("youtube", next.mediaId.removePrefix("online:youtube:"))
-                        }
-                    }
-                    if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
-                        localCrossfade = player.mediaItemCount > 1 && player.repeatMode != Player.REPEAT_MODE_ONE &&
+                    val queueChanged = events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+                    )
+                    if (queueChanged) {
+                        queueCrossfade = canCrossfade(
+                            player.mediaItemCount,
+                            player.repeatMode == Player.REPEAT_MODE_ONE,
+                            player.currentMediaItem?.radioSession != null,
+                        ) {
                             (0 until player.mediaItemCount).all {
                                 player.getMediaItemAt(it).localConfiguration?.uri?.scheme == "file"
                             }
+                        }
+                    }
+                    if (!queueChanged && !events.containsAny(
+                            Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
+                            Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                        )) return
+
+                    radioPreparation?.cancel()
+                    val index = player.nextMediaItemIndex
+                    if (index == C.INDEX_UNSET) return
+                    val next = player.getMediaItemAt(index)
+                    if (next.radioSession == null) {
+                        if (queueChanged && next.mediaId.startsWith("online:youtube:")) {
+                            online.prepare("youtube", next.mediaId.removePrefix("online:youtube:"))
+                        }
+                        return
+                    }
+                    if (!player.isPlaying || !next.mediaId.startsWith("online:")) return
+                    radioPreparation = scope.launch {
+                        delay(radioPreparationDelayMs(
+                            player.duration, player.currentPosition, player.playbackParameters.speed,
+                        ))
+                        if (sound.allowed && player.isPlaying && player.nextMediaItemIndex == index &&
+                            player.getMediaItemAt(index) == next) {
+                            online.prepareRadio(next)
+                        }
                     }
                 }
 
