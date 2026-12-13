@@ -213,7 +213,7 @@ svg.filled {
   color: var(--dim);
 }
 
-.titlebar-collapse:hover {
+.titlebar-collapse:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel-2);
   color: var(--text);
 }
@@ -254,7 +254,7 @@ svg.filled {
   cursor: pointer;
 }
 
-.titlebar-now.has-track:hover {
+.titlebar-now.has-track:hover:not(:where(html.mobile.touch-input *)) {
   background: color-mix(in srgb, var(--panel-2) 72%, transparent);
 }
 
@@ -316,12 +316,12 @@ svg.filled {
     color 0.15s ease;
 }
 
-.window-btn:hover {
+.window-btn:hover:not(:where(html.mobile.touch-input *)) {
   background: color-mix(in srgb, var(--panel-2) 82%, transparent);
   color: var(--text);
 }
 
-.window-btn.close:hover {
+.window-btn.close:hover:not(:where(html.mobile.touch-input *)) {
   background: #b8392f;
   color: #fff;
 }
@@ -422,7 +422,7 @@ svg.filled {
   flex-shrink: 0;
 }
 
-.nav-item:hover {
+.nav-item:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel);
   color: var(--text);
 }
@@ -492,7 +492,7 @@ svg.filled {
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-.theme-swatch:hover {
+.theme-swatch:hover:not(:where(html.mobile.touch-input *)) {
   transform: scale(1.18);
 }
 
@@ -545,7 +545,7 @@ svg.filled {
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.side-head button:hover {
+.side-head button:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel-2);
   color: var(--text);
 }
@@ -591,7 +591,7 @@ svg.filled {
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.playlists button:hover {
+.playlists button:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel);
   color: var(--text);
 }
@@ -692,7 +692,7 @@ svg.filled {
   background: transparent;
 }
 
-.topbar .icon-btn:hover {
+.topbar .icon-btn:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel-2);
 }
 
@@ -742,7 +742,7 @@ svg.filled {
   cursor: pointer;
 }
 
-.update-badge:not(:disabled):hover {
+.update-badge:not(:disabled):hover:not(:where(html.mobile.touch-input *)) {
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -837,7 +837,7 @@ svg.filled {
   transition: filter 0.12s ease;
 }
 
-.primary:hover {
+.primary:hover:not(:where(html.mobile.touch-input *)) {
   filter: brightness(1.07);
 }
 
@@ -864,7 +864,7 @@ svg.filled {
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.icon-btn:hover {
+.icon-btn:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel);
   border-color: var(--line-2);
   color: var(--text);
@@ -883,7 +883,7 @@ svg.filled {
   background: transparent;
 }
 
-.icon-btn.small:hover {
+.icon-btn.small:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel-2);
 }
 
@@ -929,7 +929,7 @@ svg.filled {
   contain-intrinsic-size: auto 38px;
 }
 
-.track-row:hover {
+.track-row:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel);
 }
 
@@ -1076,18 +1076,18 @@ svg.filled {
   height: 15px;
 }
 
-.track-row:hover .row-action,
+.track-row:hover:not(:where(html.mobile.touch-input *)) .row-action,
 .track-row:focus-within .row-action,
 .row-action:focus-visible {
   opacity: 1;
 }
 
-.row-action:hover {
+.row-action:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel-2);
   color: var(--text);
 }
 
-.row-action.danger:hover {
+.row-action.danger:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--bad-soft);
   color: var(--bad);
 }
@@ -1149,7 +1149,7 @@ svg.filled {
   text-overflow: ellipsis;
 }
 
-.menu-item:hover {
+.menu-item:hover:not(:where(html.mobile.touch-input *)) {
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
@@ -1162,7 +1162,7 @@ svg.filled {
   color: var(--bad);
 }
 
-.menu-item.danger:hover {
+.menu-item.danger:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--bad-soft);
 }
 
@@ -1289,7 +1289,7 @@ svg.filled {
   cursor: pointer;
 }
 
-.menu-close:hover {
+.menu-close:hover:not(:where(html.mobile.touch-input *)) {
   color: var(--text);
   background: var(--panel);
 }
@@ -1308,7 +1308,7 @@ svg.filled {
   cursor: default;
 }
 
-.menu-sheet .menu-item:disabled:hover {
+.menu-sheet .menu-item:disabled:hover:not(:where(html.mobile.touch-input *)) {
   background: transparent;
 }
 
@@ -1399,7 +1399,7 @@ svg.filled {
   cursor: pointer;
 }
 
-.import button:hover {
+.import button:hover:not(:where(html.mobile.touch-input *)) {
   filter: brightness(1.07);
 }
 
@@ -1494,13 +1494,13 @@ svg.filled {
   font-size: 13px;
 }
 
-.ghost:hover {
+.ghost:hover:not(:where(html.mobile.touch-input *)) {
   color: var(--text);
   border-color: var(--line-2);
   background: var(--panel-2);
 }
 
-.ghost.danger:hover {
+.ghost.danger:hover:not(:where(html.mobile.touch-input *)) {
   color: var(--bad);
   border-color: var(--bad);
 }
@@ -1685,7 +1685,7 @@ svg.filled {
   height: 18px;
 }
 
-.player-buttons .icon-btn:hover {
+.player-buttons .icon-btn:hover:not(:where(html.mobile.touch-input *)) {
   background: transparent;
   color: var(--text);
 }
@@ -1710,7 +1710,7 @@ svg.filled {
   transition: transform 0.1s ease, filter 0.12s ease;
 }
 
-.play-btn:hover {
+.play-btn:hover:not(:where(html.mobile.touch-input *)) {
   transform: scale(1.05);
 }
 
@@ -1794,7 +1794,7 @@ input[type="range"]::-webkit-slider-thumb {
   transition: opacity 0.12s ease;
 }
 
-input[type="range"]:hover::-webkit-slider-thumb,
+input[type="range"]:hover:not(:where(html.mobile.touch-input *))::-webkit-slider-thumb,
 input[type="range"]:focus-visible::-webkit-slider-thumb {
   opacity: 1;
 }
@@ -2048,7 +2048,7 @@ input[type="range"]::-moz-range-thumb {
   background: transparent;
 }
 
-.fs-controls .icon-btn:hover {
+.fs-controls .icon-btn:hover:not(:where(html.mobile.touch-input *)) {
   background: var(--panel-2);
 }
 
@@ -2082,7 +2082,7 @@ input[type="range"]::-moz-range-thumb {
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.fs-pill:hover {
+.fs-pill:hover:not(:where(html.mobile.touch-input *)) {
   background: color-mix(in srgb, var(--panel-2) 78%, var(--line-2));
   border-color: var(--line-2);
 }
@@ -2306,12 +2306,12 @@ input[type="range"]::-moz-range-thumb {
   text-shadow: 0 0 28px var(--glow, var(--accent-soft));
 }
 
-.lyric-line:hover {
+.lyric-line:hover:not(:where(html.mobile.touch-input *)) {
   color: color-mix(in srgb, var(--text) 86%, transparent);
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
-.lyric-line.is-active:hover {
+.lyric-line.is-active:hover:not(:where(html.mobile.touch-input *)) {
   color: var(--text);
 }
 
@@ -2331,7 +2331,7 @@ input[type="range"]::-moz-range-thumb {
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
-.lyric-line:hover .lyric-time,
+.lyric-line:hover:not(:where(html.mobile.touch-input *)) .lyric-time,
 .lyric-line:focus-visible .lyric-time {
   opacity: 0.9;
   transform: translateX(0);
@@ -2485,7 +2485,7 @@ input[type="range"]::-moz-range-thumb {
   transition: opacity 0.12s ease;
 }
 
-.now:hover .now-expand {
+.now:hover:not(:where(html.mobile.touch-input *)) .now-expand {
   opacity: 1;
 }
 
@@ -2664,7 +2664,7 @@ input[type="range"]::-moz-range-thumb {
   transition: color 0.12s ease, background 0.12s ease;
 }
 
-.dialog-close:hover {
+.dialog-close:hover:not(:where(html.mobile.touch-input *)) {
   background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text);
 }
@@ -3387,7 +3387,7 @@ input#crossfade-duration {
 
 .online-row { display: flex; align-items: center; gap: .75rem; margin-block: .35rem; }
 .online-play { flex: 1; min-width: 0; display: flex; align-items: center; gap: .75rem; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; padding: .4rem; }
-.online-play:hover, .online-play.current { background: var(--panel-2); }
+.online-play:hover:not(:where(html.mobile.touch-input *)), .online-play.current { background: var(--panel-2); }
 .online-play img { width: 38px; height: 38px; object-fit: cover; border-radius: 5px; }
 .online-meta { flex: 1; min-width: 0; }
 .online-meta strong, .online-meta small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

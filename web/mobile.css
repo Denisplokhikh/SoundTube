@@ -997,3 +997,112 @@ html.mobile .track-row.current:hover {
   visibility: hidden;
 }
 
+
+/* Android WebView may retain :hover and focus until the next touch. */
+html.mobile.touch-input :is(button, [role="button"], .now, .track-row, a):focus {
+  outline: none !important;
+}
+html.mobile :is(button, .track-row, .now, [role="button"], .cover) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html.mobile :where(button, [role="button"], .track-row) {
+  touch-action: manipulation;
+  transition: scale 165ms ease-out, filter 165ms ease-out, background-color 150ms, color 150ms;
+}
+html.mobile .cover img { -webkit-user-drag: none; }
+html.mobile :is(#player, #expand) { touch-action: pan-x; }
+html.mobile :is(#play, #next, .fs-controls .icon-btn, .fs-pills .icon-btn, #fs-mobile-close, .mnav-item) {
+  min-width: 48px;
+  min-height: 48px;
+}
+html.mobile .now-artist, html.mobile .fs-times { font-size: 13px; color: var(--dim); }
+html.mobile :where(button, .track-row, [role="button"]).pressed {
+  scale: .96;
+  filter: brightness(1.18);
+  transition-duration: 80ms;
+}
+html.mobile :is(.icon-btn, .mnav-item, .fs-mobile-close).pressed {
+  scale: .88;
+  background-color: var(--accent-soft);
+}
+html.mobile .play-btn.pressed { scale: .9; }
+html.mobile #fs-like.pressed { scale: .85; }
+html.mobile .sound-card button.pressed { scale: .97; }
+html.mobile :is(.track-row, .menu-item, #expand).pressed {
+  scale: 1;
+  background-color: var(--accent-soft);
+}
+html.mobile .play-btn:active { transform: none; }
+
+/* Keep both panels intact throughout a drag or a tap transition. */
+html.mobile .fullscreen, html.mobile .fullscreen.is-open { transition: none; }
+html.mobile.player-moving .fullscreen {
+  visibility: visible;
+  transform: none;
+}
+html.mobile.player-moving :is(.player, .fullscreen) {
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+html.mobile.player-moving .player {
+  transition: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.mobile.player-moving .fs-aurora { transition: none; }
+/* Capture a reversing gesture even while the closing dialog is inert. */
+html.mobile.player-moving body { touch-action: none; }
+html.mobile.player-moving body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.mobile :is(button, .track-row, [role="button"]) {
+    transition: none;
+    scale: none !important;
+  }
+}
+
+/* Short screens need room for both the transport and the bottom row. */
+html.mobile .fs-meta h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+html.mobile #fs-profile { max-width: 100%; }
+html.mobile :is(#fs-artist, #fs-album) {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.mobile #fs-artist {
+  display: block;
+}
+html.mobile .fs-pill { min-height: 48px; }
+@media (max-height: 640px) {
+  html.mobile .fs-details, html.mobile .fs-stage { gap: 8px; }
+  html.mobile .fs-meta h2 { font-size: 18px; -webkit-line-clamp: 1; }
+  html.mobile .fs-controls { margin-top: 0; }
+  html.mobile .fullscreen .fs-cover { width: min(32vh, 100%); }
+  html.mobile .fs-album { display: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  html.mobile .fs-stage {
+    flex-direction: row;
+    flex-basis: 720px;
+    width: 100%;
+    gap: 16px;
+  }
+  html.mobile .fullscreen .fs-cover { width: min(48vh, 32%); flex: none; }
+  html.mobile .fs-details { max-width: 420px; }
+  html.mobile .fs-controls { gap: 2px; }
+  html.mobile .fs-pills { gap: 6px; }
+  html.mobile .fs-pill { min-width: 0; }
+}
