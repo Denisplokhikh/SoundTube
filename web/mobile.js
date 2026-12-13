@@ -170,53 +170,24 @@
   const root = document.documentElement;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clamp = n => Math.max(0, Math.min(1, n));
+  const shade = document.createElement("div");
+  shade.className = "player-shade";
+  shade.setAttribute("aria-hidden", "true");
+  player.after(shade);
   let progress = Number(state.fullscreen);
   let motion, drag, frame;
-  const parts = [
-    [".now-cover", ".fs-cover"],
-    [".now-title", "#fs-title"],
-    [".now-artist", "#fs-artist"],
-    ["#play", "#fs-play"],
-  ];
-
   function prepare() {
     if (motion) return;
+    // The mini bar's bottom edge stays flush with the top of the sheet.
+    const distance = player.getBoundingClientRect().bottom;
     root.classList.add("player-moving");
-    const mini = player.getBoundingClientRect();
-    const moves = [];
-    const stacked = fsCover.getBoundingClientRect().bottom <= fsDetails.getBoundingClientRect().top + 1;
-    for (const [from, to] of parts) {
-      const element = fsPlayer.querySelector(to);
-      const a = player.querySelector(from).getBoundingClientRect();
-      const b = element.getBoundingClientRect();
-      if (!a.width || !b.width || !b.height) continue;
-      const text = from.startsWith(".now-") && from !== ".now-cover";
-      const ratio = text ? Math.min(a.height / b.height, a.width / b.width) : a.width / b.width;
-      moves.push({ element, ratio, text,
-        x: a.left - b.left + (text ? 0 : (a.width - b.width) / 2),
-        y: a.top - b.top + (a.height - b.height) / 2 });
-    }
-    // The sheet moves on its own layer. Compensate the children for that
-    // translation so the cover and controls still land on their mini positions.
-    const top = mini.top;
     const layers = [
-      [fsPlayer, p => ({ transform: `translate3d(0,${top * (1 - p)}px,0)` })],
-      [document.querySelector("#mnav"), p => ({
-        transform: `translate3d(0,${mini.height * p}px,0)`, opacity: 1 - p,
-      })],
+      // Cover the list from the bottom up, leaving the navigation visible at rest.
+      [shade, p => ({ transform: `translate3d(0,${100 * (1 - p)}%,0)` })],
+      [player, p => ({ transform: `translate3d(0,${-distance * p}px,0)`, opacity: 1 - p })],
+      [fsPlayer, p => ({ transform: `translate3d(0,${distance * (1 - p)}px,0)`, opacity: p })],
     ];
-    for (const { element, x, y, ratio, text } of moves) {
-      const arc = element === fsCover ? -32 : text ? 14 : 22;
-      layers.push([element, p => {
-        const rest = 1 - p;
-        const gap = stacked ? Math.min(p * 8, 1) * rest : 0;
-        const dy = (y - top) * rest + arc * gap;
-        return {
-          transform: `translate3d(${x * rest}px,${dy}px,0) scale(${1 + (ratio - 1) * rest})`,
-        };
-      }]);
-    }
-    motion = { layers, top, animations: [] };
+    motion = { layers, distance, animations: [] };
   }
 
   function cancelPaint() {
@@ -226,7 +197,6 @@
 
   function paint(value) {
     progress = value;
-    fsPlayer.toggleAttribute("data-revealed", value >= .8);
     for (const [node, sample] of motion.layers) Object.assign(node.style, sample(value));
   }
 
@@ -244,10 +214,10 @@
     progress = Number(state.fullscreen);
     if (!motion) return;
     for (const animation of motion.animations) animation.cancel();
-    for (const [node, sample] of motion.layers) {
-      for (const key of Object.keys(sample(1))) node.style.removeProperty(key);
+    for (const [node] of motion.layers) {
+      node.style.removeProperty("transform");
+      node.style.removeProperty("opacity");
     }
-    fsPlayer.removeAttribute("data-revealed");
     root.classList.remove("player-moving");
     motion = null;
   }
@@ -262,17 +232,13 @@
       return;
     }
     prepare();
-    fsPlayer.toggleAttribute("data-revealed", open);
     const start = progress;
     const duration = Math.max(90, (cancelled ? 175 : open ? 280 : 230) * Math.sqrt(Math.abs(target - start)));
-    // Only the bend in the artwork path needs an intermediate keyframe.
-    const bend = (.125 - start) / (target - start);
-    const offsets = bend > 0 && bend < 1 ? [0, bend, 1] : [0, 1];
     const current = motion;
     current.start = start;
     current.target = target;
     const animations = current.layers.map(([node, sample]) => node.animate(
-      offsets.map(offset => ({ offset, ...sample(start + (target - start) * offset) })),
+      [sample(start), sample(target)],
       { duration, easing: "cubic-bezier(.2,.65,.28,1)", fill: "both" }
     ));
     current.animations = animations;
@@ -306,7 +272,7 @@
       cancelPaint();
       interrupt();
       if (!reduced.matches) prepare();
-      drag.distance = motion?.top || player.getBoundingClientRect().top;
+      drag.distance = motion?.distance || player.getBoundingClientRect().bottom;
       drag.active = true;
       drag.start = progress;
       document.body.setPointerCapture(event.pointerId);

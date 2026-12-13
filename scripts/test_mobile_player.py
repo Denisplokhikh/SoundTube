@@ -48,11 +48,22 @@ def exercise(page):
             arg=opened, timeout=5000)
         assert not errors, errors
 
+    cover_width = page.locator(".fs-cover").evaluate("el => el.offsetWidth")
+    nav_top = page.locator("#mnav").evaluate("el => el.getBoundingClientRect().top")
     touch("Start", 630)
     assert page.locator("#expand.pressed").count() == 1
     touch("Move", 580)
     touch("Move", 490)
-    page.wait_for_function("document.querySelector('.fs-cover').getBoundingClientRect().width > 85")
+    page.wait_for_function("topY => document.querySelector('#player').getBoundingClientRect().bottom < topY - 130",
+                           arg=nav_top, timeout=2000)
+    assert page.evaluate("""([width, nav]) => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        const sheet = document.querySelector('#fullscreen-player');
+        const opacity = Number(getComputedStyle(sheet).opacity);
+        return Math.abs(box('#player').bottom - box('#fullscreen-player').top) < 1 &&
+               Math.abs(box('.fs-cover').width - width) < 1 &&
+               box('#mnav').top === nav && opacity > 0 && opacity < 1;
+    }""", [cover_width, nav_top])
     assert page.evaluate("""() => {
         const box = s => document.querySelector(s).getBoundingClientRect();
         return box('.fs-cover').bottom < box('#fs-title').top &&
