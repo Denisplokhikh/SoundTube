@@ -2507,6 +2507,7 @@ function setFullscreen(open) {
     node.setAttribute("inert", "");
   }
 
+  node.dispatchEvent(new Event("player-visibility"));
   if (isMobileLayout() && !historyLock) {
     const current = history.state || {};
     if (current.fullscreen !== open) {

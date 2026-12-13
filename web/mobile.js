@@ -166,49 +166,183 @@
     closeButton.addEventListener("click", () => setFullscreen(false));
   }
 
-  let touchStartY = 0;
-  let touchDelta = 0;
-  let dragging = false;
+  // Move the existing playback controls. Never clone artwork or playback state.
+  const root = document.documentElement;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const clamp = n => Math.max(0, Math.min(1, n));
+  let progress = Number(state.fullscreen);
+  let motion, drag, frame;
+  const parts = [
+    [".now-cover", ".fs-cover"],
+    [".now-title", "#fs-title"],
+    [".now-artist", "#fs-artist"],
+    ["#play", "#fs-play"],
+  ];
 
-  if (fsPlayer) {
-    fsPlayer.addEventListener(
-      "touchstart",
-      (event) => {
-        if (!isMobile() || event.touches.length !== 1) return;
-        if (!event.target.closest(".fs-cover, .fs-meta, .fs-mobile-close")) return;
-        touchStartY = event.touches[0].clientY;
-        touchDelta = 0;
-        dragging = true;
-        fsPlayer.style.transition = "none";
-      },
-      { passive: true },
-    );
-
-    fsPlayer.addEventListener(
-      "touchmove",
-      (event) => {
-        if (!dragging) return;
-        touchDelta = Math.max(0, event.touches[0].clientY - touchStartY);
-        fsPlayer.style.transform = `translateY(${touchDelta}px)`;
-      },
-      { passive: true },
-    );
-
-    const finishDrag = (event) => {
-      if (!dragging) return;
-      dragging = false;
-      fsPlayer.style.transition = "";
-      if (event.type === "touchend" && touchDelta > 90) {
-        setFullscreen(false);
-      } else {
-        fsPlayer.style.transform = "";
-      }
-      touchDelta = 0;
-    };
-
-    fsPlayer.addEventListener("touchend", finishDrag);
-    fsPlayer.addEventListener("touchcancel", finishDrag);
+  function prepare() {
+    if (motion) return;
+    root.classList.add("player-moving");
+    const mini = player.getBoundingClientRect();
+    const height = fsPlayer.getBoundingClientRect().height;
+    const moves = [];
+    const stacked = fsCover.getBoundingClientRect().bottom <= fsDetails.getBoundingClientRect().top + 1;
+    for (const [from, to] of parts) {
+      const element = fsPlayer.querySelector(to);
+      const a = player.querySelector(from).getBoundingClientRect();
+      const b = element.getBoundingClientRect();
+      if (!a.width || !b.width || !b.height) continue;
+      const text = from.startsWith(".now-") && from !== ".now-cover";
+      const ratio = text ? Math.min(a.height / b.height, a.width / b.width) : a.width / b.width;
+      moves.push({ element, ratio, text,
+        x: a.left - b.left + (text ? 0 : (a.width - b.width) / 2),
+        y: a.top - b.top + (a.height - b.height) / 2 });
+    }
+    motion = { moves, stacked, top: mini.top, bottom: height - mini.bottom };
   }
+
+  function paint(value) {
+    progress = clamp(value);
+    const rest = 1 - progress;
+    const { moves, top, bottom } = motion;
+    fsPlayer.style.clipPath = `inset(${top * rest}px 0 ${bottom * rest}px 0)`;
+    // Lift the growing artwork first so it clears the title on portrait screens.
+    const gap = motion.stacked ? Math.min(progress * 8, 1) * rest : 0;
+    for (const { element, x, y, ratio, text } of moves) {
+      const arc = element === fsCover ? -32 : text ? 14 : 22;
+      element.style.transform = `translate3d(${x * rest}px,${y * rest + arc * gap}px,0) scale(${1 + (ratio - 1) * rest})`;
+    }
+    root.style.setProperty("--reveal", progress);
+    root.style.setProperty("--controls", clamp((progress - .6) / .4));
+  }
+
+  function resetMotion() {
+    cancelAnimationFrame(frame);
+    drag = null;
+    progress = Number(state.fullscreen);
+    if (!motion) return;
+    for (const { element } of motion.moves) element.style.removeProperty("transform");
+    fsPlayer.style.removeProperty("clip-path");
+    root.classList.remove("player-moving");
+    root.style.removeProperty("--controls");
+    root.style.removeProperty("--reveal");
+    motion = null;
+  }
+
+  function settle(open, cancelled = false) {
+    cancelAnimationFrame(frame);
+    drag = null;
+    const target = Number(open);
+    if (!isMobile() || reduced.matches || !player.offsetHeight || progress === target) {
+      resetMotion();
+      return;
+    }
+    prepare();
+    const start = progress;
+    const duration = (cancelled ? 240 : open ? 360 : 300) * Math.sqrt(Math.abs(target - start));
+    const time = performance.now();
+    function tick(now) {
+      const t = clamp((now - time) / duration);
+      if (t === 1) return resetMotion();
+      paint(target + (start - target) * (1 - t) ** 3 * (1 + 2 * t));
+      frame = requestAnimationFrame(tick);
+    }
+    paint(start);
+    frame = requestAnimationFrame(tick);
+  }
+
+  fsPlayer.addEventListener("player-visibility", () => settle(state.fullscreen));
+  window.addEventListener("resize", resetMotion);
+  window.addEventListener("blur", resetMotion);
+  reduced.addEventListener?.("change", resetMotion);
+
+  function startDrag(event) {
+    if (!isMobile() || event.pointerType === "mouse" || !event.isPrimary) return;
+    if (!motion && !event.target.closest("#player, #fullscreen-player")) return;
+    if (!player.offsetHeight) return;
+    if (event.target.closest("input, .fs-lyrics, button:not(#expand, #fs-mobile-close)")) return;
+    if (!motion && !event.target.closest("#player") &&
+        !event.target.closest(".fs-cover,.fs-meta,.fs-mobile-close")) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
+      last: event.clientY, time: event.timeStamp, speed: 0, active: false };
+  }
+  document.body.addEventListener("pointerdown", startDrag);
+  document.addEventListener("pointermove", event => {
+    if (drag?.id !== event.pointerId) return;
+    const dy = drag.y - event.clientY;
+    if (!drag.active) {
+      if (Math.hypot(dy, drag.x - event.clientX) < 8) return;
+      if (Math.abs(dy) < Math.abs(drag.x - event.clientX)) { drag = null; return; }
+      cancelAnimationFrame(frame);
+      if (!reduced.matches) prepare();
+      drag.distance = motion?.top || player.getBoundingClientRect().top;
+      drag.active = true;
+      drag.start = progress;
+      document.body.setPointerCapture(event.pointerId);
+    }
+    const dt = event.timeStamp - drag.time;
+    if (dt > 0) drag.speed = (drag.last - event.clientY) * 1000 / dt;
+    drag.last = event.clientY;
+    drag.time = event.timeStamp;
+    const next = clamp(drag.start + dy / Math.max(1, drag.distance));
+    drag.next = next;
+    cancelAnimationFrame(frame);
+    if (motion) frame = requestAnimationFrame(() => paint(next));
+  });
+
+  function finishDrag(event) {
+    if (drag?.id !== event.pointerId) return;
+    const gesture = drag;
+    drag = null;
+    if (!gesture.active) return;
+    cancelAnimationFrame(frame);
+    if (motion) paint(gesture.next);
+    const speed = event.timeStamp - gesture.time < 90 ? gesture.speed : 0;
+    const open = event.type !== "pointerup" ? state.fullscreen :
+      Math.abs(speed) >= 650 ? speed > 0 : gesture.next >= (state.fullscreen ? .6 : .4);
+    if (open !== state.fullscreen) setFullscreen(open);
+    else settle(open, true);
+  }
+  for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, finishDrag);
+
+  // Delegate to the innermost action, including dynamically rendered rows.
+  let press, releaseTimer;
+  function release() {
+    clearTimeout(releaseTimer);
+    if (press) press.node.classList.remove("pressed");
+    press = null;
+  }
+  document.addEventListener("pointerdown", e => {
+    release();
+    root.classList.toggle("touch-input", e.pointerType !== "mouse");
+    if (!isMobile() || !e.isPrimary || e.button !== 0) return;
+    const node = e.target.closest("button, .track-row, [role=button], .menu-item");
+    if (!node || node.matches(":disabled, [aria-disabled=true]")) return;
+    press = { node, x: e.clientX, y: e.clientY, time: performance.now() };
+    node.classList.add("pressed");
+  }, true);
+  document.addEventListener("pointermove", e => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 8) release();
+  }, true);
+  document.addEventListener("keydown", e => {
+    if (!e.target.matches("input, textarea, [contenteditable]")) root.classList.remove("touch-input");
+  }, true);
+  window.addEventListener("blur", release);
+  window.addEventListener("pointerup", () => {
+    if (!press) return;
+    const remaining = 80 - (performance.now() - press.time);
+    if (remaining > 0) releaseTimer = setTimeout(release, remaining);
+    else release();
+  }, true);
+  for (const name of ["pointercancel", "scroll", "visibilitychange"])
+    window.addEventListener(name, release, true);
+  document.addEventListener("click", e => {
+    if (!isMobile() || reduced.matches) return;
+    const button = e.target.closest("#fs-like, #play, #fs-play");
+    if (!button) return;
+    for (const svg of button.querySelectorAll("svg")) {
+      svg.animate({ transform: ["scale(.85)", "scale(1.15)", "scale(1)"] }, 230);
+    }
+  }, true);
 
   /* ---------- связь с ПК ---------- */
 
