@@ -1038,16 +1038,6 @@ html.mobile .play-btn:active { transform: none; }
 
 /* Keep both panels intact throughout a drag or a tap transition. */
 html.mobile .fullscreen, html.mobile .fullscreen.is-open { transition: none; }
-.player-shade { display: none; }
-html.mobile.player-moving .player-shade {
-  display: block;
-  position: fixed;
-  inset: 0;
-  z-index: 66;
-  background: #000;
-  pointer-events: none;
-  will-change: transform;
-}
 html.mobile.player-moving .fullscreen {
   visibility: visible;
   transform: none;

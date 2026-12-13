@@ -170,29 +170,21 @@
   const root = document.documentElement;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clamp = n => Math.max(0, Math.min(1, n));
-  const shade = document.createElement("div");
-  shade.className = "player-shade";
-  shade.setAttribute("aria-hidden", "true");
-  player.after(shade);
+  // Fade only while the sheet crosses the navigation bar.
+  const fadeEnd = .16;
+  let releaseSpeed = null;
   let progress = Number(state.fullscreen);
-  let motion, drag, frame;
+  let motion, drag;
   function prepare() {
     if (motion) return;
     // The mini bar's bottom edge stays flush with the top of the sheet.
     const distance = player.getBoundingClientRect().bottom;
     root.classList.add("player-moving");
     const layers = [
-      // Cover the list from the bottom up, leaving the navigation visible at rest.
-      [shade, p => ({ transform: `translate3d(0,${100 * (1 - p)}%,0)` })],
       [player, p => ({ transform: `translate3d(0,${-distance * p}px,0)`, opacity: 1 - p })],
-      [fsPlayer, p => ({ transform: `translate3d(0,${distance * (1 - p)}px,0)`, opacity: p })],
+      [fsPlayer, p => ({ transform: `translate3d(0,${distance * (1 - p)}px,0)`, opacity: clamp(p / fadeEnd) })],
     ];
     motion = { layers, distance, animations: [] };
-  }
-
-  function cancelPaint() {
-    cancelAnimationFrame(frame);
-    frame = 0;
   }
 
   function paint(value) {
@@ -209,7 +201,6 @@
   }
 
   function resetMotion() {
-    cancelPaint();
     drag = null;
     progress = Number(state.fullscreen);
     if (!motion) return;
@@ -222,8 +213,7 @@
     motion = null;
   }
 
-  function settle(open, cancelled = false) {
-    cancelPaint();
+  function settle(open, speed = null) {
     drag = null;
     interrupt();
     const target = Number(open);
@@ -233,21 +223,33 @@
     }
     prepare();
     const start = progress;
-    const duration = Math.max(90, (cancelled ? 175 : open ? 280 : 230) * Math.sqrt(Math.abs(target - start)));
+    const remaining = Math.abs(target - start);
+    const duration = Math.max(100, (open ? 320 : 285) * Math.sqrt(remaining));
+    // The initial slope of a cubic Bezier is y1/x1. Match the velocity
+    // along the remaining path, including a release from a standstill.
+    const velocity = (open ? 1 : -1) * speed;
+    const slope = speed === null ? 1.65 :
+      Math.max(0, Math.min(3.5, velocity * duration / (1000 * motion.distance * remaining)));
+    const easing = `cubic-bezier(.25,${.25 * slope},.35,1)`;
     const current = motion;
     current.start = start;
     current.target = target;
-    const animations = current.layers.map(([node, sample]) => node.animate(
-      [sample(start), sample(target)],
-      { duration, easing: "cubic-bezier(.2,.65,.28,1)", fill: "both" }
-    ));
+    const animations = current.layers.map(([node, sample]) => {
+      const frames = [sample(start)];
+      const offset = (fadeEnd - start) / (target - start);
+      if (node === fsPlayer && offset > 0 && offset < 1) {
+        frames.push({ ...sample(fadeEnd), offset });
+      }
+      frames.push(sample(target));
+      return node.animate(frames, { duration, easing, fill: "both" });
+    });
     current.animations = animations;
     animations[0].onfinish = () => {
       if (motion?.animations === animations) resetMotion();
     };
   }
 
-  fsPlayer.addEventListener("player-visibility", () => settle(state.fullscreen));
+  fsPlayer.addEventListener("player-visibility", () => settle(state.fullscreen, releaseSpeed));
   window.addEventListener("resize", resetMotion);
   window.addEventListener("blur", resetMotion);
   reduced.addEventListener?.("change", resetMotion);
@@ -260,7 +262,7 @@
     if (!motion && !event.target.closest("#player") &&
         !event.target.closest(".fs-cover,.fs-meta,.fs-mobile-close")) return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
-      last: event.clientY, time: event.timeStamp, speed: 0, active: false };
+      samples: [event], active: false };
   }
   document.body.addEventListener("pointerdown", startDrag);
   document.addEventListener("pointermove", event => {
@@ -269,7 +271,6 @@
     if (!drag.active) {
       if (Math.hypot(dy, drag.x - event.clientX) < 8) return;
       if (Math.abs(dy) < Math.abs(drag.x - event.clientX)) { drag = null; return; }
-      cancelPaint();
       interrupt();
       if (!reduced.matches) prepare();
       drag.distance = motion?.distance || player.getBoundingClientRect().bottom;
@@ -277,17 +278,16 @@
       drag.start = progress;
       document.body.setPointerCapture(event.pointerId);
     }
-    const dt = event.timeStamp - drag.time;
-    if (dt > 0) drag.speed = (drag.last - event.clientY) * 1000 / dt;
-    drag.last = event.clientY;
-    drag.time = event.timeStamp;
+    // Average recent motion so one noisy final event cannot flip the outcome.
+    drag.samples.push(event);
+    while (drag.samples.length > 2 && event.timeStamp - drag.samples[0].timeStamp > 75) {
+      drag.samples.shift();
+    }
     const next = clamp(drag.start + dy / Math.max(1, drag.distance));
     drag.next = next;
-    // Coalesce input without repeatedly cancelling an imminent frame.
-    if (motion && !frame) frame = requestAnimationFrame(() => {
-      frame = 0;
-      if (drag?.active) paint(drag.next);
-    });
+    // Write both transforms in the input task, including the frame that
+    // makes the sheet visible. No layout reads occur between moves.
+    if (motion) paint(next);
   });
 
   function finishDrag(event) {
@@ -295,13 +295,20 @@
     const gesture = drag;
     drag = null;
     if (!gesture.active) return;
-    cancelPaint();
-    if (motion) paint(gesture.next);
-    const speed = event.timeStamp - gesture.time < 90 ? gesture.speed : 0;
+    const first = gesture.samples[0];
+    const last = gesture.samples[gesture.samples.length - 1];
+    const elapsed = Math.max(1, last.timeStamp - first.timeStamp);
+    const decay = clamp(1 - (event.timeStamp - last.timeStamp) / 85);
+    const speed = event.type === "pointerup" ?
+      (first.clientY - last.clientY) * 1000 / elapsed * decay : 0;
     const open = event.type !== "pointerup" ? state.fullscreen :
       Math.abs(speed) >= 650 ? speed > 0 : gesture.next >= (state.fullscreen ? .6 : .4);
-    if (open !== state.fullscreen) setFullscreen(open);
-    else settle(open, true);
+    if (open === state.fullscreen) settle(open, speed);
+    else {
+      releaseSpeed = speed;
+      try { setFullscreen(open); }
+      finally { releaseSpeed = null; }
+    }
   }
   for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, finishDrag);
 

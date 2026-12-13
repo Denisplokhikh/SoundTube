@@ -33,6 +33,13 @@ def exercise(page):
         document.documentElement.classList.add("has-track");
         updateNowPlaying(track);
     }""")
+    # Observe the animation in the release task, before history events run.
+    page.evaluate("""() => {
+        window.addEventListener('pointerup', () => {
+            const anim = document.querySelector('#fullscreen-player').getAnimations()[0];
+            window.releaseCurve = anim?.effect.getTiming().easing;
+        });
+    }""")
     session = page.context.new_cdp_session(page)
 
     def touch(kind, y=None):
@@ -62,7 +69,7 @@ def exercise(page):
         const opacity = Number(getComputedStyle(sheet).opacity);
         return Math.abs(box('#player').bottom - box('#fullscreen-player').top) < 1 &&
                Math.abs(box('.fs-cover').width - width) < 1 &&
-               box('#mnav').top === nav && opacity > 0 && opacity < 1;
+               box('#mnav').top === nav && opacity === 1;
     }""", [cover_width, nav_top])
     assert page.evaluate("""() => {
         const box = s => document.querySelector(s).getBoundingClientRect();
@@ -71,6 +78,7 @@ def exercise(page):
     }""")
     page.wait_for_timeout(150)  # Release at rest, below the distance threshold.
     touch("End")
+    assert page.evaluate("window.releaseCurve").startswith("cubic-bezier(0.25, 0,")
     check(False)
     touch("Start", 630)
     touch("Move", 500)
@@ -86,6 +94,7 @@ def exercise(page):
     touch("Move", 480)
     touch("Move", 600)
     touch("End")
+    assert page.evaluate("Boolean(window.releaseCurve)")
     check(False)
     page.touchscreen.tap(80, 630)
     check(True)

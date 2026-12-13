@@ -2477,10 +2477,7 @@ function setFullscreen(open) {
   if (state.fullscreen === open) return;
 
   // Закрытие жестом/кнопкой должно «съесть» историю, а не добавить новую.
-  if (!open && isMobileLayout() && !historyLock && history.state?.fullscreen) {
-    history.back();
-    return;
-  }
+  const popPlayer = !open && isMobileLayout() && !historyLock && history.state?.fullscreen;
 
   state.fullscreen = open;
 
@@ -2511,7 +2508,9 @@ function setFullscreen(open) {
   }
 
   node.dispatchEvent(new Event("player-visibility"));
-  if (isMobileLayout() && !historyLock) {
+  // Start closing in the release frame. popstate sees the already closed player.
+  if (popPlayer) history.back();
+  else if (isMobileLayout() && !historyLock) {
     const current = history.state || {};
     if (current.fullscreen !== open) {
       history.pushState({ view: state.view, fullscreen: open }, "");
