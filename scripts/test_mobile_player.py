@@ -52,7 +52,7 @@ def exercise(page):
     assert page.locator("#expand.pressed").count() == 1
     touch("Move", 580)
     touch("Move", 490)
-    page.wait_for_function("parseFloat(document.documentElement.style.getPropertyValue('--reveal')) > .2")
+    page.wait_for_function("document.querySelector('.fs-cover').getBoundingClientRect().width > 85")
     assert page.evaluate("""() => {
         const box = s => document.querySelector(s).getBoundingClientRect();
         return box('.fs-cover').bottom < box('#fs-title').top &&

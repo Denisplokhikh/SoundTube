@@ -2220,8 +2220,10 @@ async function refreshVisualPalette(track) {
 
   if (android) {
     // Let the transition finish before decoding and sampling an uncached cover.
-    await new Promise((resolve) => setTimeout(resolve, 180));
-    if (token !== vis.paletteToken || !state.fullscreen) return;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 160));
+      if (token !== vis.paletteToken || !state.fullscreen) return;
+    } while (document.documentElement.classList.contains("player-moving"));
   }
 
   let tones = null;
@@ -2402,6 +2404,7 @@ function ambientTick(now) {
 function visualTick(now) {
   vis.raf = requestAnimationFrame(visualTick);
 
+  if (document.documentElement.classList.contains("player-moving")) return;
   if (now - vis.updatedAt >= 40) {
     vis.updatedAt = now;
     updateAudioLevels();

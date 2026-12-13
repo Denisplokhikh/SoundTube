@@ -1036,7 +1036,7 @@ html.mobile :is(.track-row, .menu-item, #expand).pressed {
 }
 html.mobile .play-btn:active { transform: none; }
 
-/* Keep both end states measurable while the sheet is clipped to the mini bar. */
+/* Measure the full layout once before the compositor takes over. */
 html.mobile .fullscreen, html.mobile .fullscreen.is-open { transition: none; }
 html.mobile.player-moving .fullscreen {
   visibility: visible;
@@ -1053,31 +1053,36 @@ html.mobile.player-moving body::after {
   z-index: 71;
 }
 html.mobile.player-moving .player { opacity: 0; }
-html.mobile.player-moving .shell {
-  transform: scale(calc(1 - .03 * var(--reveal)));
-  opacity: calc(1 - .25 * var(--reveal));
-}
 html.mobile.player-moving .mnav {
-  transform: translateY(calc(20px * var(--reveal)));
-  opacity: calc(1 - var(--reveal));
+  z-index: 71;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
 }
+html.mobile.player-moving .fullscreen { will-change: transform; }
+html.mobile.player-moving .fs-aurora { transition: none; }
 html.mobile.player-moving .fullscreen :is(.fs-cover, #fs-title, #fs-artist, #fs-play) {
   transition: none;
   will-change: transform;
 }
 html.mobile.player-moving :is(#fs-title, #fs-artist) { transform-origin: left center; }
-html.mobile.player-moving .fs-aurora { opacity: var(--reveal); }
-html.mobile.player-moving :is(.fs-progress, .fs-pills, #fs-avatar, #fs-album,
+
+html.mobile.player-moving .fullscreen[data-revealed] {
+  --controls-opacity: 1;
+  --controls-delay: 85ms;
+}
+html.mobile.player-moving .fullscreen :is(.fs-progress, .fs-pills, #fs-avatar, #fs-album,
   #fs-sound, .fs-mobile-close, .fs-controls > :not(#fs-play)) {
-  opacity: var(--controls);
+  opacity: var(--controls-opacity, 0);
+  transition: opacity 100ms ease-out var(--controls-delay, 0s);
   pointer-events: none;
 }
 html.mobile.player-moving .fullscreen.has-lyrics .fs-cover {
-  opacity: calc(1 - var(--controls));
+  opacity: calc(1 - var(--controls-opacity, 0));
 }
 html.mobile.player-moving .fullscreen.has-lyrics .fs-stage > .fs-lyrics {
   animation: none;
-  opacity: var(--controls);
+  opacity: var(--controls-opacity, 0);
 }
 @media (prefers-reduced-motion: reduce) {
   html.mobile :is(button, .track-row, [role="button"]) {

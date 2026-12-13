@@ -183,7 +183,6 @@
     if (motion) return;
     root.classList.add("player-moving");
     const mini = player.getBoundingClientRect();
-    const height = fsPlayer.getBoundingClientRect().height;
     const moves = [];
     const stacked = fsCover.getBoundingClientRect().bottom <= fsDetails.getBoundingClientRect().top + 1;
     for (const [from, to] of parts) {
@@ -197,57 +196,89 @@
         x: a.left - b.left + (text ? 0 : (a.width - b.width) / 2),
         y: a.top - b.top + (a.height - b.height) / 2 });
     }
-    motion = { moves, stacked, top: mini.top, bottom: height - mini.bottom };
+    // The sheet moves on its own layer. Compensate the children for that
+    // translation so the cover and controls still land on their mini positions.
+    const top = mini.top;
+    const layers = [
+      [fsPlayer, p => ({ transform: `translate3d(0,${top * (1 - p)}px,0)` })],
+      [document.querySelector("#mnav"), p => ({
+        transform: `translate3d(0,${mini.height * p}px,0)`, opacity: 1 - p,
+      })],
+    ];
+    for (const { element, x, y, ratio, text } of moves) {
+      const arc = element === fsCover ? -32 : text ? 14 : 22;
+      layers.push([element, p => {
+        const rest = 1 - p;
+        const gap = stacked ? Math.min(p * 8, 1) * rest : 0;
+        const dy = (y - top) * rest + arc * gap;
+        return {
+          transform: `translate3d(${x * rest}px,${dy}px,0) scale(${1 + (ratio - 1) * rest})`,
+        };
+      }]);
+    }
+    motion = { layers, top, animations: [] };
+  }
+
+  function cancelPaint() {
+    cancelAnimationFrame(frame);
+    frame = 0;
   }
 
   function paint(value) {
-    progress = clamp(value);
-    const rest = 1 - progress;
-    const { moves, top, bottom } = motion;
-    fsPlayer.style.clipPath = `inset(${top * rest}px 0 ${bottom * rest}px 0)`;
-    // Lift the growing artwork first so it clears the title on portrait screens.
-    const gap = motion.stacked ? Math.min(progress * 8, 1) * rest : 0;
-    for (const { element, x, y, ratio, text } of moves) {
-      const arc = element === fsCover ? -32 : text ? 14 : 22;
-      element.style.transform = `translate3d(${x * rest}px,${y * rest + arc * gap}px,0) scale(${1 + (ratio - 1) * rest})`;
-    }
-    root.style.setProperty("--reveal", progress);
-    root.style.setProperty("--controls", clamp((progress - .6) / .4));
+    progress = value;
+    fsPlayer.toggleAttribute("data-revealed", value >= .8);
+    for (const [node, sample] of motion.layers) Object.assign(node.style, sample(value));
+  }
+
+  function interrupt() {
+    if (!motion?.animations.length) return;
+    const fraction = motion.animations[0].effect.getComputedTiming().progress ?? 0;
+    paint(motion.start + (motion.target - motion.start) * fraction);
+    for (const animation of motion.animations) animation.cancel();
+    motion.animations = [];
   }
 
   function resetMotion() {
-    cancelAnimationFrame(frame);
+    cancelPaint();
     drag = null;
     progress = Number(state.fullscreen);
     if (!motion) return;
-    for (const { element } of motion.moves) element.style.removeProperty("transform");
-    fsPlayer.style.removeProperty("clip-path");
+    for (const animation of motion.animations) animation.cancel();
+    for (const [node, sample] of motion.layers) {
+      for (const key of Object.keys(sample(1))) node.style.removeProperty(key);
+    }
+    fsPlayer.removeAttribute("data-revealed");
     root.classList.remove("player-moving");
-    root.style.removeProperty("--controls");
-    root.style.removeProperty("--reveal");
     motion = null;
   }
 
   function settle(open, cancelled = false) {
-    cancelAnimationFrame(frame);
+    cancelPaint();
     drag = null;
+    interrupt();
     const target = Number(open);
     if (!isMobile() || reduced.matches || !player.offsetHeight || progress === target) {
       resetMotion();
       return;
     }
     prepare();
+    fsPlayer.toggleAttribute("data-revealed", open);
     const start = progress;
-    const duration = (cancelled ? 240 : open ? 360 : 300) * Math.sqrt(Math.abs(target - start));
-    const time = performance.now();
-    function tick(now) {
-      const t = clamp((now - time) / duration);
-      if (t === 1) return resetMotion();
-      paint(target + (start - target) * (1 - t) ** 3 * (1 + 2 * t));
-      frame = requestAnimationFrame(tick);
-    }
-    paint(start);
-    frame = requestAnimationFrame(tick);
+    const duration = Math.max(90, (cancelled ? 175 : open ? 280 : 230) * Math.sqrt(Math.abs(target - start)));
+    // Only the bend in the artwork path needs an intermediate keyframe.
+    const bend = (.125 - start) / (target - start);
+    const offsets = bend > 0 && bend < 1 ? [0, bend, 1] : [0, 1];
+    const current = motion;
+    current.start = start;
+    current.target = target;
+    const animations = current.layers.map(([node, sample]) => node.animate(
+      offsets.map(offset => ({ offset, ...sample(start + (target - start) * offset) })),
+      { duration, easing: "cubic-bezier(.2,.65,.28,1)", fill: "both" }
+    ));
+    current.animations = animations;
+    animations[0].onfinish = () => {
+      if (motion?.animations === animations) resetMotion();
+    };
   }
 
   fsPlayer.addEventListener("player-visibility", () => settle(state.fullscreen));
@@ -272,7 +303,8 @@
     if (!drag.active) {
       if (Math.hypot(dy, drag.x - event.clientX) < 8) return;
       if (Math.abs(dy) < Math.abs(drag.x - event.clientX)) { drag = null; return; }
-      cancelAnimationFrame(frame);
+      cancelPaint();
+      interrupt();
       if (!reduced.matches) prepare();
       drag.distance = motion?.top || player.getBoundingClientRect().top;
       drag.active = true;
@@ -285,8 +317,11 @@
     drag.time = event.timeStamp;
     const next = clamp(drag.start + dy / Math.max(1, drag.distance));
     drag.next = next;
-    cancelAnimationFrame(frame);
-    if (motion) frame = requestAnimationFrame(() => paint(next));
+    // Coalesce input without repeatedly cancelling an imminent frame.
+    if (motion && !frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (drag?.active) paint(drag.next);
+    });
   });
 
   function finishDrag(event) {
@@ -294,7 +329,7 @@
     const gesture = drag;
     drag = null;
     if (!gesture.active) return;
-    cancelAnimationFrame(frame);
+    cancelPaint();
     if (motion) paint(gesture.next);
     const speed = event.timeStamp - gesture.time < 90 ? gesture.speed : 0;
     const open = event.type !== "pointerup" ? state.fullscreen :
