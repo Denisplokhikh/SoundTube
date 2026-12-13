@@ -152,7 +152,7 @@ internal class AndroidWebApi @Inject constructor(
             "recommendations" -> when (id) {
                 "feedback" -> {
                     if (method == "DELETE") sound.clear(true)
-                    else sound.rate(body.getString("id"), body.getInt("rating"))
+                    else sound.rate(body.getString("id"), body.getInt("rating"), body.optBoolean("heart"))
                     null
                 }
                 "hidden" -> hidden()
@@ -203,7 +203,10 @@ internal class AndroidWebApi @Inject constructor(
                 val identifier = parts.getOrNull(3).orEmpty()
                 when (parts.getOrNull(4)) {
                     "prepare" -> { online.prepare(source, identifier); null }
-                    "lyrics" -> lyricResponse(lyrics.load(online.track(source, identifier), uri.getQueryParameter("refresh") == "true"))
+                    "lyrics" -> {
+                        sound.lookup("online:$source:$identifier")
+                        lyricResponse(lyrics.load(online.track(source, identifier), uri.getQueryParameter("refresh") == "true"))
+                    }
                     else -> error("Unknown online operation")
                 }
             }
@@ -222,7 +225,10 @@ internal class AndroidWebApi @Inject constructor(
     }
 
     private suspend fun libraryResponse() = withContext(Dispatchers.IO) {
-        val entries = tracks.findDownloaded().map(::libraryEntry)
+        val imported = sound.youtubeLibrary.snapshot.songs
+        val local = tracks.findDownloaded().associateBy { it.id }
+        val entries = local.values.map { libraryEntry(it).put("inYoutube", it.id in imported) } +
+            imported.values.filterNot { it.key in local }.map { soundRow(it).put("inYoutube", true).put("size", 0) }
         JSONObject().put("root", "SoundTube").put("total", entries.size)
             .put("total_size", files.librarySize()).put("entries", JSONArray(entries))
     }
@@ -245,6 +251,12 @@ internal class AndroidWebApi @Inject constructor(
             .put("extension", file?.extension ?: "m4a")
     }
 
+    private fun youtubePlaylist(key: String, list: com.example.localplayer.sound.YouTubeList): JSONObject {
+        return JSONObject().put("id", "sys:yt:$key").put("name", list.name)
+            .put("covers", JSONArray(list.tracks.mapNotNull { it.artwork }.distinct().take(4)))
+            .put("system", true).put("track_count", list.tracks.size).put("missing", 0)
+    }
+
     private suspend fun playlistRequest(
         method: String, id: String?, section: String?, uri: Uri, body: JSONObject,
     ): Any? = withContext(Dispatchers.IO) {
@@ -254,8 +266,17 @@ internal class AndroidWebApi @Inject constructor(
                 return@withContext playlistDetail(created.id)
             }
             val result = JSONArray().put(likedPlaylist(false))
+            for ((key, list) in sound.youtubeLibrary.snapshot.lists) if (key != "LM") result.put(youtubePlaylist(key, list))
             for (playlist in playlists.findAll()) result.put(playlistDetail(playlist.id, false))
             return@withContext result
+        }
+        if (id.startsWith("sys:yt:")) {
+            require(method == "GET" && section == null)
+            val key = id.removePrefix("sys:yt:")
+            val list = requireNotNull(sound.youtubeLibrary.snapshot.lists[key])
+            val local = tracks.findDownloaded().associateBy { it.id }
+            val entries = list.tracks.map { local[it.key]?.let(::libraryEntry) ?: soundRow(it) }
+            return@withContext youtubePlaylist(key, list).put("entries", JSONArray(entries))
         }
         if (id == "sys:liked") {
             require(method == "GET" && section == null) { "This playlist is managed by likes" }
@@ -313,6 +334,7 @@ internal class AndroidWebApi @Inject constructor(
         return JSONObject().put("id", id).put("name", playlist.name).put("track_count", rows.size)
             .put("system", id.startsWith("sys:"))
             .put("cover_path", rows.firstOrNull { it.track.thumbnailPath != null }?.track?.id)
+            .put("covers", JSONArray(rows.take(4).map { "/api/artwork?path=${Uri.encode(it.track.id)}&v=2" }))
             .apply {
                 if (includeTracks) put("entries", JSONArray(entries)).put("missing", rows.size - entries.size)
             }
@@ -386,9 +408,10 @@ internal class AndroidWebApi @Inject constructor(
 
     private suspend fun home() = withContext(Dispatchers.IO) {
         val mix = sound.mix()
-        val ratings = sound.dao.ratings()
+        val ratings = sound.ratings()
         val votes = JSONObject()
         for (vote in ratings) votes.put(vote.key, vote.rating)
+        for (track in sound.youtubeLibrary.snapshot.likes) votes.put(track.mediaId, votes.optInt(track.key))
         for (track in sound.dao.online()) if (votes.has(track.key)) {
             votes.put(track.mediaId, votes.getInt(track.key))
         }
@@ -450,6 +473,14 @@ internal class AndroidWebApi @Inject constructor(
             "stop" -> { playRequest++; player.stop() }
             "next" -> player.next()
             "previous" -> player.previous()
+            "queue-item" -> {
+                val index = body.getInt("index")
+                require(player.state.value.queue.getOrNull(index)?.trackId == body.getString("id")) {
+                    "Queue changed"
+                }
+                player.seekToIndex(index)
+                player.setPlaying(true)
+            }
             "seek" -> player.seekTo(body.getLong("position"))
             "volume" -> effects.setVolume(body.getDouble("value").toFloat())
             "crossfade" -> effects.configureTransition(body.getInt("seconds"))

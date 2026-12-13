@@ -16,6 +16,43 @@ class MixTest {
         ratings: List<Feedback> = emptyList(),
     ) = Mix(tracks, plays, ratings, emptyList(), now, Random(5))
 
+    @Test fun importedLikesSeedFirstPlayWithoutOverwritingLocalFeedback() {
+        val tracks = listOf(song(1, true), song(2, true), song(3, true))
+        val library = YouTubeSnapshot(mapOf("LM" to YouTubeList("", tracks.take(2))))
+        val ratings = library.ratings(listOf(Feedback("2", -1, now)))
+        val mix = Mix(tracks, emptyList(), ratings, emptyList(), now, Random(5))
+        assertEquals(listOf(song(1, true)), mix.seeds)
+        assertEquals("1", mix.next(1, MixMode.BALANCED, emptyList(), null).single().key)
+        assertEquals(listOf(song(1, true)), mix.sections.getValue("liked"))
+        assertFalse(mix.sections.getValue("personal").any { it.key == "2" })
+    }
+
+    @Test fun offlineHeartsSurviveStaleRefreshAndKeepOtherPlaylistMembership() {
+        val one = song(1, true)
+        val two = song(2, true)
+        val remote = mapOf("LM" to YouTubeList("", listOf(one)), "PL" to YouTubeList("Road", listOf(one)))
+        val changed = YouTubeSnapshot(remote).editLike(one, false).editLike(two, true)
+            .editLike(two, false).editLike(two, true).merge(remote)
+        assertEquals(listOf(two), changed.likes)
+        assertEquals(mapOf("1" to false, "2" to true), changed.pending)
+        assertEquals(listOf(one), changed.lists["PL"]?.tracks)
+        assertEquals(listOf("2", "3"), changed.ratings(listOf(Feedback("2", 1, now), Feedback("3", 1, now))).map { it.key })
+        assertEquals(listOf(one), changed.copy(pending = emptyMap()).merge(remote).likes)
+    }
+
+    @Test fun cachedLibraryKeepsPlaylistMembershipButOnlyOnePlayableCopy() {
+        val one = song(1, true)
+        val snapshot = YouTubeSnapshot(linkedMapOf(
+            "LM" to YouTubeList("", listOf(one)),
+            "PL1" to YouTubeList("Road", listOf(song(2, true), one)),
+        ))
+        val json = kotlinx.serialization.json.Json
+        val restored = json.decodeFromString<YouTubeSnapshot>(json.encodeToString(YouTubeSnapshot.serializer(), snapshot))
+        assertEquals(listOf("1", "2"), restored.songs.keys.toList())
+        assertEquals(listOf(one), restored.likes)
+        assertEquals(listOf(song(2, true), one), restored.lists.getValue("PL1").tracks)
+    }
+
     @Test fun weightUsesListeningTimeOnly() {
         assertEquals(-3, listenWeight(14000, 190000, true, false))
         assertEquals(0, listenWeight(14000, 190000, false, false))

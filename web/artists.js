@@ -91,7 +91,7 @@ window.artistProfiles = (() => {
     root.innerHTML = subscriptions.length
       ? `<button type="button" class="artist-heading" data-followed>${text("library")} · ${subscriptions.length}${icon("arrow")}</button>
          ${cards(subscriptions.slice(0, 12))}`
-      : `<button type="button" class="artist-find" data-find-artist>${icon("artist")}${text("find")}${icon("arrow")}</button>`;
+      : `<div class="artist-heading">${text("library")}</div><button type="button" class="artist-find" data-find-artist>${icon("artist")}${text("find")}${icon("arrow")}</button>`;
   }
 
   async function search(query, signal) {

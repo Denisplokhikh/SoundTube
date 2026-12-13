@@ -20,6 +20,10 @@ import com.example.localplayer.data.downloader.YouTubeMusic
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import android.view.View
 import javax.inject.Inject
 
 /** Dedicated browser with no SoundTube message port or JavaScript interfaces. */
@@ -28,6 +32,8 @@ class YouTubeLoginActivity : ComponentActivity() {
     @Inject lateinit var music: YouTubeMusic
     private lateinit var browser: WebView
     private lateinit var done: Button
+    private var polling: Job? = null
+    private var checking = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,7 +51,8 @@ class YouTubeLoginActivity : ComponentActivity() {
         }
         done = Button(this).apply {
             setText(R.string.youtube_confirm)
-            setOnClickListener { checkLogin() }
+            visibility = View.GONE
+            setOnClickListener { checkLogin(manual = true) }
         }
         browser = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -72,28 +79,55 @@ class YouTubeLoginActivity : ComponentActivity() {
         uri.host in setOf("accounts.google.com", "accounts.youtube.com", "consent.google.com",
             "consent.youtube.com", "www.youtube.com", "music.youtube.com", "myaccount.google.com")
 
-    private fun checkLogin() {
-        if (!done.isEnabled || isFinishing) return
+    override fun onResume() {
+        super.onResume()
+        polling = lifecycleScope.launch {
+            repeat(60) {
+                checkLogin()
+                delay(2000)
+            }
+            if (!checking) done.visibility = View.VISIBLE
+        }
+    }
+
+    override fun onPause() {
+        polling?.cancel()
+        super.onPause()
+    }
+
+    private fun checkLogin(manual: Boolean = false) {
+        if (checking || isFinishing) return
         val cookie = sessionCookie()
+        if (cookie.isNullOrBlank() || (!manual && !cookie.contains("SAPISID=") && !cookie.contains("PAPISID="))) {
+            if (manual) Toast.makeText(this, R.string.youtube_login_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        checking = true
+        done.visibility = View.VISIBLE
+        done.setText(R.string.youtube_checking)
         done.isEnabled = false
         lifecycleScope.launch {
             val valid = try {
-                !cookie.isNullOrBlank() && music.verifySession(cookie)
+                withTimeoutOrNull(12_000) { music.verifySession(cookie) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                false
+                null
             }
             if (isFinishing) return@launch
-            if (valid) {
+            checking = false
+            if (valid != null) {
                 CookieManager.getInstance().flush()
                 music.setSession(cookie)
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(CONNECTED, true).apply()
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().putBoolean(CONNECTED, true)
+                    .putString("name", valid.name).putString("handle", valid.handle)
+                    .putString("photo", valid.photo).apply()
                 setResult(RESULT_OK)
                 finish()
             } else {
                 done.isEnabled = true
-                Toast.makeText(this@YouTubeLoginActivity, R.string.youtube_login_failed, Toast.LENGTH_LONG).show()
+                done.setText(R.string.youtube_confirm)
+                if (manual) Toast.makeText(this@YouTubeLoginActivity, R.string.youtube_login_failed, Toast.LENGTH_LONG).show()
             }
         }
     }

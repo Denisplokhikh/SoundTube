@@ -33,6 +33,12 @@ import com.example.localplayer.web.AndroidWebApi
 import com.example.localplayer.web.SoundTubeWebView
 import com.example.localplayer.web.WebExports
 import dagger.hilt.android.AndroidEntryPoint
+import com.example.localplayer.sound.YouTubeLibrary
+import com.example.localplayer.sound.YouTubeSyncWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
@@ -46,8 +52,65 @@ class MainActivity : ComponentActivity() {
     @Inject internal lateinit var webApi: AndroidWebApi
     @Inject internal lateinit var appUpdater: AppUpdater
     @Inject lateinit var music: YouTubeMusic
+    @Inject internal lateinit var youtubeLibrary: YouTubeLibrary
+    private var syncJob: Job? = null
+    private var syncing = false
+    private var syncFailed = false
+    private var imported = 0
     private val youtubeLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        web.event("youtube-session", music.signedIn)
+        if (music.signedIn) {
+            YouTubeSyncWorker.schedule(this)
+            syncYouTube()
+        } else web.event("youtube-session", youtubeState())
+    }
+
+    private fun youtubeState(reload: Boolean = false): JSONObject {
+        val prefs = getSharedPreferences(YouTubeLoginActivity.PREFS, MODE_PRIVATE)
+        return JSONObject().put("connected", music.signedIn).put("reload", reload).apply {
+            if (music.signedIn) {
+                put("name", prefs.getString("name", null))
+                put("handle", prefs.getString("handle", null))
+                put("photo", prefs.getString("photo", null))
+                put("syncing", syncing).put("failed", syncFailed).put("count", imported)
+                put("pending", youtubeLibrary.snapshot.pending.size)
+            }
+        }
+    }
+
+    private fun syncYouTube(force: Boolean = true) {
+        if (!music.signedIn || syncJob?.isActive == true) return
+        syncing = true
+        syncFailed = false
+        imported = 0
+        web.event("youtube-session", youtubeState())
+        val prefs = getSharedPreferences(YouTubeLoginActivity.PREFS, MODE_PRIVATE)
+        if (!prefs.contains("name")) lifecycleScope.launch {
+            val generation = music.sessionGeneration
+            val profile = runCatching { music.verifySession(YouTubeLoginActivity.sessionCookie() ?: return@launch) }
+                .getOrNull() ?: return@launch
+            if (generation == music.sessionGeneration && music.signedIn) {
+                prefs.edit().putString("name", profile.name).putString("handle", profile.handle)
+                    .putString("photo", profile.photo).apply()
+                web.event("youtube-session", youtubeState())
+            }
+        }
+        syncJob = lifecycleScope.launch {
+            syncFailed = try {
+                !youtubeLibrary.sync(force) { count, reload ->
+                    withContext(Dispatchers.Main) {
+                        imported = count
+                        web.event("youtube-session", youtubeState(reload))
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                true
+            }
+            syncing = false
+            imported = youtubeLibrary.snapshot.songs.size
+            web.event("youtube-session", youtubeState(true))
+        }
     }
     private lateinit var web: SoundTubeWebView
     private lateinit var webContainer: FrameLayout
@@ -121,6 +184,8 @@ class MainActivity : ComponentActivity() {
                 web.evaluateJavascript(
                     """
                     (() => {
+                        const logout = document.querySelector('#youtube-logout[open]');
+                        if (logout) { logout.close(); return true; }
                         if (window.dismissAndroidUpdate?.()) return true;
                         if (window.dismissTrackMenu?.()) return true;
                         if (window.mySound?.back()) return true;
@@ -140,6 +205,15 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleSharedLink(intent)
         handleDebugIntent(intent)
         lifecycleScope.launch { webApi.tasks.collect { web.event("downloads", true) } }
+        lifecycleScope.launch {
+            youtubeLibrary.updates.collect { complete ->
+                if (music.signedIn && pageReady) {
+                    imported = youtubeLibrary.snapshot.songs.size
+                    syncFailed = !complete
+                    web.event("youtube-session", youtubeState(true))
+                }
+            }
+        }
         lifecycleScope.launch { webApi.soundChanges.collect { web.event("sound", it.name) } }
         lifecycleScope.launch { webApi.playerState.collect { web.event("player", webApi.playerSnapshot()) } }
         lifecycleScope.launch { webApi.playerPosition.collect { web.event("position", it) } }
@@ -175,22 +249,30 @@ class MainActivity : ComponentActivity() {
         val path = request.getString("path")
         val body = request.optJSONObject("body")
         return when {
-            path == "/api/android/youtube" -> music.signedIn
+            path == "/api/android/youtube" -> youtubeState()
+            path == "/api/android/youtube/sync" && request.optString("method") == "POST" -> {
+                syncYouTube()
+                null
+            }
             path == "/api/android/youtube/login" && request.optString("method") == "POST" -> {
                 youtubeLogin.launch(Intent(this, YouTubeLoginActivity::class.java))
                 null
             }
             path == "/api/android/youtube/logout" && request.optString("method") == "POST" -> {
-                getSharedPreferences(YouTubeLoginActivity.PREFS, MODE_PRIVATE).edit().clear().apply()
+                syncJob?.cancel()
+                YouTubeSyncWorker.cancel(this)
                 music.setSession(null)
+                youtubeLibrary.clear()
+                getSharedPreferences(YouTubeLoginActivity.PREFS, MODE_PRIVATE).edit().clear().apply()
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
-                    if (!isDestroyed) web.event("youtube-session", false)
+                    if (!isDestroyed) web.event("youtube-session", youtubeState(true))
                 }
                 null
             }
             path == "/api/android/ready" -> {
                 pageReady = true
+                syncYouTube(force = false)
                 web.event("app-update", appUpdater.state.value.snapshot())
                 lifecycleScope.launch { appUpdater.check() }
                 JSONObject().put("url", incomingLink).put("player", webApi.playerSnapshot())

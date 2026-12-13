@@ -180,10 +180,6 @@ const MESSAGES = {
     "settings.language": "Язык",
     "settings.theme": "Цветовая тема",
     "settings.font": "Шрифт интерфейса",
-    "font.mono": "Droid Sans Mono",
-    "font.system": "Android Sans",
-    "font.serif": "Noto Serif",
-    "font.condensed": "Roboto Condensed",
     "settings.folder": "Папка для скачивания",
     "settings.folderHint": "Новые треки сохраняются сюда: Артист/Альбом/…",
     "settings.folderCurrent": "Сейчас:",
@@ -215,7 +211,6 @@ const MESSAGES = {
     "empty.short": "Пока пусто",
     "track.removeFromPlaylist": "Удалить из плейлиста",
     "track.removeAria": "Удалить {title} из плейлиста",
-    "track.mySound": "Мой звук по треку «{title}»",
     "track.downloaded": "Уже скачано",
     "track.exportMusic": "Экспортировать в Music",
     "track.more": "Ещё",
@@ -431,10 +426,6 @@ const MESSAGES = {
     "settings.language": "Language",
     "settings.theme": "Color theme",
     "settings.font": "Interface font",
-    "font.mono": "Droid Sans Mono",
-    "font.system": "Android Sans",
-    "font.serif": "Noto Serif",
-    "font.condensed": "Roboto Condensed",
     "settings.folder": "Download folder",
     "settings.folderHint": "New tracks are saved here: Artist/Album/…",
     "settings.folderCurrent": "Current:",
@@ -466,7 +457,6 @@ const MESSAGES = {
     "empty.short": "Empty for now",
     "track.removeFromPlaylist": "Remove from playlist",
     "track.removeAria": "Remove {title} from the playlist",
-    "track.mySound": "My Sound from “{title}”",
     "track.downloaded": "Already downloaded",
     "track.exportMusic": "Export to Music",
     "track.more": "More",
@@ -851,6 +841,7 @@ function plural(count, one, few, many) {
 
 /** Треки текущего экрана: библиотека или открытый плейлист. */
 function activeTracks() {
+  if (state.view === "offline") return state.tracks.filter(track => track.relative_path);
   return state.view === "playlist" ? state.playlistTracks : state.tracks;
 }
 
@@ -903,7 +894,7 @@ function renderLibrarySearch() {
 
 function renderOnlineGroup(source) {
   const group = onlineGroups[source];
-  const saved = new Map(state.tracks.filter(track => track.source_url).map(track => [track.source_url, track]));
+  const saved = new Map(state.tracks.filter(track => track.source_url && track.relative_path).map(track => [track.source_url, track]));
   const tracks = (group?.rows || []).map(result => saved.get(result.source_url) || result);
   searchTracks[source] = tracks;
   let content;
@@ -948,6 +939,11 @@ function clearSearchRequest() {
 function updateSearch(immediate = false) {
   closeSimilar();
   const query = $("#search").value.trim();
+  if (android && (state.view === "playlist" || state.view === "offline")) {
+    $(".main").scrollTop = 0;
+    renderTracks();
+    return;
+  }
   if (query === onlineQuery) {
     if (immediate && onlineSearchTimer !== null) {
       clearTimeout(onlineSearchTimer);
@@ -1227,7 +1223,15 @@ function renderTracks() {
     for (const source of Object.keys(onlineSources)) renderOnlineGroup(source);
     return;
   }
-  const list = activeTracks();
+  if (android) android.renderCollections();
+  if (android && state.view === "library") {
+    state.visible = [];
+    $("#track-list").replaceChildren();
+    return;
+  }
+  const query = android ? $("#search").value.trim().toLowerCase() : "";
+  const list = query ? activeTracks().filter(track =>
+    `${track.title} ${track.artist}`.toLowerCase().includes(query)) : activeTracks();
   state.visible = list;
   const container = $("#track-list");
   container.classList.toggle("is-playing", state.playing);
@@ -1235,7 +1239,9 @@ function renderTracks() {
 
   if (!list.length) {
     container.style.height = "0px";
-    if (state.view === "playlist") {
+    if (state.view === "offline" && !query) {
+      container.innerHTML = emptyState(mySound.text("empty"), state.lang === "ru" ? "Здесь появятся скачанные треки." : "Downloads will appear here.");
+    } else if (state.view === "playlist") {
       container.innerHTML = state.playlistTracks.length
         ? emptyState(t("empty.notFound"), t("empty.tryAnother"))
         : emptyState(t("empty.playlistEmpty"), isLikedPlaylist() ? mySound.text("likedHint") : t("empty.playlistHint"));
@@ -1411,6 +1417,7 @@ async function deleteTrack(trackId) {
   updatePlaylistSubtitle();
   renderTracks();
   loadPlaylists();
+  if (android && (track.inYoutube || state.playlistId?.startsWith("sys:yt:"))) await loadLibrary(true);
   showToast(t("track.deleted", { title: track.title }));
 }
 
@@ -1424,6 +1431,16 @@ async function loadLibrary(force = false) {
     if (android) mySound.refresh();
     state.libraryDirty = false;
     if (force && isLikedPlaylist()) await refreshLikedPlaylist();
+    if (android && force && state.view === "playlist" && state.playlistId?.startsWith("sys:yt:")) {
+      const playlistId = state.playlistId;
+      const playlist = await api(`/api/playlists/${encodeURIComponent(playlistId)}`).catch(() => null);
+      if (state.view === "playlist" && state.playlistId === playlistId) {
+        if (playlist) {
+          state.playlistTracks = playlist.entries;
+          updatePlaylistSubtitle();
+        } else switchView("library");
+      }
+    }
     updateStats();
     renderTracks();
   } catch (error) {
@@ -3113,21 +3130,23 @@ function updatePlaylistSubtitle() {
 
 function renderPlaylists() {
   const list = $("#playlists");
+  if (android) android.renderCollections();
+  const playlists = android ? state.playlists.filter(p => p.id !== "sys:liked") : state.playlists;
 
-  if (!state.playlists.length) {
+  if (!playlists.length) {
     list.innerHTML = `<li class="playlists-empty">${esc(t("empty.short"))}</li>`;
     list.classList.remove("is-scrollable");
     return;
   }
 
-  list.innerHTML = state.playlists
+  list.innerHTML = playlists
     .map((playlist) => {
       const active = state.view === "playlist" && playlist.id === state.playlistId;
       const liked = android && playlist.id === "sys:liked";
       const letter = liked ? "♥" : esc((playlist.name || "?").trim().slice(0, 1).toUpperCase());
       const thumb = playlist.cover_path
         ? `<img src="/api/artwork?path=${encodeURIComponent(playlist.cover_path)}&v=2" alt="" loading="lazy" onerror="this.remove()" />`
-        : "";
+        : playlist.covers?.length ? `<img src="${esc(playlist.covers[0])}" alt="" loading="lazy" onerror="this.remove()" />` : "";
 
       return `
         <li>
@@ -3466,7 +3485,7 @@ function openTrackMenu(button, trackId) {
   const inPlaylist = state.view === "playlist" && !(android && artistProfiles.open);
   const currentPlaylist = state.playlists.find((playlist) => playlist.id === state.playlistId);
   const managed = Boolean(currentPlaylist?.system) || Boolean(state.playlistId?.startsWith("sys:"));
-  const seedLabel = t("track.mySound", { title: track.title });
+  const seedLabel = android ? mySound.text("seed") : "";
   const role = sheet ? "" : ' role="menuitem"';
 
   const menu = document.createElement("div");
@@ -3483,7 +3502,7 @@ function openTrackMenu(button, trackId) {
            <strong>${esc(track.title)}</strong>
            <small>${esc(track.artist || "")}</small>
          </span>
-         <button class="menu-close" type="button" data-close-menu aria-label="${esc(t("dialog.close"))}" title="${esc(t("dialog.close"))}">&times;</button>
+         ${android ? "" : `<button class="menu-close" type="button" data-close-menu aria-label="${esc(t("dialog.close"))}" title="${esc(t("dialog.close"))}">&times;</button>`}
        </div>`
     : "";
 
@@ -3540,6 +3559,9 @@ function openTrackMenu(button, trackId) {
     layer.appendChild(menu);
     document.body.appendChild(layer);
     trackMenu = layer;
+    if (android) android.swipeToDismiss(menu, () => {
+      if (trackMenu === layer) closeTrackMenu();
+    });
   } else {
     document.body.appendChild(menu);
     trackMenu = menu;
@@ -3902,7 +3924,7 @@ function syncSearchView() {
   $("#view-online").hidden = !onlineQuery || similarOpen;
   $("#view-similar").hidden = !similarOpen;
   $("#view-tracks").hidden = Boolean(onlineQuery) || similarOpen ||
-    (state.view !== "library" && state.view !== "playlist");
+    (state.view !== "library" && state.view !== "playlist" && state.view !== "offline");
 }
 
 function switchView(view) {
@@ -3914,7 +3936,8 @@ function switchView(view) {
   syncSearchView();
 
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.view === view);
+    const tab = android && ["playlist", "playlists", "offline"].includes(view) ? "library" : view;
+    button.classList.toggle("active", button.dataset.view === tab);
   });
 
   $("#view-downloads").hidden = view !== "downloads";
@@ -3944,7 +3967,7 @@ function switchView(view) {
       ? (state.lang === "ru" ? "Найти трек или исполнителя" : "Find a song or artist")
       : t("search.placeholder");
   }
-  if (view === "library" || view === "sound") {
+  if (view === "library" || view === "sound" || view === "offline") {
     if (!state.libraryLoaded) loadLibrary();
     else if (state.libraryDirty) loadLibrary(true);
   }
@@ -4640,6 +4663,11 @@ function setupAndroid() {
   }
 
   android.events.addEventListener("downloads", () => loadJobs(true));
+  android.events.addEventListener("youtube-session", async ({ detail }) => {
+    if (!detail.reload) return;
+    await Promise.all([loadLibrary(true), loadPlaylists()]);
+    mySound.refresh(detail.connected && !detail.syncing);
+  });
   android.events.addEventListener("player", ({ detail }) => showNativePlayer(detail));
   android.events.addEventListener("position", ({ detail }) => {
     audio.currentTime = detail / 1000;

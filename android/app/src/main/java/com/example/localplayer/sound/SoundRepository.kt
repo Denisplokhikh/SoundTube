@@ -45,6 +45,7 @@ internal class SoundRepository @Inject constructor(
     @ApplicationContext context: Context,
     private val db: AppDatabase,
     private val online: AndroidOnlineMusic,
+    val youtubeLibrary: YouTubeLibrary,
 ) {
     val subscriptions = ArtistSubscriptions(context)
     val dao = db.soundDao()
@@ -94,17 +95,23 @@ internal class SoundRepository @Inject constructor(
     suspend fun lookup(id: String): SoundTrack? {
         if (!id.startsWith("online:")) return db.trackDao().findById(id)?.toDomain()?.soundTrack()
         val parts = id.split(':', limit = 3)
+        if (parts[1] == "youtube") youtubeLibrary.snapshot.songs[TrackIds.youtube(parts[2])]?.let {
+            online.restore(it)
+            return it
+        }
         val live = runCatching { online.track(parts[1], parts[2]).soundTrack() }.getOrNull()
         return live ?: dao.find(id)?.also { online.restore(it) }
     }
 
-    suspend fun rate(id: String, value: Int) {
+    suspend fun rate(id: String, value: Int, heart: Boolean = value == 1) {
         require(value in -1..1)
         val item = lookup(id)
         require(item != null || value == 0)
+        val linked = heart && value >= 0 && item?.isYoutube == true && youtubeLibrary.connected
+        if (linked) youtubeLibrary.editLike(requireNotNull(item), value == 1)
         db.withTransaction {
             if (item?.online == true) dao.save(listOf(item))
-            dao.rate(Feedback(item?.key ?: id, value, System.currentTimeMillis()))
+            dao.rate(Feedback(item?.key ?: id, if (linked) 0 else value, System.currentTimeMillis()))
         }
         changes.emit(Change.RERANK)
     }
@@ -129,24 +136,29 @@ internal class SoundRepository @Inject constructor(
     suspend fun local(id: String) = db.trackDao().findById(id)?.toDomain()
         ?.takeIf { it.localFilePath?.let { path -> File(path).isFile } == true }
 
-    /** Likes are the playlist. Keep the saved online version available even when offline. */
+    suspend fun ratings(snapshot: YouTubeSnapshot = youtubeLibrary.snapshot) = snapshot.ratings(dao.ratings())
+
+    /** Prefer downloaded copies, then account tracks, then locally saved online likes. */
     suspend fun liked() = withContext(Dispatchers.IO) {
-        val keys = dao.ratings().filter { it.rating == 1 }.map { it.key }
+        val imported = youtubeLibrary.snapshot
+        val keys = ratings(imported).filter { it.rating == 1 }.map { it.key }
         if (keys.isEmpty()) return@withContext emptyList<SoundTrack>()
         val downloaded = keys.chunked(500).flatMap { db.trackDao().findByIds(it) }
             .filter { !it.isDeleted && it.localFilePath?.let(::File)?.isFile == true }
             .associate { it.id to it.toDomain().soundTrack() }
         val saved = if (downloaded.size == keys.size) emptyMap() else dao.online().associateBy { it.key }
-        keys.mapNotNull { downloaded[it] ?: saved[it] }
+        keys.mapNotNull { downloaded[it] ?: imported.songs[it] ?: saved[it] }
     }
 
     suspend fun mix(localOnly: Boolean = false): Mix = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val ratings = dao.ratings()
+        val imported = youtubeLibrary.snapshot
+        val ratings = ratings(imported)
         val events = dao.history()
         val links = dao.cached(now)
         val items = mutableListOf<SoundTrack>()
         if (!localOnly && allowed) {
+            items.addAll(imported.songs.values)
             val valid = links.mapTo(mutableSetOf()) { it.candidate }
             events.forEach { valid.add(it.key) }
             ratings.forEach { valid.add(it.key) }

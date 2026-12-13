@@ -682,10 +682,6 @@ html.android-app[data-theme] {
   --faint: color-mix(in srgb, var(--dim) 80%, var(--text));
 }
 
-html.android-app.mobile .mnav-item {
-  font-size: 11.5px;
-}
-
 .android-lan-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.35fr);
@@ -1028,8 +1024,8 @@ html.mobile :is(.icon-btn, .mnav-item, .fs-mobile-close).pressed {
   background-color: var(--accent-soft);
 }
 html.mobile .play-btn.pressed { scale: .9; }
-html.mobile #fs-like.pressed { scale: .85; }
 html.mobile .sound-card button.pressed { scale: .97; }
+html.mobile #fs-like.pressed { scale: .85; }
 html.mobile :is(.track-row, .menu-item, #expand).pressed {
   scale: 1;
   background-color: var(--accent-soft);

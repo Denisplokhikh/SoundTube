@@ -58,6 +58,7 @@ class MelodownApp : Application(), Configuration.Provider, ImageLoaderFactory {
         if (getSharedPreferences(YouTubeLoginActivity.PREFS, MODE_PRIVATE)
                 .getBoolean(YouTubeLoginActivity.CONNECTED, false)) {
             music.setSession(YouTubeLoginActivity.sessionCookie())
+            if (music.signedIn) com.example.localplayer.sound.YouTubeSyncWorker.schedule(this)
         }
         AppLog.i("App started")
         appScope.launch {

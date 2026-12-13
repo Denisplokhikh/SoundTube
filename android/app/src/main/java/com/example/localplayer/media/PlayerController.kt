@@ -12,6 +12,7 @@ import androidx.media3.session.SessionToken
 import com.example.localplayer.core.AppLog
 import com.example.localplayer.domain.model.RepeatMode
 import com.example.localplayer.domain.model.Track
+import com.example.localplayer.domain.util.TrackIds
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -107,6 +108,12 @@ class PlayerController @Inject constructor(
         playMediaItems(tracks.map(::mediaItem), startIndex)
     }
 
+    // A YouTube stream and its downloaded copy can have different media IDs.
+    private val MediaItem.playbackKey: String
+        get() = if (mediaId.startsWith("online:youtube:")) {
+            TrackIds.youtube(mediaId.removePrefix("online:youtube:"))
+        } else mediaId
+
     fun playMediaItems(items: List<MediaItem>, startIndex: Int = 0) {
         if (items.isEmpty()) return
         val playing = controller
@@ -116,11 +123,24 @@ class PlayerController @Inject constructor(
             connect()
             return
         }
-        if (items.first().radioSession != null) {
+        val index = startIndex.coerceIn(0, items.lastIndex)
+        val first = items[index]
+        var position = 0L
+        if (first.radioSession != null) {
+            val current = playing.currentMediaItem
+            if (current != null && current.playbackKey == first.playbackKey &&
+                playing.playbackState != Player.STATE_ENDED && playing.playbackState != Player.STATE_IDLE
+            ) {
+                if (current.radioSession != null && playing.playerError == null) {
+                    playing.play()
+                    return
+                }
+                position = playing.currentPosition.coerceAtLeast(0L)
+            }
             playing.shuffleModeEnabled = false
             playing.repeatMode = Player.REPEAT_MODE_OFF
         }
-        playing.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
+        playing.setMediaItems(items, index, position)
         playing.prepare()
         playing.play()
     }

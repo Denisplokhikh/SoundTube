@@ -9,6 +9,7 @@ import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.*
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.Runs
 import com.metrolist.innertubex.models.response.AccountMenuResponse
 import com.metrolist.innertubex.models.response.PlayerResponse
 import com.metrolist.innertubex.pages.*
@@ -27,6 +28,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.catch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import io.ktor.http.isSuccess
 import java.io.IOException
 import java.util.Locale
 import javax.inject.Inject
@@ -53,19 +56,75 @@ class YouTubeMusic @Inject constructor() {
         api.replaceSession(cookie, null, null, "0", useLoginForBrowse = !cookie.isNullOrBlank())
     }
 
-    suspend fun verifySession(cookie: String): Boolean = withContext(Dispatchers.IO) {
+    data class Profile(val name: String, val handle: String, val photo: String?)
+
+    suspend fun verifySession(cookie: String): Profile? = withContext(Dispatchers.IO) {
         val probe = api.createIsolatedSession(includeAccount = false)
         try {
             probe.cookie = cookie
-            if (!probe.hasSapCookieAuth()) return@withContext false
+            if (!probe.hasSapCookieAuth()) return@withContext null
             val menu = probe.accountMenu(YouTubeClient.WEB_REMIX).body<AccountMenuResponse>()
-            menu.actions.any { action ->
+            fun Runs?.label() = this?.runs.orEmpty().joinToString("") { it.text }.trim()
+            menu.actions.firstNotNullOfOrNull { action ->
                 val popup = action.openPopupAction?.popup
                 val renderer = popup?.multiPageMenuRenderer ?: popup?.popupContent?.multiPageMenuRenderer
-                renderer?.header?.activeAccountHeaderRenderer != null
+                renderer?.header?.activeAccountHeaderRenderer?.let {
+                    Profile(it.accountName.label(), it.channelHandle.label().ifBlank { it.email.label() },
+                        it.accountPhoto?.thumbnails?.lastOrNull()?.url)
+                }
             }
         } finally {
             probe.close()
+        }
+    }
+
+    suspend fun setLiked(video: String, liked: Boolean, generation: Long) {
+        require(video.matches(Regex("[\\w-]{11}")))
+        val session = api.sessionSnapshot()
+        check(session.generation == generation && signedIn)
+        val response = if (liked) api.likeVideo(YouTubeClient.WEB_REMIX, video, session)
+            else api.unlikeVideo(YouTubeClient.WEB_REMIX, video, session)
+        check(response.status.isSuccess())
+        val body = response.body<JsonObject>()
+        check("error" !in body && "responseContext" in body)
+    }
+
+    suspend fun savedPlaylists(): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        var page = api.browsePage("FEmusic_liked_playlists", setLogin = true)
+        val seen = mutableSetOf<PageContinuation>()
+        while (true) {
+            for (section in page.sections) {
+                libraryItems(section.items, section.continuation) { items ->
+                    for (item in items.filterIsInstance<PlaylistItem>()) {
+                        val id = item.id.removePrefix("VL")
+                        if (id.isNotBlank() && id !in setOf("LM", "SE")) result[id] = item.title
+                    }
+                }
+            }
+            val cursor = page.continuation ?: break
+            check(seen.add(cursor))
+            page = api.moreSections(cursor, setLogin = true)
+        }
+        return result
+    }
+
+    suspend fun savedSongs(id: String, receive: suspend (List<TrackMeta>) -> Unit) {
+        val page = api.playlistPage(id, setLogin = true)?.items ?: throw IOException("Playlist unavailable")
+        libraryItems(page.items, page.continuation) { items ->
+            receive(items.filterIsInstance<SongItem>().map { it.meta() })
+        }
+    }
+
+    private suspend fun libraryItems(first: List<YTItem>, next: PageContinuation?, receive: suspend (List<YTItem>) -> Unit) {
+        receive(first)
+        val seen = mutableSetOf<PageContinuation>()
+        var cursor = next
+        while (cursor != null) {
+            check(seen.add(cursor))
+            val page = api.moreItems(cursor, setLogin = true)
+            receive(page.items)
+            cursor = page.continuation
         }
     }
     private val extractor by lazy {

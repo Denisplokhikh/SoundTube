@@ -1,14 +1,15 @@
 // Android WebView. Playback and ranking stay in the native service.
 window.mySound = (() => {
   const labels = {
-    title: ["Мой звук", "My Sound"], start: ["Слушать", "Listen"], pause: ["Пауза", "Pause"],
+    queue: ["Очередь", "Queue"],
+    home: ["Главная", "Home"], title: ["Мой звук", "My Sound"], start: ["Слушать", "Listen"], pause: ["Пауза", "Pause"],
     resume: ["Продолжить", "Resume"], seed: ["Запустить Мой звук", "Start My Sound"],
     FAMILIAR: ["Больше знакомого", "More familiar"], BALANCED: ["Баланс", "Balanced"], NEW: ["Больше нового", "More new"],
     recent: ["Недавно слушали", "Recently played"], personal: ["Специально для вас", "Made for you"],
     discover: ["Музыкальные открытия", "Discover"], liked: ["Понравившиеся", "Liked songs"], again: ["Снова в эфире", "Back on air"],
     like: ["В «Понравившиеся»", "Like"], unlike: ["Убрать из «Понравившихся»", "Unlike"],
-    likedHint: ["Нажмите на сердечко в плеере, чтобы добавить трек.", "Tap the heart in the player to add a song."],
-    resetWarning: ["Плейлист «Понравившиеся» тоже очистится.", "This will also clear Liked songs."],
+    likedHint: ["Откройте меню «⋯» у трека и выберите «В понравившиеся».", "Open the song’s ⋯ menu and choose Like."],
+    resetWarning: ["Сбросятся только местные оценки. Лайки в YouTube Music сохранятся.", "Only local ratings will be reset. YouTube Music likes will stay."],
     hide: ["Не рекомендовать", "Don't recommend"], unhide: ["Снова рекомендовать", "Allow again"],
     hidden: ["Исключённые треки", "Hidden songs"], reset: ["Сбросить оценки", "Reset ratings"],
     clear: ["Очистить историю", "Clear history"], confirm: ["Подтвердить действие?", "Confirm this action?"],
@@ -22,7 +23,11 @@ window.mySound = (() => {
   };
   const text = name => labels[name][state.lang === "ru" ? 0 : 1];
   const paths = {
+    home: "M3 10a2 2 0 0 1 .8-1.6l7-5.25a2 2 0 0 1 2.4 0l7 5.25A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2h-4v-6a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v6H5a2 2 0 0 1-2-2z",
+    queue: "M4 5h.1M4 12h.1M4 19h.1M9 5h12M9 12h12M9 19h12",
     sound: "M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4",
+    library: "M3 4v16M8 4v16M13 5l5-1 3 15-5 1z",
+    settings: "M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
     play: "M7 4v16l13-8z", pause: "M8 5v14m8-14v14", arrow: "M9 5l7 7-7 7",
     heart: "M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7Z",
     hide: "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M7 12h10",
@@ -45,7 +50,7 @@ window.mySound = (() => {
   let data, detail, snapshot, timer, colorUrl;
   let discoverPending = false;
   let version = 0, listScroll = 0, unavailable = false, starting = false;
-  const active = () => Boolean(snapshot?.radio && !snapshot.ended && !unavailable);
+  const active = () => Boolean(snapshot?.radio && !snapshot.ended && (snapshot.playing || !unavailable));
   const rating = id => data?.ratings[id] || 0;
   const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
   const handle = fn => async event => {
@@ -59,9 +64,6 @@ window.mySound = (() => {
   function seedButton(track) {
     return action("seed", track.id, "seed", icon("sound"), "sound-icon");
   }
-  function unlikeButton(id) {
-    return action("unlike", id, "unlike", icon("heart", true), "row-action liked-heart");
-  }
   function feedback(track) {
     const id = track.id;
     const like = rating(id) === 1 ? "unlike" : "like";
@@ -71,13 +73,12 @@ window.mySound = (() => {
   }
 
   function menu(track) {
-    return action("seed", track.id, "seed", icon("sound") + text("seed"), "menu-item") + artistProfiles.menu(track) + feedback(track) +
-      '<div class="menu-sep"></div>';
+    return action("seed", track.id, "seed", icon("sound") + text("seed"), "menu-item") + artistProfiles.menu(track) + feedback(track);
   }
 
   function controls() {
     const playing = active() && snapshot.playing;
-    const label = unavailable ? "retry" : playing ? "pause" : active() ? "resume" : "start";
+    const label = playing ? "pause" : unavailable ? "retry" : active() ? "resume" : "start";
     $("#sound-start").innerHTML = icon(playing ? "pause" : "play", !playing) + text(label);
     $(".sound-hero").classList.toggle("playing", Boolean(playing));
     const id = snapshot?.id || "";
@@ -92,10 +93,13 @@ window.mySound = (() => {
       button.dataset.id = id;
       button.dataset.soundAction = key;
       button.title = text(key);
-      button.setAttribute("aria-label", text(key));
+      button.setAttribute("aria-label", button.title);
       if (pressed !== undefined) button.setAttribute("aria-pressed", String(pressed));
     }
-    $("#fs-sound span").textContent = text("title");
+    $("#fs-sound").classList.toggle("playing", playing);
+    $("#fs-sound .sound-label").textContent = text("title");
+    $("#fs-queue").title = text("queue");
+    $("#fs-queue").setAttribute("aria-label", text("queue"));
     for (const button of document.querySelectorAll("#shuffle,#fs-shuffle,#repeat,#fs-repeat")) {
       button.disabled = active();
     }
@@ -132,6 +136,7 @@ window.mySound = (() => {
     $("#sound-modes").innerHTML = ["FAMILIAR", "BALANCED", "NEW"].map(mode =>
       `<button type="button" data-mode="${mode}" aria-pressed="${preferences.mix === mode}">${text(mode)}</button>`).join("");
     const empty = !sections.personal.length;
+    android.updateWelcome(Boolean(state.tracks.length || !empty || sections.recent.length));
     $("#sound-message").textContent = unavailable ? text("none") : !allowed ? text("local") : empty ? text("intro") : "";
     $("#sound-settings").innerHTML = `<h2>${text("title")}</h2>
       <label>${text("page")}<select id="sound-page"><option value="sound">${text("title")}</option>
@@ -178,11 +183,16 @@ window.mySound = (() => {
   }
 
   function translate() {
-    for (const name of document.querySelectorAll('[data-view="sound"] span, .sound-hero h1')) name.textContent = text("title");
+    for (const name of document.querySelectorAll('[data-view="sound"] span')) name.textContent = text("home");
+    for (const name of document.querySelectorAll(".sound-hero h1")) name.textContent = text("title");
     render();
   }
 
   function back() {
+    if ($("#queue-sheet")?.open) {
+      $("#queue-sheet").close();
+      return true;
+    }
     const dialog = $("#sound-dialog");
     if (dialog?.open) {
       dialog.close();
@@ -214,13 +224,17 @@ window.mySound = (() => {
 
   async function start(id) {
     if (starting) return;
-    if (!id && active()) return togglePlay();
-    if (!id && data?.allowed && !data.sections.personal.length) {
+    if (!id && !active() && data?.allowed && !data.sections.personal.length) {
       $("#search").focus();
       return;
     }
     starting = true;
     try {
+      if (active() && (!id || id === snapshot.id)) {
+        if (!id) await android.command(snapshot.playing ? "pause" : "play");
+        else if (!snapshot.playing) await android.command("play");
+        return;
+      }
       if (id && (state.view !== "sound" || artistProfiles.open)) switchView("sound");
       unavailable = !await android.command("radio", id ? { id } : {});
       if (unavailable) showToast(text(data?.allowed ? "none" : "local"));
@@ -245,8 +259,8 @@ window.mySound = (() => {
     closeTrackMenu();
     if (key === "hidden") return hidden();
     if (key === "options") {
-      const track = Object.values(data.sections).flat().find(item => item.id === id);
-      dialog.innerHTML = menu(track || { id }) + `<button class="ghost" data-sound-back>${text("back")}</button>`;
+      const track = trackById(id) || Object.values(data?.sections || {}).flat().find(item => item.id === id);
+      dialog.innerHTML = menu(track || { id });
       dialog.showModal();
       return;
     }
@@ -257,15 +271,111 @@ window.mySound = (() => {
       await api(key === "clear" ? "/api/history" : "/api/recommendations/feedback", { method: "DELETE" });
     } else {
       const value = key === "like" ? 1 : key === "hide" ? -1 : 0;
-      await post("/api/recommendations/feedback", { id, rating: value });
+      await post("/api/recommendations/feedback", { id, rating: value, heart: key === "like" || key === "unlike" });
     }
     refresh();
     if (key !== "clear") await refreshLikedPlaylist();
   }
 
+  const queueRowHeight = 64;
+  function renderQueue(center = false) {
+    const sheet = $("#queue-sheet");
+    if (!sheet?.open) return;
+    const tracks = snapshot?.queue || [];
+    const current = snapshot?.index ?? -1;
+    const list = $("#queue-list");
+    const rows = $("#queue-rows");
+    if (center) $("#queue-title").textContent = text("queue");
+    const count = trackCountLabel(tracks.length);
+    if ($("#queue-count").textContent !== count) $("#queue-count").textContent = count;
+    rows.style.height = `${tracks.length * queueRowHeight}px`;
+    if (!tracks.length) {
+      rows.textContent = t("queue.empty");
+      return;
+    }
+    if (center) list.scrollTop = Math.max(0, current - 1) * queueRowHeight;
+    const start = Math.max(0, Math.floor(list.scrollTop / queueRowHeight) - 4);
+    const end = Math.min(tracks.length, Math.ceil((list.scrollTop + list.clientHeight) / queueRowHeight) + 4);
+    // Only mount the visible portion of long playlists.
+    if (!rows.childElementCount) rows.replaceChildren();
+    for (const row of [...rows.children]) {
+      const index = Number(row.dataset.queueIndex);
+      if (index < start || index >= end || tracks[index].id !== row.dataset.id) row.remove();
+    }
+    let row = rows.firstElementChild;
+    for (let index = start; index < end; index++) {
+      const track = tracks[index];
+      if (Number(row?.dataset.queueIndex) === index && row.getAttribute("aria-current") === String(index === current)) {
+        row = row.nextElementSibling;
+        continue;
+      }
+      if (Number(row?.dataset.queueIndex) === index) {
+        const old = row;
+        row = row.nextElementSibling;
+        old.remove();
+      }
+      const art = track.id.startsWith("online:") ? track.thumbnail : artworkUrl({ relative_path: track.id });
+      const html = `<button type="button" data-queue-index="${index}" data-id="${esc(track.id)}" aria-current="${index === current}"
+        style="top:${index * queueRowHeight}px;height:${queueRowHeight}px">
+        <span class="queue-cover">${icon("sound")}${art ? `<img src="${esc(art)}" alt="" onerror="this.remove()">` : ""}</span>
+        <span class="queue-info"><strong>${esc(track.title)}</strong><small>${esc(track.artist)}</small></span>
+        ${index === current ? icon("sound") : `<small>${track.duration ? formatTime(track.duration) : ""}</small>`}
+      </button>`;
+      if (row) row.insertAdjacentHTML("beforebegin", html);
+      else rows.insertAdjacentHTML("beforeend", html);
+    }
+  }
+
+  function initQueue() {
+    $("#fs-sound").insertAdjacentHTML("afterend", `<button type="button" id="fs-queue" aria-haspopup="dialog"
+      aria-controls="queue-sheet">${icon("queue")}</button>`);
+    document.body.insertAdjacentHTML("beforeend", `<dialog id="queue-sheet" aria-labelledby="queue-title">
+      <header><h2 id="queue-title"></h2><small id="queue-count"></small>
+        <button type="button" aria-label="${esc(t("dialog.close"))}">×</button></header>
+      <div id="queue-list"><div id="queue-rows"></div></div></dialog>`);
+    const sheet = $("#queue-sheet");
+    const header = sheet.querySelector("header");
+    $("#fs-queue").onclick = () => {
+      sheet.showModal();
+      renderQueue(true);
+    };
+    header.querySelector("button").onclick = () => sheet.close();
+    sheet.onclick = event => {
+      if (event.target === sheet && event.clientY < sheet.getBoundingClientRect().top) sheet.close();
+    };
+    let startY;
+    header.onpointerdown = event => {
+      if (!event.isPrimary || event.target.closest("button")) return;
+      startY = event.clientY;
+      header.setPointerCapture(event.pointerId);
+    };
+    header.onpointermove = event => {
+      if (startY == null || !event.isPrimary) return;
+      sheet.style.transform = `translateY(${Math.max(0, event.clientY - startY)}px)`;
+    };
+    header.onpointerup = header.onpointercancel = event => {
+      if (startY == null || !event.isPrimary) return;
+      if (event.type === "pointerup" && event.clientY - startY > 64) sheet.close();
+      startY = null;
+      sheet.style.transform = "";
+    };
+    $("#queue-list").onscroll = () => renderQueue();
+    $("#queue-list").onclick = handle(async event => {
+      const button = event.target.closest("[data-queue-index]");
+      if (!button) return;
+      const index = Number(button.dataset.queueIndex);
+      await android.command("queue-item", { index, id: button.dataset.id });
+      sheet.close();
+    });
+  }
+
   function init() {
-    const nav = cls => `<button class="nav-item ${cls}" data-view="sound" type="button">${icon("sound")}<span></span></button>`;
-    $('#mnav [data-view="downloads"]').insertAdjacentHTML("beforebegin", nav("mnav-item"));
+    const nav = cls => `<button class="nav-item ${cls}" data-view="sound" type="button">${icon("home")}<span></span></button>`;
+    $('#mnav [data-view="playlists"]').remove();
+    $('#mnav [data-view="library"]').insertAdjacentHTML("beforebegin", nav("mnav-item"));
+    for (const [view, name] of Object.entries({ library: "library", downloads: "download", settings: "settings" })) {
+      $(`#mnav [data-view="${view}"] svg`).outerHTML = icon(name);
+    }
     $('.sidebar [data-view="library"]').insertAdjacentHTML("beforebegin", nav(""));
     const pills = $(".fs-pills");
     pills.prepend($("#fs-shuffle"));
@@ -273,8 +383,12 @@ window.mySound = (() => {
     const transport = $(".fs-controls");
     transport.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="fs-dislike" disabled>${icon("hide")}</button>`);
     transport.insertAdjacentHTML("beforeend", `<button type="button" class="icon-btn" id="fs-like" disabled>${icon("heart")}</button>`);
-    $(".fs-body").insertAdjacentHTML("beforebegin", `<button type="button" id="fs-sound" disabled>${icon("sound")}<span>${text("title")}</span></button>`);
+    $(".fs-body").insertAdjacentHTML("beforebegin", `<button type="button" id="fs-sound" disabled>
+      <span class="sound-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="sound-label">${text("title")}</span></button>`);
+    initQueue();
     document.body.insertAdjacentHTML("beforeend", '<dialog id="sound-dialog"></dialog>');
+    android.swipeToDismiss($("#sound-dialog"), () => $("#sound-dialog").close());
     $("#sound-settings").hidden = false;
     const ribbon = (reverse) => Array.from({ length: 22 }, (_, i) => {
       const u = i / 21;
@@ -328,7 +442,8 @@ window.mySound = (() => {
   function player(value) {
     if (snapshot?.id !== value?.id || value?.playing) unavailable = false;
     snapshot = value;
+    renderQueue();
     controls();
   }
-  return { init, enter, refresh, translate, start, player, back, menu, feedback, seedButton, unlikeButton, text, icon, get active() { return active(); } };
+  return { init, enter, refresh, translate, start, player, back, menu, feedback, seedButton, text, icon, get active() { return active(); } };
 })();

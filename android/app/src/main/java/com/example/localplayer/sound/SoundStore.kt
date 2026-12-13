@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** Metadata only. Never insert online suggestions into the download queue. */
 @Entity(tableName = "sound_tracks")
+@kotlinx.serialization.Serializable
 data class SoundTrack(
     @PrimaryKey val key: String,
     val mediaId: String,

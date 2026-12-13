@@ -18,7 +18,9 @@
         const theme = params.get("theme") || localStorage.getItem("melodown.theme");
         if (theme) document.documentElement.dataset.theme = theme;
         if (location.origin === "https://appassets.androidplatform.net") {
-          document.documentElement.dataset.font = localStorage.getItem("melodown.font") || "mono";
+          const font = localStorage.getItem("melodown.font");
+          document.documentElement.dataset.font = font === "condensed" ? "roboto"
+            : ["roboto", "system", "mono"].includes(font) ? font : "google";
         }
         // Мобильная раскладка включается до app.js: от этого зависят
         // history-состояния и поведение кнопки «Назад».
@@ -485,21 +487,21 @@
             <div class="settings-card" id="font-card" hidden>
               <h2 id="font-heading" data-i18n="settings.font">Шрифт интерфейса</h2>
               <div class="font-picker" role="radiogroup" aria-labelledby="font-heading">
-                <label data-font="mono">
-                  <input type="radio" name="ui-font" value="mono" checked />
-                  <span data-i18n="font.mono">Droid Sans Mono</span>
+                <label data-font="google">
+                  <input type="radio" name="ui-font" value="google" checked />
+                  <span>Google Sans</span>
+                </label>
+                <label data-font="roboto">
+                  <input type="radio" name="ui-font" value="roboto" />
+                  <span>Roboto</span>
                 </label>
                 <label data-font="system">
                   <input type="radio" name="ui-font" value="system" />
-                  <span data-i18n="font.system">Android Sans</span>
+                  <span>Android Sans</span>
                 </label>
-                <label data-font="serif">
-                  <input type="radio" name="ui-font" value="serif" />
-                  <span data-i18n="font.serif">Noto Serif</span>
-                </label>
-                <label data-font="condensed">
-                  <input type="radio" name="ui-font" value="condensed" />
-                  <span data-i18n="font.condensed">Roboto Condensed</span>
+                <label data-font="mono">
+                  <input type="radio" name="ui-font" value="mono" />
+                  <span>Droid Sans Mono</span>
                 </label>
               </div>
             </div>

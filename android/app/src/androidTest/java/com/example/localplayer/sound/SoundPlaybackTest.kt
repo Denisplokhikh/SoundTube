@@ -27,8 +27,9 @@ class SoundPlaybackTest {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val file = File.createTempFile("liked", ".m4a", context.cacheDir)
         try {
-            val online = AndroidOnlineMusic(YoutubeDLClient(context), YouTubeMusic(), context)
-            val sound = SoundRepository(context, db, online)
+            val music = YouTubeMusic()
+            val online = AndroidOnlineMusic(YoutubeDLClient(context), music, context)
+            val sound = SoundRepository(context, db, online, YouTubeLibrary(context, music))
             val url = "https://www.youtube.com/watch?v=wZ-kJBmc--s"
             val song = SoundTrack("yt:wZ-kJBmc--s", "online:youtube:wZ-kJBmc--s", "Song", "Artist", 1000, url, null)
             online.restore(song)
@@ -57,8 +58,9 @@ class SoundPlaybackTest {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val file = File.createTempFile("silence", ".wav", context.cacheDir)
         val scope = MainScope()
-        val online = AndroidOnlineMusic(YoutubeDLClient(context), YouTubeMusic(), context)
-        val sound = SoundRepository(context, db, online)
+        val music = YouTubeMusic()
+        val online = AndroidOnlineMusic(YoutubeDLClient(context), music, context)
+        val sound = SoundRepository(context, db, online, YouTubeLibrary(context, music))
         val player = withContext(Dispatchers.Main) { ExoPlayer.Builder(context).build() }
         try {
             // One second of mono PCM. Distinct metadata, same test waveform.
