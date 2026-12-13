@@ -117,6 +117,26 @@ html.mobile #view-sound { padding: 8px 14px; }
 #yt-welcome .yt-buttons { margin-top: 8px; }
 #yt-open-library { width: 100%; margin: 8px 0; min-height: 44px; }
 #view-tracks.collection-home > :is(.view-head, .track-head, .track-list) { display: none; }
+.liked-actions #play-all span { display: none; }
+.liked-actions :is(#play-all, #download-liked) {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+  transition: background .15s, transform .15s;
+}
+.liked-actions :is(#play-all, #download-liked):active:not(:disabled) {
+  transform: scale(.94);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.liked-actions #download-liked:disabled { opacity: .5; }
+.liked-actions #download-liked svg { width: 20px; height: 20px; }
+.liked-actions #play-all svg { width: 24px; height: 24px; }
 #collections button:not(.ghost) { color: var(--text); padding: 0; height: auto; text-align: left; border: 0; background: transparent; }
 #collections .collection-row:not(.ghost) {
   display: grid;

@@ -73,7 +73,7 @@ internal class AppUpdater @Inject constructor(@ApplicationContext private val co
         if (!loadedCache) {
             val cached = runCatching {
                 val json = JSONObject(preferences.getString("release", null) ?: "{}")
-                AndroidRelease.fromCache(json)?.takeIf { it.code > BuildConfig.VERSION_CODE }
+                AndroidRelease.fromCache(json, BuildConfig.APK_ABI)?.takeIf { it.code > BuildConfig.VERSION_CODE }
             }.getOrNull()
             publish(cached, checked = preferences.contains("checked_at"))
             loadedCache = true
@@ -170,7 +170,7 @@ internal class AppUpdater @Inject constructor(@ApplicationContext private val co
                 if (!response.isSuccessful) throw IOException("GitHub releases HTTP ${response.code}")
                 val body = response.body ?: throw IOException("Empty GitHub response")
                 val releases = Json.parseToJsonElement(body.string()).jsonArray
-                best = AndroidRelease.newest(releases, best?.code ?: BuildConfig.VERSION_CODE) ?: best
+                best = AndroidRelease.newest(releases, best?.code ?: BuildConfig.VERSION_CODE, BuildConfig.APK_ABI) ?: best
                 response.headers("Link").any { header ->
                     header.split(',').any { "rel=\"next\"" in it }
                 }

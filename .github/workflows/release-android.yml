@@ -23,6 +23,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#android-}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_NAME=SoundTube-${VERSION#v}-android.apk" >> "$GITHUB_ENV"
+          echo "X86_APK_NAME=SoundTube-${VERSION#v}-android-x86_64.apk" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -52,7 +53,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build release APK
+      - name: Build release APKs
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -60,20 +61,32 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon
+          build_apk() {
+            ./gradlew :app:assembleRelease "-PtargetAbi=$1" --no-daemon
+            local apk=app/build/outputs/apk/release/app-release.apk
+            test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = "$1"
+            cp "$apk" "../$2"
+          }
+          build_apk arm64-v8a "$APK_NAME"
+          build_apk x86_64 "$X86_APK_NAME"
 
       - name: Publish APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$APK_NAME" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$APK_NAME" "$X86_APK_NAME" --clobber
           else
             # --latest=false обязателен: десктоп ищет обновления через /releases/latest
             # и не должен получить андроидный релиз вместо своей сборки.
-            gh release create "$GITHUB_REF_NAME" "$APK_NAME" \
+            notes="docs/releases/$GITHUB_REF_NAME.md"
+            if [[ -f "$notes" ]]; then
+              description=(--notes-file "$notes")
+            else
+              description=(--notes "Для телефонов ARM64 скачайте $APK_NAME. Для x86_64 используйте $X86_APK_NAME. При переходе с универсальной версии на x86_64 установите обновление вручную поверх приложения.")
+            fi
+            gh release create "$GITHUB_REF_NAME" "$APK_NAME" "$X86_APK_NAME" \
               --title "SoundTube ${VERSION#v} (Android)" \
-              --notes "APK для Android. Десктопные сборки — в релизах без префикса android-." \
+              "${description[@]}" \
               --latest=false
           fi

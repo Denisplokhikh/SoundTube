@@ -23,8 +23,8 @@ class AndroidReleaseTest {
             release("android-v1.10.0"),
         )
 
-        val update = AndroidRelease.newest(releases, installedCode = 10909)
-        assertEquals(AndroidRelease("1.10.1", 11001, 120_000_000, hash), update)
+        val update = AndroidRelease.newest(releases, installedCode = 10909, abi = "arm64-v8a")
+        assertEquals(AndroidRelease("1.10.1", 11001, 120_000_000, hash, "arm64-v8a"), update)
         assertEquals(
             "https://github.com/Denisplokhikh/SoundTube/releases/download/android-v1.10.1/SoundTube-1.10.1-android.apk",
             update?.apkUrl,
@@ -34,7 +34,26 @@ class AndroidReleaseTest {
     @Test
     fun `does not offer current version or downgrade`() {
         val releases = parse(release("android-v1.5.1"), release("android-v1.5.0"))
-        assertNull(AndroidRelease.newest(releases, installedCode = 10501))
+        assertNull(AndroidRelease.newest(releases, installedCode = 10501, abi = "arm64-v8a"))
+    }
+
+    @Test
+    fun `selects matching APK and digest without cross architecture fallback`() {
+        val otherHash = "b".repeat(64)
+        val releases = parse("""
+            {"tag_name":"android-v1.6.3","prerelease":false,"draft":false,"assets":[
+              {"name":"SoundTube-1.6.3-android.apk","state":"uploaded","digest":"sha256:$hash","size":62},
+              {"name":"SoundTube-1.6.3-android-x86_64.apk","state":"uploaded","digest":"sha256:$otherHash","size":65}
+            ]}
+        """)
+        assertEquals(hash, AndroidRelease.newest(releases, 10602, "arm64-v8a")?.sha256)
+        val x86 = AndroidRelease.newest(releases, 10602, "x86_64")
+        assertEquals(AndroidRelease("1.6.3", 10603, 65, otherHash, "x86_64"), x86)
+        assertEquals(
+            "https://github.com/Denisplokhikh/SoundTube/releases/download/android-v1.6.3/SoundTube-1.6.3-android-x86_64.apk",
+            x86?.apkUrl,
+        )
+        assertNull(AndroidRelease.newest(parse(release("android-v1.6.3")), 10602, "x86_64"))
     }
 
     @Test

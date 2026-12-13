@@ -6,6 +6,9 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val targetAbi = providers.gradleProperty("targetAbi").getOrElse("arm64-v8a")
+require(targetAbi in setOf("arm64-v8a", "x86_64")) { "Unsupported targetAbi: $targetAbi" }
+
 android {
     namespace = "com.example.localplayer"
     compileSdk = 37
@@ -14,19 +17,20 @@ android {
         applicationId = "com.example.localplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10602
-        versionName = "1.6.2"
+        versionCode = 10700
+        versionName = "1.7.0"
 
         buildConfigField("boolean", "APK_UPDATES", "false")
+        buildConfigField("String", "APK_ABI", "\"$targetAbi\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Подпись приложения в лаунчере; для сборки «рядом с обычной» переопределяется.
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
-        // youtubedl-android поставляет JNI-библиотеки (ffmpeg/aria2c) только под эти ABI.
+        // Один набор нативных библиотек на APK. Для эмулятора используйте -PtargetAbi=x86_64.
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += targetAbi
         }
     }
 

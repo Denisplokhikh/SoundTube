@@ -77,6 +77,7 @@ class DownloadRepository @Inject constructor(
 
     /** Два одновременных чтения ссылок = два yt-dlp и rate limit от площадки. */
     private val readMutex = Mutex()
+    private val likedMutex = Mutex()
 
     /**
      * Фоновое уточнение названий SoundCloud. Отдельный скоуп на весь singleton:
@@ -162,6 +163,39 @@ class DownloadRepository @Inject constructor(
         )
 
         return SubmitResult.Queued(trackId, title)
+    }
+
+    /** У лайков уже есть метаданные. Ставим их в очередь без повторного разбора ссылок. */
+    suspend fun enqueueLiked(items: Map<String, TrackMeta>): Int = withContext(Dispatchers.IO) {
+        likedMutex.withLock {
+            val active = workManager.getWorkInfosByTag(AudioDownloadWorker.TAG_DOWNLOAD)
+                .get(10, TimeUnit.SECONDS).filter { it.state.isActive() }.mapNotNull { it.trackIdOf() }.toSet()
+            var count = 0
+            for (keys in (items.keys - active).chunked(50)) {
+                val existing = trackDao.findByIds(keys).associateBy { it.id }
+                val pending = keys.mapNotNull { key ->
+                    val info = items.getValue(key)
+                    val url = info.webpageUrl ?: return@mapNotNull null
+                    val platform = platformFor(url)
+                    val old = existing[key]
+                    if (platform == SourcePlatform.LOCAL || fileManager.exists(old?.localFilePath)) return@mapNotNull null
+                    info.toEntity(key, url, platform, old)
+                }
+                if (pending.isEmpty()) continue
+                trackDao.upsertAll(pending)
+                val requests = pending.map {
+                    client.clearCancellation(it.id)
+                    AudioDownloadWorker.request(it.id, it.sourceUrl)
+                }
+                var chain = workManager.beginUniqueWork(
+                    "playlist:liked", ExistingWorkPolicy.APPEND_OR_REPLACE, requests.first(),
+                )
+                for (request in requests.drop(1)) chain = chain.then(request)
+                chain.enqueue().result.get()
+                count += pending.size
+            }
+            count
+        }
     }
 
     /**

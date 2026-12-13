@@ -13,21 +13,27 @@ internal data class AndroidRelease(
     val code: Int,
     val size: Long,
     val sha256: String,
+    val abi: String,
 ) {
     val apkUrl: String
-        get() = "https://github.com/$REPOSITORY/releases/download/android-v$version/${apkName(version)}"
+        get() = "https://github.com/$REPOSITORY/releases/download/android-v$version/${apkName(version, abi)}"
 
     fun toJson(): JSONObject = JSONObject()
         .put("version", version)
         .put("size", size)
         .put("sha256", sha256)
+        .put("abi", abi)
 
     companion object {
         const val REPOSITORY = "Denisplokhikh/SoundTube"
         private val stableVersion = Regex("""(0|[1-9]\d{0,5})\.(0|[1-9]\d?)\.(0|[1-9]\d?)""")
         private val digest = Regex("[a-f0-9]{64}")
 
-        private fun apkName(version: String) = "SoundTube-$version-android.apk"
+        private fun apkName(version: String, abi: String) = when (abi) {
+            "arm64-v8a" -> "SoundTube-$version-android.apk"
+            "x86_64" -> "SoundTube-$version-android-x86_64.apk"
+            else -> error("Unsupported APK ABI: $abi")
+        }
 
         // Keep this encoding in sync with scripts/version.py.
         internal fun versionCode(version: String): Int? {
@@ -37,16 +43,18 @@ internal data class AndroidRelease(
             return code.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
         }
 
-        private fun validated(version: String, size: Long, hash: String): AndroidRelease? {
+        private fun validated(version: String, size: Long, hash: String, abi: String): AndroidRelease? {
             val code = versionCode(version) ?: return null
             if (size <= 0 || !digest.matches(hash)) return null
-            return AndroidRelease(version, code, size, hash)
+            return AndroidRelease(version, code, size, hash, abi)
         }
 
-        fun fromCache(json: JSONObject): AndroidRelease? =
-            validated(json.getString("version"), json.getLong("size"), json.getString("sha256"))
+        fun fromCache(json: JSONObject, abi: String): AndroidRelease? {
+            if (json.optString("abi", "arm64-v8a") != abi) return null
+            return validated(json.getString("version"), json.getLong("size"), json.getString("sha256"), abi)
+        }
 
-        fun newest(releases: JsonArray, installedCode: Int): AndroidRelease? {
+        fun newest(releases: JsonArray, installedCode: Int, abi: String): AndroidRelease? {
             var best: AndroidRelease? = null
             for (entry in releases) {
                 val release = entry as? JsonObject ?: continue
@@ -61,13 +69,13 @@ internal data class AndroidRelease(
                 val assets = release["assets"] as? JsonArray ?: continue
                 for (item in assets) {
                     val asset = item as? JsonObject ?: continue
-                    if (asset.primitive("name")?.contentOrNull != apkName(version) ||
+                    if (asset.primitive("name")?.contentOrNull != apkName(version, abi) ||
                         asset.primitive("state")?.contentOrNull != "uploaded"
                     ) continue
                     val hash = asset.primitive("digest")?.contentOrNull ?: continue
                     if (!hash.startsWith("sha256:")) continue
                     val size = asset.primitive("size")?.longOrNull ?: continue
-                    best = validated(version, size, hash.removePrefix("sha256:")) ?: continue
+                    best = validated(version, size, hash.removePrefix("sha256:"), abi) ?: continue
                     break
                 }
             }

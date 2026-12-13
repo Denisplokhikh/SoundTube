@@ -11,6 +11,7 @@ import com.example.localplayer.core.i18n.LanguageMode
 import com.example.localplayer.core.i18n.LanguagePreferences
 import com.example.localplayer.data.downloader.YoutubeDLClient
 import com.example.localplayer.data.downloader.EngineState
+import com.example.localplayer.data.downloader.TrackMeta
 import com.example.localplayer.data.local.db.AppDatabase
 import com.example.localplayer.data.local.db.dao.PlaylistDao
 import com.example.localplayer.data.local.db.dao.TrackDao
@@ -279,6 +280,14 @@ internal class AndroidWebApi @Inject constructor(
             return@withContext youtubePlaylist(key, list).put("entries", JSONArray(entries))
         }
         if (id == "sys:liked") {
+            if (method == "POST" && section == "download") {
+                val keys = body.getJSONArray("keys")
+                val selected = (0 until keys.length()).mapTo(hashSetOf()) { keys.getString(it) }
+                val items = sound.liked().filter { it.online && it.key in selected }.associate {
+                    it.key to TrackMeta(it.mediaId.substringAfterLast(':'), it.title, it.artist, it.duration, it.url, it.artwork)
+                }
+                return@withContext JSONObject().put("queued", downloads.enqueueLiked(items))
+            }
             require(method == "GET" && section == null) { "This playlist is managed by likes" }
             return@withContext likedPlaylist(uri.getQueryParameter("summary") != "true")
         }

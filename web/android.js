@@ -140,7 +140,55 @@ const android = location.origin === "https://appassets.androidplatform.net" ? ((
     else if (button.hasAttribute("data-create")) promptNewPlaylist();
   };
   const offlineTitle = () => text("Скачанные треки", "Downloaded songs");
+  const playAllButton = document.getElementById("play-all");
+  const downloadLiked = document.createElement("button");
+  downloadLiked.id = "download-liked";
+  downloadLiked.type = "button";
+  downloadLiked.hidden = true;
+  playAllButton.before(downloadLiked);
+  const missingLikes = () => state.playlistTracks.filter(track =>
+    !track.relative_path && track.source_url && track.soundKey);
+  let queuingLikes = false;
+  downloadLiked.onclick = () => {
+    if (queuingLikes || !isLikedPlaylist()) return;
+    const keys = missingLikes().map(track => track.soundKey);
+    if (!keys.length) return;
+    const sheet = document.getElementById("sound-dialog");
+    sheet.innerHTML = `<h2>${text("Скачать понравившиеся треки?", "Download liked songs?")}</h2>
+      <p class="dialog-text">${trackCountLabel(keys.length)} · ${text("Уже в очереди пропустим", "Queued songs will be skipped")}</p>
+      <div><button type="button" class="ghost" data-sound-back>${t("dialog.cancel")}</button>
+      <button type="button" class="primary">${t("online.download")}</button></div>`;
+    sheet.querySelector(".primary").onclick = async () => {
+      sheet.close();
+      queuingLikes = true;
+      downloadLiked.disabled = true;
+      try {
+        const { queued } = await api("/api/playlists/sys%3Aliked/download", {
+          method: "POST", body: JSON.stringify({ keys }),
+        });
+        showToast(queued ? text(`В очередь добавлено: ${queued}`, `Queued: ${queued}`)
+          : text("Треки уже скачаны или в очереди", "Already downloaded or queued"));
+        await loadJobs(true);
+      } catch (error) { showToast(error.message); }
+      finally {
+        queuingLikes = false;
+        renderCollections();
+      }
+    };
+    sheet.showModal();
+  };
   function renderCollections() {
+    const inLikes = isLikedPlaylist();
+    playAllButton.parentElement.classList.toggle("liked-actions", inLikes);
+    playAllButton.setAttribute("aria-label", t("library.playAll"));
+    downloadLiked.hidden = !inLikes;
+    if (inLikes) {
+      const saved = state.playlistTracks.length > 0 && !missingLikes().length;
+      downloadLiked.innerHTML = mySound.icon(saved ? "saved" : "download");
+      downloadLiked.disabled = queuingLikes || saved || !state.playlistTracks.length;
+      downloadLiked.setAttribute("aria-label", saved ? t("track.downloaded")
+        : text("Скачать понравившиеся треки", "Download liked songs"));
+    }
     const home = state.view === "library";
     collections.hidden = !home;
     document.querySelector("#view-tracks").classList.toggle("collection-home", home);

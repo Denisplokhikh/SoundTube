@@ -175,7 +175,7 @@ Android SDK 37 и JDK 21 (включая сетевые тесты InnerTubeX). 
 Либо просто откройте папку `android/` в Android Studio — она подхватит wrapper.
 `local.properties` с `sdk.dir` создаётся студией и в git не попадает.
 
-Только `arm64-v8a` и `x86_64` ABI: нативных бинарников под armeabi-v7a у youtubedl-android нет.
+По умолчанию APK собирается для `arm64-v8a`. Для устройства или эмулятора x86_64 добавьте `-PtargetAbi=x86_64` к команде Gradle. Путь к APK одинаков для обеих архитектур, поэтому перед следующей сборкой сохраните предыдущий файл отдельно.
 
 AGP не умеет работать с не-ASCII путём, поэтому в `gradle.properties` включён
 `android.overridePathCheck=true`. Юнит-тесты при этом запускаются только из ASCII-пути:
