@@ -41,6 +41,8 @@ html.android-app.has-track .fs-meta {
   border: 1px solid var(--line-2);
   box-shadow: 0 3px 12px #0003;
 }
+/* A scale or filter on the button would anchor the absolute avatar to the artist name. */
+html.mobile #fs-profile.pressed { scale: none; filter: none; color: var(--accent); }
 #fs-profile:active #fs-avatar { border-color: var(--accent); }
 #library-artists { margin-bottom: 16px; }
 :is(#library-artists, #view-artist, #search-artists) button:not(.ghost) {
