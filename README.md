@@ -1,41 +1,51 @@
-# SoundTube для Android
+# SoundTube for Android
 
-Слушайте музыку из YouTube Music и SoundCloud, собирайте плейлисты и скачивайте песни для поездок. SoundTube работает прямо на телефоне. Компьютер нужен только для переноса библиотеки с ПК.
+Listen to YouTube Music and SoundCloud in one app. Add tracks from both to the same playlist, download them for offline listening, or start a personalized mix from a song you like. SoundTube runs on your phone. You only need a computer if you want to transfer your desktop library.
 
-**[Скачать APK для Android](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v)** · [Сборка и тестирование](android/README.md#сборка) · [Версии для ПК и веба](https://github.com/Denisplokhikh/SoundTube/tree/main)
+**[Download the Android APK](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v)** · [Build and test (in Russian)](android/README.md#сборка) · [Desktop and web versions](https://github.com/Denisplokhikh/SoundTube/tree/main-desktop)
 
-Android 8.0 и новее · `arm64-v8a` и `x86_64` · Русский и английский интерфейс
+Android 8.0 or later · `arm64-v8a` and `x86_64` · English and Russian
 
-## Скриншоты SoundTube 1.6.0
+## Install or update
 
-| Мой звук | Плеер | Исполнитель |
+Open the latest [Android release](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v) and expand **Assets**. Choose the APK for your device.
+
+| Device | File |
+| --- | --- |
+| Most Android phones and tablets (ARM64) | `SoundTube-…-android.apk` |
+| x86_64 devices and emulators | `SoundTube-…-android-x86_64.apk` |
+
+To update, install the APK over your existing official build. If you're switching from the universal APK on an x86_64 device, install the x86_64 APK manually once. SoundTube will then select the right build for future updates.
+
+## Screenshots from SoundTube 1.6.0
+
+| My Sound | Player | Artist |
 | :---: | :---: | :---: |
-| [![Персональный микс с песнями The Weeknd](docs/screenshots/android/my-sound.png)](docs/screenshots/android/my-sound.png) | [![Blinding Lights — The Weeknd](docs/screenshots/android/player.png)](docs/screenshots/android/player.png) | [![Популярные треки Daft Punk](docs/screenshots/android/artist.png)](docs/screenshots/android/artist.png) |
-| **Понравившиеся** | **Альбом** | **Меню трека** |
-| [![Levitating, Viva La Vida, bad guy и другие песни](docs/screenshots/android/liked.png)](docs/screenshots/android/liked.png) | [![Discovery — Daft Punk](docs/screenshots/android/album.png)](docs/screenshots/android/album.png) | [![Действия с песней One More Time](docs/screenshots/android/track-menu.png)](docs/screenshots/android/track-menu.png) |
+| [![Personalized mix featuring The Weeknd](docs/screenshots/android/my-sound.png)](docs/screenshots/android/my-sound.png) | [![Blinding Lights by The Weeknd](docs/screenshots/android/player.png)](docs/screenshots/android/player.png) | [![Popular tracks by Daft Punk](docs/screenshots/android/artist.png)](docs/screenshots/android/artist.png) |
+| **Liked songs** | **Album** | **Track menu** |
+| [![Liked songs including Levitating, Viva La Vida and bad guy](docs/screenshots/android/liked.png)](docs/screenshots/android/liked.png) | [![Discovery by Daft Punk](docs/screenshots/android/album.png)](docs/screenshots/android/album.png) | [![Track menu for One More Time](docs/screenshots/android/track-menu.png)](docs/screenshots/android/track-menu.png) |
 
-### Как запустить «Мой звук»
+## Get recommendations with My Sound
 
-1. На центральной вкладке найдите любимую песню и нажмите на значок звуковых столбиков рядом с ней. Если в библиотеке уже есть треки YouTube, нажмите **«Слушать»**.
-2. Выберите **«Больше знакомого»**, **«Баланс»** или **«Больше нового»**. Изменится подбор следующих песен, текущая продолжит играть.
-3. Нажмите на сердце, чтобы добавить трек в **«Понравившиеся»**, или на минус, чтобы исключить его из микса. Вернуть скрытые песни можно в настройках.
+1. On **Home**, find a song you like and tap the sound bars icon next to it. If you already have YouTube tracks in your library, you can also tap **Listen** in the **My Sound** card.
+2. Choose **More familiar**, **Balanced**, or **More new**. You can switch modes while listening. The current song keeps playing and the new setting applies to what comes next.
+3. Tap the heart to save a track to **Liked songs** or the minus sign to keep it out of your mix. You can restore hidden tracks in **Settings**.
 
-«Мой звук» подбирает музыку только из YouTube Music через InnerTubeX. Без интернета в миксе играют скачанные треки YouTube. Онлайн-рекомендации можно ограничить сетью Wi-Fi, сохранив поиск и обычное воспроизведение по мобильной сети.
+My Sound uses InnerTubeX to get recommendations from YouTube Music only. When you're offline, the mix plays downloaded YouTube tracks. You can restrict online recommendations to Wi-Fi and still use mobile data for search and playback.
 
-### Исполнители и плеер
+## Library and downloads
 
-Нажмите на обложку, название песни или имя исполнителя в мини-плеере, чтобы развернуть его. Круглый аватар в полном плеере открывает профиль исполнителя. Если у песни несколько исполнителей, можно выбрать нужного.
+- **Connect YouTube Music** to see your playlists in **Library** and sync likes both ways. You can skip sign-in. If a track requires an account, go to **Settings → YouTube Music → Sign in**.
+- **Tap the heart** to like a song without downloading it. If you already have a copy on your phone, SoundTube plays that file. Removing a like keeps the file on your device.
+- **Open the ⋯ menu** to download a track from YouTube or SoundCloud, start a mix from a supported track, or visit the artist's page. You can add downloaded songs to playlists or remove them from your device.
+- **Tap the download arrow in Liked songs** to see how many tracks are missing from your phone. Confirm to download them one at a time. SoundTube skips tracks already in the queue. Check progress in **Downloads**.
 
-В профиле доступны популярные треки, альбомы и похожие исполнители. Нажмите **«Подписаться»**, чтобы сохранить профиль в **Библиотеке → Мои исполнители**. Подписки SoundTube хранятся на устройстве и не меняют подписки на YouTube.
+## Player and artists
 
-### Библиотека и загрузки
+Tap the artwork, song title, or artist name in the mini player to open the full player. Open **Queue** to see what's next or jump to another song.
 
-- **Сердце** сохраняет песню без скачивания. Если на телефоне уже есть файл, плеер использует его. Снятие лайка файл не удаляет.
-- **Меню «…»** позволяет скачать трек, запустить по нему микс или перейти к исполнителю. Скачанные песни можно добавлять в свои плейлисты и удалять с устройства.
-- **Настройки** позволяют выбрать тему, шрифт и стартовую вкладку, очистить историю или сбросить оценки. Если для воспроизведения нужен аккаунт, откройте **YouTube Music → Войти**.
+Tap the artist's photo or name in the full player to open their page. If a track has several artists, choose one to see their popular songs, albums, and related artists.
 
-## Установка и обновление
+Tap **Follow** to save an artist under **Library → My artists**. SoundTube stores your follows on this device and leaves your YouTube subscriptions unchanged.
 
-В [списке Android-релизов](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v) откройте последнюю опубликованную версию. Для большинства телефонов (ARM64) скачайте `SoundTube-…-android.apk` из раздела **Assets**.
-
-Для устройств и эмуляторов x86_64 выберите `SoundTube-…-android-x86_64.apk`. При переходе с универсальной версии на x86_64 один раз установите этот APK вручную поверх предыдущей официальной сборки, не удаляя приложение. Дальше приложение будет выбирать обновления своей архитектуры автоматически.
+In **Settings**, you can change the theme, font, and startup tab, clear your listening history, or reset your ratings.
