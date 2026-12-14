@@ -17,7 +17,7 @@
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 
-<sub>[**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Download**](#-download--install) • [**Tech Stack**](#-tech-stack) • [**Build from Source**](#-build-from-source)</sub>
+<sub>[**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Download**](#-download--install) • [**❤️ Donate**](#donate) • [**Tech Stack**](#-tech-stack) • [**Build from Source**](#-build-from-source)</sub>
 
 </div>
 
@@ -318,6 +318,8 @@ uv run pytest
 Got an idea or found a bug? [Open an issue](https://github.com/Denisplokhikh/SoundTube/issues) — pull requests are welcome.
 
 ---
+
+<a name="donate"></a>
 
 ## ❤️ Support SoundTube
 
