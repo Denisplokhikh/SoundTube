@@ -319,6 +319,23 @@ Got an idea or found a bug? [Open an issue](https://github.com/Denisplokhikh/Sou
 
 ---
 
+## ❤️ Support SoundTube
+
+If you enjoy SoundTube, you can support development with a **USDT** donation.
+
+Use the same address on either network.
+
+```text
+0x709a028517d15a186da756747ad95b337f072515
+```
+
+- **BNB Smart Chain (BEP-20)** — recommended for lower fees.
+- **Ethereum (ERC-20)**
+
+Donations are optional. All features remain free. Thank you for supporting SoundTube!
+
+---
+
 ## ⚠️ Disclaimer
 
 SoundTube is an **educational, personal-use** project. It does not host, index, or distribute any copyrighted content — it only downloads media that *you* point it at, into *your* local library.
