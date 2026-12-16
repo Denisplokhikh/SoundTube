@@ -21,9 +21,7 @@ To update, install the APK over your existing official build. If you're switchin
 
 | My Sound | Player | Artist |
 | :---: | :---: | :---: |
-| [![Personalized mix featuring The Weeknd](docs/screenshots/android/my-sound.png)](docs/screenshots/android/my-sound.png) | [![Blinding Lights by The Weeknd](docs/screenshots/android/player.png)](docs/screenshots/android/player.png) | [![Popular tracks by Daft Punk](docs/screenshots/android/artist.png)](docs/screenshots/android/artist.png) |
-| **Liked songs** | **Album** | **Track menu** |
-| [![Liked songs including Levitating, Viva La Vida and bad guy](docs/screenshots/android/liked.png)](docs/screenshots/android/liked.png) | [![Discovery by Daft Punk](docs/screenshots/android/album.png)](docs/screenshots/android/album.png) | [![Track menu for One More Time](docs/screenshots/android/track-menu.png)](docs/screenshots/android/track-menu.png) |
+| [![SoundTube Android: My Sound home screen with Recently played and Made for you](docs/screenshots/android/my-sound.png)](docs/screenshots/android/my-sound.png) | [![SoundTube Android: fullscreen player with Nothing Else Matters by Metallica](docs/screenshots/android/player.png)](docs/screenshots/android/player.png) | [![SoundTube Android: Metallica artist page with popular songs](docs/screenshots/android/artist.png)](docs/screenshots/android/artist.png) |
 
 ## Get recommendations with My Sound
 
