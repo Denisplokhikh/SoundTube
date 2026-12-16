@@ -182,9 +182,9 @@ html.mobile .player {
   bottom: calc(var(--mnav-height) + env(safe-area-inset-bottom));
   z-index: 66;
   height: var(--mini-player-height);
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 4px;
-  padding: 7px 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 7px 10px;
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg-deep) 96%, transparent);
   backdrop-filter: blur(14px);
@@ -355,9 +355,13 @@ html.mobile .fs-play-btn svg {
   height: 26px;
 }
 
+html.mobile .player-controls-row {
+  gap: 2px;
+}
+
 html.mobile .player-rate {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
 }
 
 html.mobile .player-rate svg {

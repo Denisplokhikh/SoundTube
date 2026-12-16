@@ -25,8 +25,8 @@
       } catch (error) {}
     </script>
     <link rel="stylesheet" href="/themes.css" />
-    <link rel="stylesheet" href="/styles.css?v=1.6.4" />
-    <link rel="stylesheet" href="/mobile.css?v=1.6.2" />
+    <link rel="stylesheet" href="/styles.css?v=1.6.5" />
+    <link rel="stylesheet" href="/mobile.css?v=1.6.3" />
     <link rel="stylesheet" href="/queue.css?v=20" />
   </head>
   <body>
@@ -586,21 +586,6 @@
     </div>
 
     <footer class="player" id="player">
-      <button
-        id="dislike"
-        class="icon-btn small player-rate player-dislike"
-        type="button"
-        aria-pressed="false"
-        disabled
-        data-i18n-title="player.dislike"
-        data-i18n-aria-label="player.dislike"
-        title="Не рекомендовать"
-        aria-label="Не рекомендовать"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M7 12h10" />
-        </svg>
-      </button>
       <div class="now">
         <div class="cover now-cover">
           <span class="cover-note">♪</span>
@@ -624,7 +609,23 @@
       </div>
 
       <div class="player-center">
-        <div class="player-buttons">
+        <div class="player-controls-row">
+          <button
+            id="dislike"
+            class="icon-btn small player-rate player-dislike"
+            type="button"
+            aria-pressed="false"
+            disabled
+            data-i18n-title="player.dislike"
+            data-i18n-aria-label="player.dislike"
+            title="Не рекомендовать"
+            aria-label="Не рекомендовать"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M7 12h10" />
+            </svg>
+          </button>
+          <div class="player-buttons">
           <button
             id="shuffle"
             class="icon-btn small"
@@ -680,6 +681,22 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 6h12M4 12h12M4 18h7" />
               <path d="M17 9v9l4.5-4.5z" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          </div>
+          <button
+            id="like"
+            class="icon-btn small player-rate player-like"
+            type="button"
+            aria-pressed="false"
+            disabled
+            data-i18n-title="player.like"
+            data-i18n-aria-label="player.like"
+            title="Нравится"
+            aria-label="Нравится"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7Z" />
             </svg>
           </button>
         </div>
@@ -744,21 +761,6 @@
           aria-label="Громкость"
         />
       </div>
-      <button
-        id="like"
-        class="icon-btn small player-rate player-like"
-        type="button"
-        aria-pressed="false"
-        disabled
-        data-i18n-title="player.like"
-        data-i18n-aria-label="player.like"
-        title="Нравится"
-        aria-label="Нравится"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7Z" />
-        </svg>
-      </button>
     </footer>
 
     <div

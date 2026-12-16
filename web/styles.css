@@ -1524,10 +1524,10 @@ svg.filled {
   flex-shrink: 0;
   height: var(--player-height);
   display: grid;
-  grid-template-columns: auto minmax(170px, 1fr) minmax(290px, 2.2fr) minmax(120px, 1fr) auto;
+  grid-template-columns: minmax(180px, 1fr) minmax(300px, 2.2fr) minmax(120px, 1fr);
   align-items: center;
-  gap: 14px;
-  padding: 0 16px;
+  gap: 18px;
+  padding: 0 18px;
   background: var(--bg-deep);
   border-top: 1px solid var(--line);
 }
@@ -1587,6 +1587,14 @@ svg.filled {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
+}
+
+.player-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-width: 0;
 }
 
