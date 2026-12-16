@@ -2089,18 +2089,18 @@ button.fs-artist-chip:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 34px;
+  gap: 10px;
+  min-height: 48px;
   margin-bottom: clamp(6px, 1.2vh, 12px);
-  padding: 0 16px;
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  padding: 0 24px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
   border-radius: 999px;
-  background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 20%, var(--panel)), var(--panel-2));
-  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 14%, transparent);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 24%, var(--panel)), var(--panel-2));
+  box-shadow: 0 5px 22px color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
-  font-weight: 680;
+  font-size: 16px;
+  font-weight: 700;
   cursor: pointer;
   transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
 }
@@ -2110,7 +2110,7 @@ button.fs-artist-chip:focus-visible {
 }
 
 #fs-sound:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 #fs-sound:disabled {
@@ -2123,24 +2123,24 @@ button.fs-artist-chip:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  width: 20px;
-  height: 20px;
+  width: 25px;
+  height: 25px;
   color: var(--accent);
 }
 
 .sound-meter i {
   width: 3px;
-  height: 14px;
+  height: 15px;
   border-radius: 2px;
   background: currentColor;
 }
 
 .sound-meter i:nth-child(odd) {
-  height: 7px;
+  height: 8px;
 }
 
 .sound-meter i:nth-child(3) {
-  height: 18px;
+  height: 22px;
 }
 
 @media (prefers-reduced-motion: no-preference) {

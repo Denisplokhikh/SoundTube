@@ -283,10 +283,7 @@ html.mobile .fs-mobile-close {
 }
 
 html.mobile #fs-sound {
-  min-height: 44px;
   margin-bottom: 4px;
-  padding: 0 18px;
-  font-size: 15px;
 }
 
 html.mobile #fs-queue {
