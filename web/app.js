@@ -129,6 +129,7 @@ const MESSAGES = {
     "player.mute": "Выключить звук",
     "player.unmute": "Включить звук",
     "player.lyrics": "Текст песни",
+    "player.artistPage": "Открыть страницу исполнителя: {name}",
     "lyrics.notFound": "Текст песни не найден",
     "lyrics.error": "Не удалось загрузить текст",
     "lyrics.errorHint": "Сервер не ответил на запрос. Попробуйте ещё раз, а если не поможет — перезапустите проигрыватель.",
@@ -368,6 +369,7 @@ const MESSAGES = {
     "player.mute": "Mute",
     "player.unmute": "Unmute",
     "player.lyrics": "Lyrics",
+    "player.artistPage": "Open artist page: {name}",
     "lyrics.notFound": "Lyrics not found",
     "lyrics.error": "Could not load lyrics",
     "lyrics.errorHint": "The server did not answer. Try again, and restart the player if it keeps failing.",
@@ -1650,11 +1652,161 @@ function markCurrentRow() {
   }
 }
 
+const artistInfoCache = new Map();
+let artistRenderToken = 0;
+
+function splitArtistNames(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return [];
+  const seen = new Set();
+  return raw
+    .split(/\s*(?:,|;|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring)\s+|\s+\/\s+)\s*/i)
+    .map((name) => name.trim())
+    .filter((name) => {
+      if (!name) return false;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function artistCacheKey(name) {
+  return String(name || "").trim().toLowerCase();
+}
+
+function artistInitial(name) {
+  const first = Array.from(String(name || "").trim())[0];
+  return first ? first.toUpperCase() : "?";
+}
+
+function createArtistAvatar(name) {
+  const avatar = document.createElement("span");
+  avatar.className = "fs-artist-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = artistInitial(name);
+  return avatar;
+}
+
+function paintArtistAvatar(avatar, url) {
+  if (!avatar || typeof url !== "string" || !url.startsWith("https://")) return;
+  const existing = avatar.querySelector("img");
+  if (existing && existing.dataset.src === url) return;
+  if (existing) existing.remove();
+  const img = new Image();
+  img.alt = "";
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.dataset.src = url;
+  img.onerror = () => img.remove();
+  img.src = url;
+  avatar.append(img);
+}
+
+function requestArtistInfo(name) {
+  if (!music.enabled || typeof music.lookupArtist !== "function") return Promise.resolve(null);
+  const key = artistCacheKey(name);
+  if (artistInfoCache.has(key)) return Promise.resolve(artistInfoCache.get(key));
+  return Promise.resolve()
+    .then(() => music.lookupArtist(name))
+    .then((info) => {
+      const resolved = info && info.browse ? info : null;
+      artistInfoCache.set(key, resolved);
+      return resolved;
+    })
+    .catch(() => null);
+}
+
+async function openArtistFromPlayer(name, browse) {
+  if (!name || !music.enabled) return;
+  try {
+    let target = browse || "";
+    if (!target) {
+      const info = await requestArtistInfo(name);
+      target = info?.browse || "";
+    }
+    if (target) await music.openArtist(target);
+    else await music.openArtistByName(name);
+  } catch (error) {
+    showToast(String(error?.message || error));
+  }
+}
+
+function renderNowArtist(track) {
+  const node = $("#now-artist");
+  node.replaceChildren();
+  node.removeAttribute("title");
+  const names = splitArtistNames(track?.artist);
+  if (!names.length) return;
+  const interactive = music.enabled && typeof music.openArtistByName === "function";
+  if (!interactive) {
+    node.textContent = names.join(", ");
+    node.title = track?.artist || "";
+    return;
+  }
+  names.forEach((name, index) => {
+    if (index) node.append(document.createTextNode(", "));
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "now-artist-link";
+    link.textContent = name;
+    link.title = t("player.artistPage", { name });
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openArtistFromPlayer(name);
+    });
+    node.append(link);
+  });
+}
+
+function renderFullscreenArtists(track) {
+  const node = $("#fs-artist");
+  node.replaceChildren();
+  const token = ++artistRenderToken;
+  const names = splitArtistNames(track?.artist);
+  if (!names.length) {
+    if (track?.artist) node.textContent = track.artist;
+    return;
+  }
+  const interactive = music.enabled && typeof music.openArtistByName === "function";
+  for (const name of names) {
+    const chip = document.createElement(interactive ? "button" : "span");
+    if (interactive) {
+      chip.type = "button";
+      chip.setAttribute("aria-label", t("player.artistPage", { name }));
+    }
+    chip.className = "fs-artist-chip";
+    chip.title = name;
+    const avatar = createArtistAvatar(name);
+    const label = document.createElement("span");
+    label.className = "fs-artist-name";
+    label.textContent = name;
+    chip.append(avatar, label);
+    if (interactive) {
+      chip.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openArtistFromPlayer(name, chip.dataset.browse);
+      });
+    }
+    node.append(chip);
+    if (!interactive) continue;
+    const key = artistCacheKey(name);
+    const applyInfo = (info) => {
+      if (token !== artistRenderToken || !chip.isConnected || !info) return;
+      if (info.browse) chip.dataset.browse = info.browse;
+      if (info.thumbnail) paintArtistAvatar(avatar, info.thumbnail);
+    };
+    if (artistInfoCache.has(key)) applyInfo(artistInfoCache.get(key));
+    else requestArtistInfo(name).then(applyInfo);
+  }
+}
+
 function updateNowPlaying(track) {
   $("#now-title").textContent = track.title;
-  $("#now-artist").textContent = track.artist;
+  renderNowArtist(track);
   $("#now-title").title = track.title;
-  $("#now-artist").title = track.artist;
 
   const image = $("#now-cover");
   image.onerror = () => image.removeAttribute("src");
@@ -1665,7 +1817,7 @@ function updateNowPlaying(track) {
   cover.src = artworkUrl(track);
 
   $("#fs-title").textContent = track.title;
-  $("#fs-artist").textContent = track.artist;
+  renderFullscreenArtists(track);
   $("#fs-album").textContent = track.album || "";
   $("#fs-title").title = track.title;
 

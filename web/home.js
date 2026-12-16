@@ -104,11 +104,37 @@ const music = (() => {
   }
 
   let artistRequest = 0;
+  const artistLookups = new Map();
+  const ARTIST_LOOKUP_LIMIT = 200;
+
+  function lookupArtist(name) {
+    const query = String(name || "").trim();
+    const cacheKey = query.toLowerCase();
+    if (!query) return Promise.resolve(null);
+    if (artistLookups.has(cacheKey)) return artistLookups.get(cacheKey);
+    const request = catalog("artists", query).then(items => {
+      const rows = Array.isArray(items) ? items : [];
+      const needle = query.toLowerCase();
+      const match = rows.find(x => String(x.title || "").trim().toLowerCase() === needle) || rows[0];
+      if (!match?.browse) return null;
+      const thumbnail = typeof match.thumbnail === "string" && match.thumbnail.startsWith("https://")
+        ? match.thumbnail
+        : "";
+      return { name: match.title || query, browse: match.browse, thumbnail };
+    }).catch(error => {
+      artistLookups.delete(cacheKey);
+      throw error;
+    });
+    artistLookups.set(cacheKey, request);
+    if (artistLookups.size > ARTIST_LOOKUP_LIMIT) {
+      const oldest = artistLookups.keys().next().value;
+      if (oldest !== cacheKey) artistLookups.delete(oldest);
+    }
+    return request;
+  }
 
   async function openArtistByName(name) {
-    const items = await catalog("artists", name);
-    const needle = String(name || "").trim().toLowerCase();
-    const match = items.find(x => String(x.title || "").trim().toLowerCase() === needle) || items[0];
+    const match = await lookupArtist(name);
     if (!match?.browse) {
       showToast(tr("Исполнитель не найден в YouTube Music", "Artist not found in YouTube Music"));
       return;
@@ -118,7 +144,13 @@ const music = (() => {
 
   async function openArtist(browseId) {
     const token = ++artistRequest;
+    // На мобильной раскладке полноэкранный плеер — отдельная запись истории.
+    // Заменяем её страницей исполнителя, чтобы «Назад» не открывал плеер снова.
+    if (isMobileLayout() && state.fullscreen && history.state?.fullscreen) {
+      history.replaceState({ view: "home", fullscreen: false }, "");
+    }
     switchView("home", {detail:true});
+    if (state.fullscreen && typeof setFullscreen === "function") setFullscreen(false);
     const root = $("#home");
     const toolbar = document.createElement("div");
     toolbar.className = "artist-toolbar";
@@ -1082,5 +1114,5 @@ const music = (() => {
     nav.querySelector("span").textContent = tr("Главная","Home");
     library.before(nav);
   }
-  return {enabled,init,home,search,catalog,tick,radio,enqueue,settings,resetPlayback,playbackError,library};
+  return {enabled,init,home,search,catalog,tick,radio,enqueue,settings,resetPlayback,playbackError,library,openArtist,openArtistByName,lookupArtist};
 })();

@@ -1552,6 +1552,32 @@ svg.filled {
   font-size: 11.5px;
 }
 
+.now-artist-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  text-align: inherit;
+  transition: color 0.15s ease, text-shadow 0.15s ease;
+}
+
+.now-artist-link:hover,
+.now-artist-link:focus-visible {
+  color: var(--text);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.now-artist-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
 .player-center {
   display: flex;
   flex-direction: column;
@@ -1886,6 +1912,83 @@ input[type="range"]::-moz-range-thumb {
   color: var(--dim);
   font-size: clamp(12px, 1.6vh, 14px);
   overflow-wrap: anywhere;
+}
+
+.fs-meta .fs-artists {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--dim);
+  font-size: clamp(12px, 1.6vh, 14px);
+  overflow-wrap: anywhere;
+}
+
+.fs-artist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 10px 3px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+span.fs-artist-chip {
+  padding-left: 2px;
+  cursor: default;
+}
+
+button.fs-artist-chip:hover,
+button.fs-artist-chip:focus-visible {
+  background: color-mix(in srgb, var(--panel-2) 74%, transparent);
+  color: var(--text);
+}
+
+button.fs-artist-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.fs-artist-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 24%, var(--panel-2));
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.fs-artist-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fs-artist-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fs-meta .fs-album {
