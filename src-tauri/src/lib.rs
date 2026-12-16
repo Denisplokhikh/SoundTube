@@ -23,6 +23,7 @@ use tauri_plugin_shell::{
 
 mod single_instance;
 mod updates;
+mod youtube_auth;
 
 const HOST: &str = "127.0.0.1";
 /// Заголовок окна. По нему же второй экземпляр находит окно первого.
@@ -34,7 +35,7 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
 /// иначе новый интерфейс может открыться поверх старого сервера на том же
 /// порту (например, забытого `uv run uvicorn` из репозитория), и запросы
 /// к новым ручкам будут отдавать 404.
-const API_REVISION: u32 = 14;
+const API_REVISION: u32 = 17;
 /// Сколько портов после основного пробовать, если он занят чужим сервером.
 const PORT_PROBES: u16 = 20;
 
@@ -297,6 +298,8 @@ fn spawn_python(python: &Path, root: &Path, port: u16, host: &str) -> Result<Ser
         .current_dir(root)
         .env("PYTHONUNBUFFERED", "1")
         .env("PYTHONPATH", root)
+        .env("MELODOWN_HOST", host)
+        .env("MELODOWN_PORT", port.to_string())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
@@ -339,13 +342,25 @@ fn start_server(app: &AppHandle, port: u16, host: &str) -> Result<(), String> {
 
 #[cfg(unix)]
 fn child_pids(pid: u32) -> Vec<u32> {
-    let path = format!("/proc/{pid}/task/{pid}/children");
-    let Ok(text) = std::fs::read_to_string(path) else {
+    // The JVM spawns its bgutil child from a thread-pool thread, so scan every
+    // task's children file rather than only the thread-group leader's.
+    let task_dir = format!("/proc/{pid}/task");
+    let Ok(tasks) = std::fs::read_dir(task_dir) else {
         return Vec::new();
     };
-    text.split_whitespace()
-        .filter_map(|value| value.parse().ok())
-        .collect()
+    let mut children: Vec<u32> = Vec::new();
+    for task in tasks.flatten() {
+        let path = task.path().join("children");
+        if let Ok(text) = std::fs::read_to_string(path) {
+            children.extend(
+                text.split_whitespace()
+                    .filter_map(|value| value.parse::<u32>().ok()),
+            );
+        }
+    }
+    children.sort_unstable();
+    children.dedup();
+    children
 }
 
 /// Collects descendants children-first, so the bootloader cannot respawn or
@@ -401,6 +416,101 @@ fn stop_server(state: &ServerState) {
             let _ = child.wait();
         }
         None => {}
+    }
+}
+
+fn music_url(video: Option<&str>) -> Result<tauri::Url, String> {
+    let mut url = tauri::Url::parse("https://music.youtube.com/").unwrap();
+    if let Some(id) = video {
+        if id.len() != 11 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+            return Err("Invalid YouTube track".into());
+        }
+        url.set_path("/watch");
+        url.query_pairs_mut().append_pair("v", id);
+    }
+    Ok(url)
+}
+
+// This window has no SoundTube IPC permissions. Google handles its own login.
+#[tauri::command]
+async fn youtube_music(app: AppHandle, video: Option<String>, action: String) -> Result<(), String> {
+    let url = music_url(video.as_deref())?;
+    let existing = app.get_webview_window("youtube-music");
+    if action == "close" {
+        if let Some(window) = existing {
+            window.close().map_err(|err| err.to_string())?;
+        }
+        return Ok(());
+    }
+    if action == "browser" {
+        return app.opener().open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string());
+    }
+    if action != "open" {
+        return Err("Invalid action".into());
+    }
+    if let Some(window) = existing {
+        if video.is_some() {
+            window.navigate(url).map_err(|e| e.to_string())?;
+        }
+        window.show().map_err(|e| e.to_string())?;
+        window.unminimize().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    WebviewWindowBuilder::new(&app, "youtube-music", WebviewUrl::External(url))
+        .title("YouTube Music")
+        .inner_size(1024.0, 720.0)
+        .center()
+        .on_navigation(|url| {
+            url.scheme() == "https" && matches!(url.host_str(),
+                Some("music.youtube.com" | "www.youtube.com" | "accounts.google.com" |
+                     "consent.google.com" | "consent.youtube.com" | "accounts.youtube.com"))
+        })
+        .build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Web-session login for YouTube playback (adapted from LiMusic's session flow).
+/// "login" opens the persistent Google sign-in webview, "refresh" re-mints the stored
+/// cookie through a hidden music.youtube.com visit, "logout" clears both sides.
+#[tauri::command]
+async fn youtube_session(
+    app: AppHandle,
+    action: String,
+    add_account: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let active = active_port(&app);
+    match action.as_str() {
+        "login" => {
+            let app2 = app.clone();
+            let add = add_account.unwrap_or(false);
+            tauri::async_runtime::spawn_blocking(move || {
+                youtube_auth::open_login(&app2, active, add)
+            })
+            .await
+            .map_err(|error| error.to_string())??;
+            Ok(serde_json::json!({ "started": true }))
+        }
+        "refresh" => {
+            let app2 = app.clone();
+            let body = tauri::async_runtime::spawn_blocking(move || {
+                youtube_auth::refresh_session(&app2, active)
+            })
+            .await
+            .map_err(|error| error.to_string())??;
+            serde_json::from_str(&body).map_err(|error| format!("invalid sidecar response: {error}"))
+        }
+        "logout" => {
+            let app2 = app.clone();
+            let body = tauri::async_runtime::spawn_blocking(move || youtube_auth::logout(&app2, active))
+                .await
+                .map_err(|error| error.to_string())??;
+            serde_json::from_str(&body).map_err(|error| format!("invalid sidecar response: {error}"))
+        }
+        "state" => Ok(serde_json::json!({
+            "login_open": app.get_webview_window("youtube-login").is_some(),
+            "refresh_open": app.get_webview_window("youtube-refresh").is_some(),
+        })),
+        _ => Err("Invalid action".into()),
     }
 }
 
@@ -470,11 +580,13 @@ fn open_window(app: &AppHandle, port: u16) {
         .decorations(false)
         .center()
         .on_navigation(move |url| {
-            if url.host_str() == Some(HOST) {
+            // Only the exact local sidecar origin may stay in the privileged main window.
+            if url.scheme() == "http" && url.host_str() == Some(HOST) && url.port() == Some(port) {
                 return true;
             }
-
-            let _ = handle.opener().open_url(url.as_str(), None::<&str>);
+            if url.scheme() == "https" {
+                let _ = handle.opener().open_url(url.as_str(), None::<&str>);
+            }
             false
         })
         .build();
@@ -566,6 +678,7 @@ fn boot(app: AppHandle) {
             );
         }
         set_active_port(&app, existing);
+        youtube_auth::spawn_keepalive(app.clone(), existing);
         open_window(&app, existing);
         return;
     }
@@ -590,6 +703,7 @@ fn boot(app: AppHandle) {
     let deadline = Instant::now() + STARTUP_TIMEOUT;
     while Instant::now() < deadline {
         if health_ok(chosen) {
+            youtube_auth::spawn_keepalive(app.clone(), chosen);
             open_window(&app, chosen);
             return;
         }
@@ -623,12 +737,15 @@ pub fn run() {
         .manage(ServerState::default())
         .manage(updates::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
+            youtube_music,
+            youtube_session,
             get_lan_mode,
             set_lan_mode,
             updates::prepare_desktop_update,
             updates::install_desktop_update
         ])
         .on_window_event(|window, event| {
+            if window.label() != "main" { return; }
             // Крестик скрывает окно в трей на Windows/macOS. На Linux иконка
             // в трее часто недоступна (GNOME без расширения), поэтому закрытие
             // окна завершает приложение целиком.

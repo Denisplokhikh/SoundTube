@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="/themes.css" />
     <link rel="stylesheet" href="/styles.css?v=1.6.1" />
     <link rel="stylesheet" href="/mobile.css" />
+    <link rel="stylesheet" href="/queue.css?v=19" />
   </head>
   <body>
     <header class="titlebar" id="titlebar" data-tauri-drag-region="deep">
@@ -247,9 +248,10 @@
           </div>
         </header>
 
+        <section id="home" class="view" hidden></section>
         <section id="view-online" class="view" hidden>
           <header class="view-head"><h1 data-i18n="search.title">Результаты поиска</h1></header>
-          <div id="online-results">
+          <div id="catalog"></div><div id="online-results">
             <section data-search-group="library">
               <h2 data-i18n="views.library">Библиотека</h2>
               <div id="search-library"></div>
@@ -322,6 +324,8 @@
             </div>
           </header>
 
+          <div id="library-sections" class="library-sections" hidden></div>
+          <h2 id="library-downloaded-title" class="library-subhead" data-i18n="library.downloaded" hidden>Скачанные треки</h2>
           <div class="track-head">
             <span class="col-index">#</span>
             <span></span>
@@ -385,6 +389,12 @@
           </header>
 
           <div class="settings">
+            <section class="settings-card" id="yt-account" hidden>
+              <h2>YouTube Music</h2>
+              <div class="yt-profile" aria-live="polite"></div>
+              <div class="yt-actions"></div>
+              <p class="yt-message" role="status"></p>
+            </section>
             <div class="settings-card">
               <h2 data-i18n="settings.language">Язык</h2>
               <div class="seg" role="group" data-i18n-aria-label="settings.language" aria-label="Язык">
@@ -640,6 +650,22 @@
             </svg>
             <span class="repeat-one">1</span>
           </button>
+          <button
+            id="queue-toggle"
+            class="icon-btn small"
+            type="button"
+            data-i18n-title="queue.open"
+            data-i18n-aria-label="queue.open"
+            title="Очередь"
+            aria-label="Очередь"
+            aria-controls="queue-panel"
+            aria-expanded="false"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h12M4 12h12M4 18h7" />
+              <path d="M17 9v9l4.5-4.5z" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
         </div>
 
         <div class="timeline">
@@ -758,6 +784,22 @@
             </div>
 
             <div class="fs-controls">
+              <button
+                id="fs-queue"
+                class="icon-btn small"
+                type="button"
+                data-i18n-title="queue.open"
+                data-i18n-aria-label="queue.open"
+                title="Очередь"
+                aria-label="Очередь"
+                aria-controls="queue-panel"
+                aria-expanded="false"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6h12M4 12h12M4 18h7" />
+                  <path d="M17 9v9l4.5-4.5z" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
               <button
                 id="fs-shuffle"
                 class="icon-btn small"
@@ -881,6 +923,51 @@
       </div>
     </div>
 
+    <div id="queue-scrim" class="queue-scrim" hidden></div>
+    <aside
+      id="queue-panel"
+      class="queue-panel"
+      role="dialog"
+      aria-modal="false"
+      data-i18n-aria-label="queue.listAria"
+      aria-label="Очередь воспроизведения"
+      hidden
+    >
+      <header class="queue-head">
+        <div class="queue-heading">
+          <h2 id="queue-title" class="queue-title" data-i18n="queue.title">Очередь</h2>
+          <span id="queue-summary" class="queue-summary"></span>
+        </div>
+        <button
+          id="queue-close"
+          class="icon-btn small queue-close"
+          type="button"
+          data-i18n-title="queue.close"
+          data-i18n-aria-label="queue.close"
+          title="Закрыть очередь"
+          aria-label="Закрыть очередь"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </header>
+      <div id="queue-chips" class="queue-chips" hidden></div>
+      <div
+        id="queue-list"
+        class="queue-list"
+        role="list"
+        data-i18n-aria-label="queue.listAria"
+        aria-label="Очередь воспроизведения"
+      ></div>
+      <div id="queue-empty" class="queue-empty" hidden>
+        <p class="queue-empty-title" data-i18n="queue.empty">Очередь пуста</p>
+        <p class="queue-empty-hint" data-i18n="queue.emptyHint">
+          Включите трек или добавьте его в очередь
+        </p>
+      </div>
+    </aside>
+
     <div
       id="name-dialog"
       class="dialog-layer"
@@ -951,6 +1038,7 @@
       </form>
     </div>
 
+    <aside id="music-problem" role="status" hidden></aside>
     <div id="toast" class="toast" hidden></div>
     <div id="offline-banner" class="offline-banner" hidden>
       <span data-i18n="lan.offline">Нет связи с ПК</span>
@@ -990,7 +1078,10 @@
     </nav>
 
     <script src="/auth.js"></script>
-    <script src="/app.js?v=15"></script>
+    <link rel="stylesheet" href="/home.css?v=21">
+    <script src="/queue.js?v=19"></script>
+    <script src="/home.js?v=21"></script>
+    <script src="/app.js?v=20"></script>
     <script src="/mobile.js?v=1.6.0"></script>
   </body>
 </html>

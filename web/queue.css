@@ -1,0 +1,473 @@
+/* =========================================================
+   SoundTube — панель очереди воспроизведения.
+   Загружается после styles.css и mobile.css, поэтому переопределяет
+   только точечные правила раскладки плеера.
+   ========================================================= */
+
+#queue-toggle,
+#fs-queue {
+  position: relative;
+}
+
+#fs-queue.active,
+#queue-toggle.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Кнопка очереди слева балансирует правую группу в полноэкранном плеере,
+   поэтому невидимый противовес слева от shuffle больше не нужен. */
+.fs-controls::before {
+  display: none;
+}
+
+/* В панели плеера кнопка очереди стоит справа от repeat — добавляем
+   невидимый противовес слева, чтобы Play оставался по центру. */
+.player-buttons::before {
+  content: "";
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+html.mobile .player-buttons::before {
+  display: none;
+}
+
+/* Уведомления не должны прятаться под открытой панелью. */
+.toast {
+  z-index: 95;
+}
+
+/* ---------- затемнение на телефоне ---------- */
+
+.queue-scrim {
+  display: none;
+}
+
+html.mobile .queue-scrim:not([hidden]) {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 84;
+  background: var(--backdrop);
+}
+
+/* ---------- панель ---------- */
+
+.queue-panel {
+  position: fixed;
+  right: 18px;
+  bottom: calc(var(--player-height) + 12px);
+  z-index: 86;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(68vh, 620px);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 80% at 0% 0%, var(--accent-soft), transparent 58%),
+    var(--panel);
+  box-shadow: var(--shadow-menu);
+  overflow: hidden;
+  animation: queue-panel-in 0.18s ease;
+}
+
+.queue-panel[hidden] {
+  display: none;
+}
+
+/* В полноэкранном плеере панель раскрывается сверху справа, чтобы
+   не перекрывать нижние кнопки управления. */
+.queue-panel.is-fullscreen {
+  top: calc(var(--titlebar-height) + 14px);
+  right: clamp(16px, 4vw, 40px);
+  bottom: auto;
+  max-height: min(70vh, 620px);
+}
+
+@keyframes queue-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 10px 9px 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.queue-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.queue-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.queue-close {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dim);
+}
+
+.queue-close:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.queue-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.queue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-chips[hidden] {
+  display: none;
+}
+
+.queue-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.queue-chip.is-accent {
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------- список ---------- */
+
+.queue-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+
+.queue-list:empty {
+  display: none;
+}
+
+.queue-item {
+  display: block;
+}
+
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.queue-row:hover {
+  background: var(--panel-2);
+}
+
+.queue-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.queue-row.current {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.queue-row.current:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.queue-index {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-row.current .queue-index {
+  color: var(--accent);
+}
+
+.queue-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.queue-bars i {
+  display: block;
+  width: 2.5px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: queue-bar 0.9s ease-in-out infinite alternate;
+}
+
+.queue-bars i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+
+.queue-bars i:nth-child(3) {
+  animation-delay: -0.55s;
+}
+
+.queue-panel:not(.is-playing) .queue-bars i {
+  animation-play-state: paused;
+}
+
+@keyframes queue-bar {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.queue-cover {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+}
+
+.queue-cover .cover-note {
+  font-size: 12px;
+}
+
+.queue-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.queue-track-title,
+.queue-track-artist {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.queue-track-title {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.queue-track-artist {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.queue-row.current .queue-track-title {
+  color: var(--accent);
+}
+
+.queue-now-label {
+  color: var(--accent);
+}
+
+.queue-duration {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 4px;
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.queue-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.queue-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 26px 22px 28px;
+  text-align: center;
+}
+
+.queue-empty[hidden] {
+  display: none;
+}
+
+.queue-empty-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.queue-empty-hint {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* ---------- адаптив ---------- */
+
+@media (max-width: 720px) {
+  .queue-panel {
+    right: 10px;
+    width: min(380px, calc(100vw - 20px));
+  }
+}
+
+html.mobile #queue-toggle {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dim);
+}
+
+html.mobile #queue-toggle:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+html.mobile #queue-toggle.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+html.mobile #queue-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
+html.mobile .queue-panel {
+  left: 8px;
+  right: 8px;
+  bottom: calc(
+    var(--mini-player-height) + var(--mnav-height) + env(safe-area-inset-bottom) + 8px
+  );
+  width: auto;
+  max-height: min(62dvh, 560px);
+  border-radius: 14px;
+}
+
+html.mobile .queue-panel.is-fullscreen {
+  top: calc(env(safe-area-inset-top) + 52px);
+  right: 8px;
+  bottom: auto;
+  max-height: min(56dvh, 520px);
+}
+
+html.mobile .fullscreen .fs-controls {
+  gap: 4px;
+}
+
+html.mobile .fullscreen .fs-controls .icon-btn {
+  width: 38px;
+  height: 38px;
+}
+
+html.mobile .fullscreen .fs-controls .icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (max-width: 380px) {
+  html.mobile .fullscreen .fs-controls {
+    gap: 2px;
+  }
+
+  html.mobile .fullscreen .fs-controls .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  html.mobile .fullscreen .fs-controls .fs-play-btn {
+    margin: 0 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .queue-bars i {
+    animation: none;
+  }
+}

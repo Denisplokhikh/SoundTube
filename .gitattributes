@@ -1,1 +1,2 @@
 scripts/**/*.sh text eol=lf
+desktop-music/gradlew text eol=lf

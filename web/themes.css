@@ -27,7 +27,6 @@
   --shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.45);
   --shadow-fs: 0 10px 26px rgba(0, 0, 0, 0.28);
   --shadow-cover: 0 26px 64px rgba(0, 0, 0, 0.45);
-  --shadow-cover-zen: 0 34px 88px rgba(0, 0, 0, 0.55);
   --shadow-dialog: 0 28px 70px rgba(0, 0, 0, 0.58);
 }
 
@@ -54,7 +53,6 @@
   --shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.45);
   --shadow-fs: 0 10px 26px rgba(0, 0, 0, 0.28);
   --shadow-cover: 0 26px 64px rgba(0, 0, 0, 0.45);
-  --shadow-cover-zen: 0 34px 88px rgba(0, 0, 0, 0.55);
   --shadow-dialog: 0 28px 70px rgba(0, 0, 0, 0.58);
 }
 
@@ -81,7 +79,6 @@
   --shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.45);
   --shadow-fs: 0 10px 26px rgba(0, 0, 0, 0.28);
   --shadow-cover: 0 26px 64px rgba(0, 0, 0, 0.45);
-  --shadow-cover-zen: 0 34px 88px rgba(0, 0, 0, 0.55);
   --shadow-dialog: 0 28px 70px rgba(0, 0, 0, 0.58);
 }
 
@@ -108,7 +105,6 @@
   --shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.45);
   --shadow-fs: 0 10px 26px rgba(0, 0, 0, 0.28);
   --shadow-cover: 0 26px 64px rgba(0, 0, 0, 0.45);
-  --shadow-cover-zen: 0 34px 88px rgba(0, 0, 0, 0.55);
   --shadow-dialog: 0 28px 70px rgba(0, 0, 0, 0.58);
 }
 
@@ -135,7 +131,6 @@
   --shadow-menu: 0 18px 44px rgba(74, 56, 34, 0.18);
   --shadow-fs: 0 10px 26px rgba(74, 56, 34, 0.14);
   --shadow-cover: 0 26px 64px rgba(74, 56, 34, 0.2);
-  --shadow-cover-zen: 0 34px 88px rgba(74, 56, 34, 0.24);
   --shadow-dialog: 0 28px 70px rgba(58, 42, 24, 0.24);
 }
 
@@ -143,10 +138,6 @@
 :root[data-theme="paper"] .fs-aurora {
   mix-blend-mode: multiply;
   opacity: calc(0.3 + var(--energy, 0) * 0.4);
-}
-
-:root[data-theme="paper"] .fullscreen.is-zen .fs-aurora {
-  opacity: calc(0.4 + var(--energy, 0) * 0.35);
 }
 
 /* ---------- образцы в переключателе темы ---------- */

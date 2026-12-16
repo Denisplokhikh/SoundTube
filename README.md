@@ -11,7 +11,7 @@
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](#-download--install)
 [![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#-download--install)
 
-[![License](https://img.shields.io/github/license/Denisplokhikh/SoundTube?style=for-the-badge&color=blue)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Denisplokhikh/SoundTube?style=for-the-badge&color=ff6b35)](https://github.com/Denisplokhikh/SoundTube/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Denisplokhikh/SoundTube/total?style=for-the-badge&color=brightgreen)](https://github.com/Denisplokhikh/SoundTube/releases)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app)
@@ -31,7 +31,9 @@
 
 SoundTube turns track and playlist links into a local music library with metadata and cover art. Search and play music online, save tracks for offline listening, and organize them into playlists.
 
-The Android app uses the same interface as the desktop app, with background playback and downloads handled on the phone. Copy your desktop library over Wi-Fi to listen offline, or open the desktop library in your phone's browser to play music stored on the computer.
+The desktop app also has a full **YouTube Music mode**: sign in with Google in a built-in WebView window to stream with your account, keep several accounts saved, and load your likes, personal playlists and uploads through the same web session. Playback sign-in (a YouTube web session) is separate from the optional Google OAuth library sign-in, which remains available as a fallback.
+
+The Android app uses the same interface as the desktop app, with background playback and downloads handled on the phone. Copy your desktop library over Wi-Fi to listen offline, or open the desktop library in your phone's browser to play music stored on the computer. YouTube Music web-session sign-in and streaming are **desktop-only** and are not part of the Android app.
 
 ---
 
@@ -43,6 +45,14 @@ The Android app uses the same interface as the desktop app, with background play
 - 🏷️ **Tagged on arrival** — ID3 / MP4 / Vorbis / FLAC tags and artwork, saved as `Artist/Album/Artist - Title`.
 - 🎚️ **Formats on your terms** — Keep the original stream or convert to MP3, M4A, Opus or FLAC.
 - 🔁 **No duplicates** — Tracks are matched by their source URL, so nothing downloads twice.
+
+<br>
+
+- 🎵 **YouTube Music mode (desktop only)** — Sign in with Google in a WebView window to stream with your account; playback uses a YouTube web session separate from the optional OAuth library sign-in.
+- 👥 **Multi-account** — Add and switch saved YouTube accounts; cookies rotate and refresh in the background without silently switching accounts.
+- 📚 **Unified library** — With the web session connected, likes, personal playlists and uploads (including a virtual *Uploaded tracks* playlist) load through it, with Google OAuth (`youtube.readonly`) as fallback.
+- 🔐 **PoToken at runtime** — The GPL-3.0 `bgutil-ytdlp-pot-provider-rs` sidecar is downloaded on first use, SHA-256 verified, and runs locally on `127.0.0.1:4416`; a custom provider URL is supported.
+- 📡 **Resilient streaming** — InnerTubeX (JVM helper) with SABR, URL tail validation (last 256 bytes), a streaming proxy with range caching, and a yt-dlp fallback using the saved session.
 
 <br>
 
@@ -116,7 +126,7 @@ New-NetFirewallRule -DisplayName "SoundTube LAN" -Direction Inbound -Protocol TC
 
 ## 📥 Download & Install
 
-Download the [latest desktop release](https://github.com/Denisplokhikh/SoundTube/releases/latest) or choose a build from the [Android releases](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v). Desktop releases include third-party sources and licenses.
+Download the [latest desktop release](https://github.com/Denisplokhikh/SoundTube/releases/latest) or choose a build from the [Android releases](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v). Desktop releases are distributed under **GPL-3.0** and include [third-party notices](THIRD_PARTY_NOTICES.md), license texts, and corresponding FFmpeg sources and build recipes.
 
 Signed Windows and Linux packages download new desktop releases in the background. Click **Update** once the package is ready to install it and restart SoundTube. Linux system packages may ask for administrator approval. Install the first build with updater support manually.
 
@@ -152,6 +162,8 @@ Download, run, done. Windows 10 and 11 already include WebView2.
 
 Windows and Linux desktop packages include Deno, FFmpeg and FFprobe. Docker also includes all three tools. [Desktop third-party notices](THIRD_PARTY_NOTICES.md)
 
+> On first use of YouTube Music playback, SoundTube downloads the GPL-3.0 PoToken sidecar (`bgutil-ytdlp-pot-provider-rs`) for your OS from GitHub into its app data directory and verifies its SHA-256 checksum. It is not bundled in the installer.
+
 ### 🤖 Android
 
 | File | What it is |
@@ -183,7 +195,11 @@ Enable *Install unknown apps* for your browser or file manager, then open the AP
 - **Python 3.11 / FastAPI** backend compiled to one binary with **PyInstaller**, spawned as a Tauri sidecar on `127.0.0.1`
 
 **Engine**
-- **yt-dlp** — link resolution and stream extraction
+- **yt-dlp** — link resolution and stream extraction, plus fallback for YouTube Music
+- **InnerTubeX v0.14.0 (Kotlin/JVM)** — YouTube Music playback helper, built by `scripts/build_music.py` and bundled with a `jlink` Java runtime
+- **SABR + streaming proxy** — range caching, URL tail validation, and fallback resolution
+- **ytmusicapi** — unified YouTube Music library over the web session (OAuth fallback)
+- **bgutil-ytdlp-pot-provider-rs** — PoToken sidecar downloaded at runtime (GPL-3.0)
 - **ffmpeg** — remuxing and format conversion
 - **mutagen** — tags and embedded artwork
 - **Pillow** — cover downscaling and WebP compression for the UI
@@ -217,11 +233,12 @@ Enable *Install unknown apps* for your browser or file manager, then open the AP
 
 ```text
 soundtube/
-├── app/          FastAPI core: queue, downloader, naming, tagging, platform parsers
+├── app/          FastAPI core: queue, downloader, naming, tagging, platform parsers, YouTube session/library
+├── desktop-music/ Kotlin JVM music helper (InnerTubeX, PoToken integration)
 ├── web/          the entire desktop UI — plain HTML/CSS/JS
-├── src-tauri/    Rust shell, sidecar wiring, bundle config
+├── src-tauri/    Rust shell, WebView login, sidecar wiring, bundle config
 ├── scripts/      build, release and dev helpers
-└── tests/        pytest suite for the download pipeline
+└── tests/        pytest suite for the download and YouTube Music pipelines
 ```
 
 ---
@@ -237,8 +254,10 @@ soundtube/
 | [Rust](https://rustup.rs) | 1.77.2+ | Desktop shell |
 | [Deno](https://docs.deno.com/runtime/getting_started/installation/) | 2.3+, on `PATH` | YouTube downloads when running the Python server directly |
 | [FFmpeg and FFprobe](https://ffmpeg.org/download.html) | recent, on `PATH` | Audio processing when running the Python server directly |
-| JDK | 17 | Android |
+| JDK | 17 (`java` and `jlink` on `PATH`) | Desktop music helper and Android |
 | Android SDK | API 35 | Android |
+
+Desktop sidecar builds run `scripts/build_music.py`, which builds the Kotlin `desktop-music` helper with its Gradle wrapper and creates a `jlink` runtime inside `desktop-music/runtime`.
 
 ```bash
 git clone https://github.com/Denisplokhikh/SoundTube.git
@@ -264,12 +283,15 @@ powershell -ExecutionPolicy Bypass -File scripts\build-desktop.ps1
 
 Only one copy runs per user: clicking the desktop or taskbar shortcut again brings the existing window back (from the tray, if it was hidden) instead of starting a second app and a second server.
 
-For a backend-only run, install Deno, FFmpeg and FFprobe and make them available on `PATH`. Then start the server with hot reload.
+For a backend-only run, build the music helper once, install Deno, FFmpeg and FFprobe and make them available on `PATH`, then start the server with hot reload.
 
 ```powershell
+uv run python scripts/build_music.py
 uv run uvicorn app.main:app --reload --port 8765
 # → http://127.0.0.1:8765
 ```
+
+The web-session YouTube Music flow needs no Google Cloud project. The optional OAuth fallback for the library needs a Google Data API v3 Desktop OAuth client in `build/google-client.json` before packaging the sidecar (or `SOUNDTUBE_GOOGLE_CLIENT_ID` / `SOUNDTUBE_GOOGLE_CLIENT_SECRET` in development). GitHub Actions reads it from the `SOUNDTUBE_GOOGLE_DESKTOP_JSON` secret. Do not commit the client JSON or tokens.
 
 ### 🐧 Desktop (Linux)
 
@@ -279,7 +301,7 @@ bash scripts/build-linux.sh       # builds in ~/build/soundtube for speed
 # → dist/linux/*.deb and *.AppImage
 ```
 
-Add `--in-place` to build inside the repository instead of a sync copy.
+Add `--in-place` to build inside the repository instead of a sync copy. Linux builds use the same `scripts/build_music.py` step and also require JDK 17 with `jlink` on `PATH`. The desktop YouTube Music flow has not been verified on Linux yet.
 
 ### 🤖 Android
 
@@ -302,6 +324,8 @@ The app targets API 35, supports Android 8.0+ and builds only for `arm64-v8a` an
 uv run pytest
 ```
 
+The YouTube Music, session, account and web-library tests use mocked responses; live Google sign-in with a real account is not yet verified.
+
 ---
 
 ## 🗺 Roadmap
@@ -312,6 +336,7 @@ uv run pytest
 - [x] Import JSON from PC to PC — missing tracks are re-downloaded as one “Library import” job
 - [x] Full desktop-to-Android library transfer over Wi-Fi
 - [x] Shared mobile interface and Android crossfade
+- [x] Desktop YouTube Music mode: web-session sign-in, multi-account, PoToken sidecar and unified library (OAuth fallback)
 - [ ] Add more download sources
 - [ ] Android widgets
 
@@ -338,11 +363,19 @@ Donations are optional. All features remain free. Thank you for supporting Sound
 
 ---
 
+## 📄 License
+
+SoundTube is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE). Desktop builds bundle GPL-3.0 components, including InnerTubeX in the JVM music helper, and code adapted from LiMusic and Metrolist. The PoToken sidecar (`bgutil-ytdlp-pot-provider-rs`, GPL-3.0) is downloaded at runtime from its upstream release. Third-party notices, license texts, and corresponding FFmpeg sources and build recipes are attached to [desktop releases](https://github.com/Denisplokhikh/SoundTube/releases) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). If you redistribute modified builds, follow GPL-3.0: provide the corresponding source and keep notices intact.
+
+---
+
 ## ⚠️ Disclaimer
 
 SoundTube is an **educational, personal-use** project. It does not host, index, or distribute any copyrighted content — it only downloads media that *you* point it at, into *your* local library.
 
 Downloading content may violate the terms of service of the source platforms and the copyright laws of your country. **You are responsible for how you use this tool.** The software is provided "as is", without warranty of any kind. If you are a rights holder and believe your work is being misused, open an issue and it will be addressed.
+
+The optional desktop YouTube Music mode uses an unofficial YouTube web session and private InnerTube API; it is not affiliated with or endorsed by YouTube or Google, and using unofficial clients may violate YouTube's terms of service or put your account at risk.
 
 ---
 

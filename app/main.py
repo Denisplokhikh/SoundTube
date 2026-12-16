@@ -8,10 +8,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
+from app.core import innertube
+from app.api.music import router as music_router
 from app.api.routes import router as api_router
 from app.core import lan_auth
 from app.core.runner import recover_stale_jobs, runner
@@ -19,6 +22,8 @@ from app.core.sources import sync_sources_from_tracks
 from app.core.user_settings import apply_saved_settings
 from app.db import SessionLocal, engine, init_db
 
+# Upstream playback URLs include short-lived signatures.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
@@ -68,7 +73,9 @@ async def lifespan(_app: FastAPI):
         await sync_sources_from_tracks(session)
     await runner.start()
     await recover_stale_jobs()
+    await innertube.start()
     yield
+    await innertube.stop()
     await runner.stop()
     await engine.dispose()
 
@@ -79,6 +86,20 @@ app = FastAPI(
     description="Self-hosted archive for YouTube Music and SoundCloud playlists",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_request, exc: RequestValidationError):
+    # Never echo submitted values (cookies/tokens can arrive through /api/music/*).
+    errors = [
+        {
+            "loc": [str(part) for part in error.get("loc", ())],
+            "msg": str(error.get("msg", "Invalid request")),
+            "type": str(error.get("type", "invalid")),
+        }
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.middleware("http")
@@ -92,7 +113,17 @@ async def lan_pin_guard(request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def revalidate_index(request, call_next):
+    """HTML-оболочка всегда ревалидируется, чтобы WebView не показал старую сборку UI."""
+    response = await call_next(request)
+    if request.method in ("GET", "HEAD") and request.url.path in ("/", "/index.html"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 app.include_router(api_router)
+app.include_router(music_router)
 
 # PWA-манифест должен отдаваться с правильным типом даже на старых Python.
 mimetypes.add_type("application/manifest+json", ".webmanifest")

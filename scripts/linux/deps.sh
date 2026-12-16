@@ -22,6 +22,7 @@ apt-get install -y --no-install-recommends \
     libayatana-appindicator3-dev \
     librsvg2-dev \
     patchelf \
+    openjdk-17-jdk-headless \
     rsync \
     xz-utils \
     gstreamer1.0-plugins-base \

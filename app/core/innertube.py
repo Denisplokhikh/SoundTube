@@ -1,0 +1,207 @@
+"""Private stdin protocol for the desktop extractor. OAuth stays in the library client."""
+import asyncio
+import http.cookiejar
+import json
+import os
+import signal
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+from app.config import settings
+from app.core import youtube_session
+
+_process = None
+_lock = asyncio.Lock()
+
+
+def _session():
+    # Legacy Netscape jar fallback (MELODOWN_YOUTUBE_COOKIES), also used by yt-dlp.
+    path = settings.cookies_for("youtube")
+    if not path:
+        return ""
+    jar = http.cookiejar.MozillaCookieJar(str(path))
+    try:
+        jar.load(ignore_discard=True)
+        request = urllib.request.Request("https://music.youtube.com/")
+        jar.add_cookie_header(request)
+        header = request.get_header("Cookie", "")
+        return header if not any(c in header for c in "\r\n") else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _session_payload():
+    stored = youtube_session.helper_session()
+    if stored:
+        return stored
+    cookie = _session()
+    return {
+        "cookie": cookie,
+        "visitorData": "",
+        "dataSyncId": "",
+        "authUser": "0",
+        "generation": 0,
+    }
+
+
+async def _send(proc, video, start=None):
+    session = await asyncio.to_thread(_session_payload)
+    request = {"id": video, "session": session}
+    if start is not None:
+        request["startMs"] = int(round(start * 1000))
+    proc.stdin.write((json.dumps(request) + "\n").encode())
+    await proc.stdin.drain()
+
+
+async def _launch(*args):
+    root = Path(getattr(sys, "_MEIPASS", ".")) / "desktop-music"
+    lib = root / "build/install/music/lib"
+    if not lib.is_dir():
+        return
+    runtime = root / "runtime"
+    java = runtime / "bin" / ("java.exe" if os.name == "nt" else "java")
+    if os.name != "nt":
+        # PyInstaller restores x bits for executables, but keep this defensive for
+        # unpacked/read-only layouts; lib/jspawnhelper is needed by ProcessBuilder.
+        for tool in (java, runtime / "lib" / "jspawnhelper"):
+            if tool.exists() and not os.access(tool, os.X_OK):
+                try:
+                    tool.chmod(0o700)
+                except OSError:
+                    pass
+    options = {}
+    if os.name != "nt":
+        # Own session/process group so stop()/SABR close can reap the JVM and the
+        # bgutil PO-token sidecar it spawns even if the helper has to be SIGKILLed.
+        options["start_new_session"] = True
+    return await asyncio.create_subprocess_exec(
+        str(java) if java.exists() else "java",
+        "-Xmx128m",
+        f"-Dmusic.data.dir={settings.data_dir}",
+        f"-Dmusic.sidecar.port={settings.port}",
+        "-cp",
+        str(lib / "*"),
+        "MainKt",
+        *args,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        **options,
+    )
+
+
+async def _terminate(proc):
+    if proc.returncode is None:
+        if os.name != "nt" and getattr(proc, "pid", None):
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except OSError:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+        else:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+    await proc.wait()
+
+
+async def start():
+    global _process
+    if settings.proxy or _process:
+        return
+    try:
+        _process = await _launch()
+    except (OSError, NotImplementedError):
+        pass
+
+
+async def restart():
+    await stop()
+    await start()
+
+
+async def sabr(video, start: float = 0.0):
+    if not _process or settings.proxy:
+        return None
+    try:
+        proc = await _launch("sabr")
+    except (OSError, NotImplementedError):
+        return None
+    if not proc:
+        return None
+
+    async def close():
+        await _terminate(proc)
+
+    try:
+        async with asyncio.timeout(25):
+            await _send(proc, video, start=start)
+            mime = (await proc.stdout.readline()).strip()
+            data = await proc.stdout.read(16384)
+            if not mime.startswith(b"audio/") or not data:
+                await close()
+                return None
+    except BaseException:
+        await close()
+        raise
+
+    async def chunks():
+        yield data
+        while chunk := await asyncio.wait_for(proc.stdout.read(65536), timeout=20):
+            yield chunk
+
+    return chunks(), close, mime.decode()
+
+
+async def stop():
+    global _process
+    proc, _process = _process, None
+    if proc and proc.returncode is None:
+        # Closing stdin asks the helper to finish its loop and stop its children
+        # (the PO token sidecar); fall back to a hard kill if it is busy.
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=2.5)
+        except (asyncio.TimeoutError, TimeoutError):
+            await _terminate(proc)
+
+
+def available():
+    return bool(_process and not settings.proxy)
+
+
+async def resolve(video):
+    if not available():
+        return None
+    async with _lock:
+        if not available():
+            return None
+        try:
+            async with asyncio.timeout(25):
+                await _send(_process, video)
+                line = await _process.stdout.readline()
+                if line.strip() == b"READY":
+                    line = await _process.stdout.readline()
+                result = json.loads(line)
+                if isinstance(result, dict):
+                    if isinstance(result.get("url"), str) and result["url"].startswith("https://"):
+                        return result
+                    if result.get("error"):
+                        return result
+        except (OSError, ValueError, KeyError, TypeError, asyncio.CancelledError) as exc:
+            await stop()
+            if not isinstance(exc, asyncio.CancelledError):
+                await start()
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+    return None

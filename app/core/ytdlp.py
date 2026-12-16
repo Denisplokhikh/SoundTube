@@ -8,6 +8,7 @@ from typing import Any
 import yt_dlp
 
 from app.config import settings
+from app.core import youtube_session
 
 RECOMMENDATION_NETWORK_OPTIONS = {
     "socket_timeout": 10,
@@ -40,6 +41,9 @@ def base_options(platform: str, *, flat: bool = False, limit: int | None = None)
             options["js_runtimes"] = {"deno": {"path": str(deno)}}
 
     cookies = settings.cookies_for(platform)
+    if not cookies and platform == "youtube":
+        # Reuse the authenticated web session for the yt-dlp fallback too.
+        cookies = youtube_session.netscape_cookie_file()
     if cookies:
         options["cookiefile"] = str(cookies)
     if settings.proxy:

@@ -17,6 +17,7 @@ function Get-TargetTriple {
     return "$arch-unknown-linux-gnu"
 }
 
+Invoke-Native uv @("run", "python", "scripts/build_music.py")
 $triple = Get-TargetTriple
 $suffix = if ($triple -like "*-windows-*") { ".exe" } else { "" }
 

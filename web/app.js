@@ -12,9 +12,6 @@ let crossfadeDuration = clamp(
 /** Окно Tauri; в браузере остаётся null, и кнопки окна не показываются. */
 let appWindow = null;
 
-// «Дзен»: столько миллисекунд без активности — и прячем весь интерфейс.
-const ZEN_IDLE_MS = 10_000;
-
 // Как часто перепроверяем новые релизы на GitHub.
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 const RELEASES_URL = "https://github.com/Denisplokhikh/SoundTube/releases";
@@ -65,6 +62,7 @@ const MESSAGES = {
     "sync.failed": "Не удалось экспортировать: {message}",
     "library.scanning": "Сканирую папку…",
     "library.playAll": "Играть всё",
+    "library.downloaded": "Скачанные треки",
     "update.checking": "Проверяю обновления…",
     "update.badge": "Обновление",
     "update.badgeVersion": "Обновление {version}",
@@ -196,7 +194,21 @@ const MESSAGES = {
       "Удалить файл «{title}»?\nОн будет удалён с диска без возможности восстановления.",
     "track.deleted": "Удалено: {title}",
     "queue.empty": "Очередь пуста",
+    "queue.emptyHint": "Включите трек или добавьте его в очередь",
     "queue.noTracks": "Нет треков для воспроизведения",
+    "queue.title": "Очередь",
+    "queue.open": "Очередь",
+    "queue.close": "Закрыть очередь",
+    "queue.listAria": "Очередь воспроизведения",
+    "queue.nowPlaying": "Сейчас играет",
+    "queue.upNext": "Далее",
+    "queue.fromStart": "Далее — с начала",
+    "queue.shuffleOn": "Перемешано",
+    "queue.repeatAll": "Повтор всего списка",
+    "queue.repeatOne": "Повтор трека",
+    "queue.endOfQueue": "Конец очереди",
+    "queue.rowPlayAria": "Воспроизвести: {track}",
+    "queue.rowCurrentAria": "Сейчас играет: {track}",
     "error.http": "Ошибка {status}",
     "error.play": "Не удалось воспроизвести: {message}",
     "error.playFile": "Не удалось воспроизвести файл",
@@ -287,6 +299,7 @@ const MESSAGES = {
     "sync.failed": "Export failed: {message}",
     "library.scanning": "Scanning folder…",
     "library.playAll": "Play all",
+    "library.downloaded": "Downloaded tracks",
     "update.checking": "Checking for updates…",
     "update.badge": "Update",
     "update.badgeVersion": "Update {version}",
@@ -418,7 +431,21 @@ const MESSAGES = {
       "Delete the file “{title}”?\nIt will be removed from the disk permanently.",
     "track.deleted": "Deleted: {title}",
     "queue.empty": "The queue is empty",
+    "queue.emptyHint": "Start a track or add one to the queue",
     "queue.noTracks": "No tracks to play",
+    "queue.title": "Queue",
+    "queue.open": "Queue",
+    "queue.close": "Close queue",
+    "queue.listAria": "Playback queue",
+    "queue.nowPlaying": "Now playing",
+    "queue.upNext": "Up next",
+    "queue.fromStart": "Up next — from the start",
+    "queue.shuffleOn": "Shuffled",
+    "queue.repeatAll": "Repeat all",
+    "queue.repeatOne": "Repeat track",
+    "queue.endOfQueue": "End of queue",
+    "queue.rowPlayAria": "Play {track}",
+    "queue.rowCurrentAria": "Now playing: {track}",
     "error.http": "Error {status}",
     "error.play": "Couldn't play: {message}",
     "error.playFile": "Couldn't play the file",
@@ -505,6 +532,11 @@ const state = {
   queueIndex: -1,
   repeat: localStorage.getItem("melodown.repeat") || "off",
   shuffle: localStorage.getItem("melodown.shuffle") === "1",
+  shuffleOrder: null,
+  shuffleSeed: 1,
+  queueOpen: false,
+  queueSignature: "",
+  queuePollTimer: null,
   playing: false,
   seeking: false,
   jobs: [],
@@ -529,8 +561,6 @@ const state = {
   playlistMissing: 0,
   toastTimer: null,
   fullscreen: false,
-  zen: false,
-  zenTimer: null,
   lyricsOpen: localStorage.getItem("melodown.lyrics") === "1",
   lyricsPath: null,
   lyricsLoading: false,
@@ -585,6 +615,7 @@ function applyStaticTranslations() {
 function applyLanguage() {
   document.documentElement.lang = state.lang;
   applyStaticTranslations();
+  if (state.view === "settings") music.settings();
   applyTheme();
 
   for (const button of document.querySelectorAll("[data-lang-choice]")) {
@@ -592,6 +623,8 @@ function applyLanguage() {
   }
 
   updateRepeatUI();
+  syncQueueToggles();
+  renderQueue({ force: true });
   updateLyricsUI();
   syncVolumeUI();
   syncCrossfadeSettings();
@@ -607,6 +640,7 @@ function applyLanguage() {
   $("#tracks-title").textContent = state.view === "playlist" ? state.playlistName : t("views.library");
   if (state.view === "playlist") updatePlaylistSubtitle();
   else updateStats();
+  if (state.view === "library" && music.enabled) music.library?.();
 
   if (state.libraryLoaded || state.view === "playlist") renderTracks();
   if (state.jobsLoaded) renderJobs();
@@ -841,7 +875,12 @@ function renderOnlineGroup(source) {
   else content = tracks.map(track => {
     const action = track.relative_path ? esc(t("online.saved")) :
       `<button type="button" class="ghost" data-save="${esc(track.id)}" ${savingOnline.has(track.id) ? "disabled" : ""}>${esc(t("online.download"))}</button>`;
-    return searchRow(track, action);
+    const extra = source === "youtube" && music.enabled && !track.relative_path
+      ? '<button type="button" class="ghost" data-radio="' + esc(track.source_id) + '">' +
+        (state.lang === "en" ? "Radio" : "Радио") + '</button>' +
+        '<button type="button" class="ghost" data-enqueue="' + esc(track.id) + '" aria-label="' +
+        (state.lang === "en" ? "Add to queue" : "Добавить в очередь") + '">+</button>' : "";
+    return searchRow(track, extra + action);
   }).join("");
   $(`#search-${source}`).innerHTML = content;
 }
@@ -851,7 +890,7 @@ async function fetchOnlineGroup(source, query, signal, retry = false) {
   onlineGroups[source] = group;
   if (retry) renderOnlineGroup(source);
   try {
-    group.rows = await api(`/api/search?${new URLSearchParams({ source, q: query })}`, { signal });
+    group.rows = source === "youtube" && music.enabled ? await music.catalog("songs", query, signal) : await api(`/api/search?${new URLSearchParams({ source, q: query })}`, { signal });
   } catch {
     group.error = true;
   }
@@ -889,6 +928,7 @@ function updateSearch(immediate = false) {
   }
   clearSearchRequest();
   onlineQuery = query;
+  $("#catalog").replaceChildren();
   librarySearchLimit = LIBRARY_SEARCH_PAGE_SIZE;
   syncSearchView();
   $(".main").scrollTop = query ? 0 : searchOriginScroll;
@@ -897,18 +937,25 @@ function updateSearch(immediate = false) {
   onlineRequest = new AbortController();
   const { signal } = onlineRequest;
   if (immediate) startOnlineSearch(query, signal);
-  else onlineSearchTimer = setTimeout(() => startOnlineSearch(query, signal), 350);
+  else onlineSearchTimer = setTimeout(() => startOnlineSearch(query, signal), 300);
 }
 
 function startOnlineSearch(query, signal) {
   onlineSearchTimer = null;
   if (signal.aborted) return;
+  if (music.enabled) music.search(query, signal);
   for (const source of Object.keys(onlineSources)) fetchOnlineGroup(source, query, signal);
 }
 
 async function onlineAction(event) {
   const button = event.target.closest("button");
   if (!button || !onlineQuery) return;
+  if (button.dataset.radio) return music.radio(button.dataset.radio);
+  if (button.dataset.enqueue) {
+    const track = searchTracks.youtube.find(x => x.id === button.dataset.enqueue);
+    if (track) music.enqueue(track);
+    return;
+  }
   const source = button.closest("[data-search-group]").dataset.searchGroup;
   const tracks = searchTracks[source];
   const { play, save, retry } = button.dataset;
@@ -1277,6 +1324,7 @@ function resetNowPlaying() {
   state.currentId = null;
   state.queue = [];
   state.queueIndex = -1;
+  state.shuffleOrder = null;
   state.playing = false;
 
   audio.pause();
@@ -1304,6 +1352,7 @@ function resetNowPlaying() {
   updateTimeline();
   document.title = "SoundTube";
   markCurrentRow();
+  renderQueue();
 }
 
 async function deleteTrack(trackId) {
@@ -1332,7 +1381,11 @@ async function deleteTrack(trackId) {
     clearCrossfade();
     state.queue.splice(queueIndex, 1);
     if (queueIndex < state.queueIndex) state.queueIndex -= 1;
+    if (state.shuffle && Array.isArray(state.shuffleOrder)) {
+      state.shuffleOrder = QueueOrder.removeIndex(state.shuffleOrder, queueIndex);
+    }
   }
+  renderQueue();
 
   state.totalSize = state.tracks.reduce((sum, item) => sum + item.size, 0);
   updateStats();
@@ -1358,7 +1411,10 @@ async function loadLibrary(force = false) {
 
 /* ---------- воспроизведение ---------- */
 
+let streamRetries = 0;
 function startTrack(track) {
+  if (music.enabled) music.resetPlayback();
+  streamRetries = 0;
   clearCrossfade();
   if (crossfadeEnabled) ensureAudioGraph();
   resumeAudioGraph();
@@ -1366,6 +1422,8 @@ function startTrack(track) {
   audio
     .play()
     .catch((error) => {
+      if (music.enabled && track.source === "youtube" && !track.relative_path &&
+          error.name === "NotSupportedError") return;
       if (error.name !== "AbortError") {
         showToast(t("error.play", { message: error.message }));
       }
@@ -1381,6 +1439,7 @@ function showPlayingTrack(track) {
   updateNowPlaying(track);
   syncAudioDuration();
   markCurrentRow();
+  renderQueue();
   document.title = `${track.title} — ${track.artist}`;
 }
 
@@ -1435,7 +1494,7 @@ function updateCrossfade() {
   if (!crossfade) {
     const index = nextQueueIndex(true);
     if (state.repeat === "one" || index === null || state.queue[index].id === state.currentId ||
-        !state.queue[index].relative_path) return;
+        (!state.queue[index].relative_path && state.queue[index].source !== "youtube")) return;
     crossfade = { index, attempted: false, start: null };
     spareAudio.src = streamUrl(state.queue[index]);
   }
@@ -1517,9 +1576,6 @@ function updateNowPlaying(track) {
     });
   }
 
-  // метаданные меняют высоту скрытых блоков — центрируем обложку заново
-  updateZenShift();
-
   if (state.lyricsOpen || state.lyricsPath === (track.relative_path || track.id)) {
     ensureTrackLyrics(track);
   }
@@ -1562,8 +1618,6 @@ function setLyricsOpen(open) {
   updateLyricsUI();
 
   if (state.lyricsOpen) {
-    exitZen({ restart: false });
-    clearZenTimer();
     const track = currentTrack();
     if (track) ensureTrackLyrics(track);
     else renderLyrics();
@@ -1571,8 +1625,6 @@ function setLyricsOpen(open) {
     setTimeout(() => {
       if (state.lyricsOpen) syncLyricsProgress(true);
     }, 260);
-  } else {
-    scheduleZen();
   }
 }
 
@@ -2340,6 +2392,8 @@ function syncFullscreen() {
   $("#fullscreen-player").classList.toggle("playing", state.playing);
   $("#fs-shuffle").classList.toggle("active", state.shuffle);
   updateRepeatUI();
+  syncQueueToggles();
+  renderQueue();
   updateLyricsUI();
   if (state.lyricsOpen) {
     if (track) ensureTrackLyrics(track);
@@ -2359,6 +2413,7 @@ function setFullscreen(open) {
   }
 
   state.fullscreen = open;
+  renderQueue({ force: true });
 
   const node = $("#fullscreen-player");
   node.classList.toggle("is-open", open);
@@ -2376,10 +2431,7 @@ function setFullscreen(open) {
     ensureAudioGraph();
     if (state.playing) startVisuals();
     $("#titlebar-collapse").focus({ preventScroll: true });
-    scheduleZen();
   } else {
-    exitZen({ restart: false });
-    clearZenTimer();
     stopVisuals();
     node.setAttribute("inert", "");
     $("#expand").focus({ preventScroll: true });
@@ -2391,65 +2443,6 @@ function setFullscreen(open) {
       history.pushState({ view: state.view, fullscreen: open }, "");
     }
   }
-}
-
-function clearZenTimer() {
-  if (state.zenTimer) {
-    clearTimeout(state.zenTimer);
-    state.zenTimer = null;
-  }
-}
-
-/** Перезапускает отсчёт до «Дзена». Тикает только в полноэкранном плеере и пока играет музыка. */
-function scheduleZen() {
-  clearZenTimer();
-  if (!state.fullscreen || !state.playing || state.lyricsOpen || document.hidden) return;
-  state.zenTimer = setTimeout(enterZen, ZEN_IDLE_MS);
-}
-
-function enterZen() {
-  state.zenTimer = null;
-  if (state.zen || !state.fullscreen || !state.playing || state.lyricsOpen || document.hidden) return;
-  // не прячем интерфейс, пока открыто контекстное меню трека
-  if (trackMenu) {
-    scheduleZen();
-    return;
-  }
-
-  state.zen = true;
-  $("#fullscreen-player").classList.add("is-zen");
-  $("#titlebar").classList.add("is-zen");
-  updateZenShift();
-  startVisuals();
-}
-
-/**
- * «Дзен» оставляет только обложку, поэтому сдвигаем центр тела плеера так,
- * чтобы обложка оказалась по центру, а не там, где её держали скрытые блоки.
- */
-function updateZenShift() {
-  if (!state.zen) return;
-  const player = $("#fullscreen-player");
-  const body = player.querySelector(".fs-body");
-  const cover = player.querySelector(".fs-cover");
-  if (!body || !cover) return;
-
-  const shift = body.clientHeight / 2 - (cover.offsetTop + cover.offsetHeight / 2);
-  player.style.setProperty("--zen-shift", `${shift.toFixed(1)}px`);
-}
-
-function exitZen({ restart = true } = {}) {
-  if (!state.zen) return;
-  state.zen = false;
-  $("#fullscreen-player").classList.remove("is-zen");
-  $("#titlebar").classList.remove("is-zen");
-  if (restart) scheduleZen();
-}
-
-/** Любое движение мышью/клавишей возвращает интерфейс и сбрасывает таймер. */
-function noteActivity() {
-  exitZen({ restart: false });
-  scheduleZen();
 }
 
 function playFromList(trackId, tracks = state.visible) {
@@ -2464,7 +2457,9 @@ function playFromList(trackId, tracks = state.visible) {
 
   state.queue = tracks.slice();
   state.queueIndex = index;
+  rebuildShuffleOrder();
   startTrack(state.queue[index]);
+  renderQueue({ force: true });
 }
 
 function playAll() {
@@ -2477,29 +2472,16 @@ function playAll() {
   }
   state.queue = tracks.slice();
   state.queueIndex = 0;
+  rebuildShuffleOrder();
   startTrack(state.queue[0]);
+  renderQueue({ force: true });
 }
 
 function nextQueueIndex(auto) {
   if (!state.queue.length) return null;
-  let index;
-  if (state.shuffle) {
-    if (state.queue.length === 1) index = 0;
-    else {
-      do {
-        index = Math.floor(Math.random() * state.queue.length);
-      } while (index === state.queueIndex);
-    }
-  } else {
-    index = state.queueIndex + 1;
-  }
-
-  if (index >= state.queue.length) {
-    if (auto && state.repeat !== "all") return null;
-    index = 0;
-  }
-
-  return index;
+  const order = queueOrder();
+  if (!order.length) return null;
+  return QueueOrder.nextIndex(order, state.queueIndex, { auto, repeat: state.repeat });
 }
 
 function nextTrack(auto = false) {
@@ -2536,10 +2518,11 @@ function prevTrack() {
     return;
   }
 
-  let index = state.queueIndex - 1;
-  if (index < 0) index = state.queue.length - 1;
+  const index = QueueOrder.prevIndex(queueOrder(), state.queueIndex);
+  if (index === null) return;
   state.queueIndex = index;
   startTrack(state.queue[index]);
+  renderQueue();
 }
 
 function setPlaying(playing) {
@@ -2547,6 +2530,8 @@ function setPlaying(playing) {
   $("#player").classList.toggle("playing", playing);
   $("#fullscreen-player").classList.toggle("playing", playing);
   $("#track-list").classList.toggle("is-playing", playing);
+  const queuePanel = $("#queue-panel");
+  if (queuePanel) queuePanel.classList.toggle("is-playing", playing);
 
   const titlebarNow = $("#titlebar-now");
   if (titlebarNow) {
@@ -2558,13 +2543,6 @@ function setPlaying(playing) {
 
   if (state.fullscreen && playing) startVisuals();
   if (state.fullscreen && !playing) stopVisuals();
-
-  if (playing) {
-    scheduleZen();
-  } else {
-    clearZenTimer();
-    exitZen({ restart: false });
-  }
 }
 
 function updateRepeatUI() {
@@ -2585,15 +2563,321 @@ function cycleRepeat() {
   state.repeat = state.repeat === "off" ? "all" : state.repeat === "all" ? "one" : "off";
   localStorage.setItem("melodown.repeat", state.repeat);
   updateRepeatUI();
+  renderQueue();
 }
 
 function toggleShuffle() {
   clearCrossfade();
   state.shuffle = !state.shuffle;
   localStorage.setItem("melodown.shuffle", state.shuffle ? "1" : "0");
+  if (state.shuffle) rebuildShuffleOrder();
+  else state.shuffleOrder = null;
   for (const button of document.querySelectorAll("#shuffle, #fs-shuffle")) {
     button.classList.toggle("active", state.shuffle);
+    button.setAttribute("aria-pressed", state.shuffle ? "true" : "false");
   }
+  renderQueue();
+}
+
+/* ---------- очередь и Shuffle ---------- */
+
+function nextShuffleSeed() {
+  state.shuffleSeed = ((Number(state.shuffleSeed) || 0) + 1) % 2147483647 || 1;
+  return state.shuffleSeed;
+}
+
+/** Новая очередь или включение Shuffle: текущий трек первым, остальные — по seed. */
+function rebuildShuffleOrder() {
+  if (!state.shuffle) {
+    state.shuffleOrder = null;
+    return;
+  }
+  const length = state.queue.length;
+  if (!length) {
+    state.shuffleOrder = [];
+    return;
+  }
+  state.shuffleOrder = QueueOrder.buildShuffleOrder(length, state.queueIndex, nextShuffleSeed());
+}
+
+/** Догоняет shuffleOrder после внешних изменений state.queue (music.enqueue и т.п.). */
+function ensureShuffleOrder() {
+  if (!state.shuffle) {
+    state.shuffleOrder = null;
+    return;
+  }
+  const length = state.queue.length;
+  if (!length) {
+    state.shuffleOrder = [];
+    return;
+  }
+  const order = state.shuffleOrder;
+  const currentValid = state.queueIndex >= 0 && state.queueIndex < length;
+  if (
+    Array.isArray(order) &&
+    order.length === length &&
+    QueueOrder.isPermutation(order, length) &&
+    (!currentValid || order.includes(state.queueIndex))
+  ) {
+    return;
+  }
+  if (
+    Array.isArray(order) &&
+    order.length > 0 &&
+    order.length < length &&
+    QueueOrder.isPermutation(order, order.length) &&
+    (!currentValid || order.includes(state.queueIndex))
+  ) {
+    // Треки добавили в конец очереди: старый порядок не ломаем,
+    // новые дописываем в конец перемешанными детерминированно.
+    state.shuffleOrder = QueueOrder.extendShuffleOrder(order, length, state.shuffleSeed || 1);
+    return;
+  }
+  state.shuffleOrder = QueueOrder.buildShuffleOrder(length, state.queueIndex, nextShuffleSeed());
+}
+
+function queueOrder() {
+  const length = state.queue.length;
+  if (!length) return [];
+  if (!state.shuffle) return Array.from({ length }, (_, index) => index);
+  ensureShuffleOrder();
+  return Array.isArray(state.shuffleOrder) ? state.shuffleOrder : [];
+}
+
+function queuePlaybackEntries() {
+  if (!state.queue.length) return [];
+  return QueueOrder.upcomingOrder(queueOrder(), state.queueIndex, { repeat: state.repeat });
+}
+
+function queueRowLabel(track, current) {
+  const base = track.artist ? `${track.title} — ${track.artist}` : track.title;
+  return t(current ? "queue.rowCurrentAria" : "queue.rowPlayAria", { track: base });
+}
+
+let queueReturnFocus = null;
+let queueScrollKey = "";
+
+function queueSignature() {
+  const order = state.shuffle ? (state.shuffleOrder || []).join(",") : "";
+  const tracks = state.queue
+    .map((track) =>
+      [
+        track.id,
+        track.title || "",
+        track.artist || "",
+        track.duration ?? "",
+        track.relative_path ? "1" : "0",
+      ].join("|"),
+    )
+    .join("\u0001");
+  return [
+    state.lang,
+    state.shuffle ? "1" : "0",
+    state.repeat,
+    state.fullscreen ? "1" : "0",
+    state.queueIndex,
+    state.currentId || "",
+    order,
+    tracks,
+  ].join("\u0002");
+}
+
+function renderQueue({ force = false } = {}) {
+  const panel = $("#queue-panel");
+  if (!panel) return;
+  const list = $("#queue-list");
+  const empty = $("#queue-empty");
+  const chips = $("#queue-chips");
+  const summary = $("#queue-summary");
+  if (!list || !empty || !chips) return;
+
+  if (state.shuffle) ensureShuffleOrder();
+  const count = state.queue.length;
+  const entries = queuePlaybackEntries();
+  const signature = queueSignature();
+
+  panel.classList.toggle("is-fullscreen", state.fullscreen);
+  panel.classList.toggle("is-playing", state.playing);
+  if (!force && signature === state.queueSignature) return;
+  state.queueSignature = signature;
+
+  const scrollKey = `${state.queueIndex}|${state.currentId || ""}`;
+  const currentChanged = scrollKey !== queueScrollKey;
+  queueScrollKey = scrollKey;
+
+  if (summary) summary.textContent = count ? trackCountLabel(count) : "";
+
+  const chipLabels = [];
+  if (state.shuffle) chipLabels.push({ label: t("queue.shuffleOn"), accent: true });
+  if (state.repeat === "all") chipLabels.push({ label: t("queue.repeatAll"), accent: true });
+  else if (state.repeat === "one") chipLabels.push({ label: t("queue.repeatOne"), accent: true });
+  const hasUpcoming = entries.some((entry) => !entry.current);
+  if (count && !hasUpcoming && state.repeat !== "all") {
+    chipLabels.push({ label: t("queue.endOfQueue"), accent: false });
+  }
+  chips.innerHTML = chipLabels
+    .map(
+      (chip) =>
+        `<span class="queue-chip${chip.accent ? " is-accent" : ""}">${esc(chip.label)}</span>`,
+    )
+    .join("");
+  chips.hidden = chipLabels.length === 0;
+
+  if (!count || !entries.length) {
+    list.innerHTML = "";
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+
+  const active = document.activeElement;
+  const activeRow = active?.closest?.(".queue-row");
+  const activeQueueIndex = activeRow ? activeRow.dataset.queueIndex : null;
+
+  const rows = [];
+  let upNextShown = false;
+  let wrappedShown = false;
+  let upcomingNumber = 0;
+  entries.forEach((entry) => {
+    const track = state.queue[entry.index];
+    if (!track) return;
+    if (!entry.current && !entry.wrapped && !upNextShown) {
+      rows.push(
+        `<div class="queue-divider" role="presentation"><span>${esc(t("queue.upNext"))}</span></div>`,
+      );
+      upNextShown = true;
+    } else if (entry.wrapped && !wrappedShown) {
+      rows.push(
+        `<div class="queue-divider" role="presentation"><span>${esc(t("queue.fromStart"))}</span></div>`,
+      );
+      wrappedShown = true;
+    }
+
+    const title = track.title || "—";
+    const artist = track.artist || "";
+    const duration = Number(track.duration) > 0 ? formatTime(track.duration) : "";
+    const label = queueRowLabel({ title, artist }, entry.current);
+    const indexHtml = entry.current
+      ? '<span class="queue-bars"><i></i><i></i><i></i></span>'
+      : String(++upcomingNumber);
+    const artistHtml = artist
+      ? `${esc(artist)}${entry.current ? ` · <span class="queue-now-label">${esc(t("queue.nowPlaying"))}</span>` : ""}`
+      : entry.current
+        ? `<span class="queue-now-label">${esc(t("queue.nowPlaying"))}</span>`
+        : "";
+
+    rows.push(`
+      <div class="queue-item" role="listitem">
+        <button
+          class="queue-row${entry.current ? " current" : ""}"
+          type="button"
+          data-queue-index="${entry.index}"
+          ${entry.current ? 'aria-current="true"' : ""}
+          aria-label="${esc(label)}"
+        >
+          <span class="queue-index" aria-hidden="true">${indexHtml}</span>
+          <span class="queue-cover cover">
+            <span class="cover-note" aria-hidden="true">♪</span>
+            <img src="${esc(artworkUrl(track))}" alt="" width="40" height="40" loading="lazy" decoding="async" onerror="this.remove()" />
+          </span>
+          <span class="queue-main">
+            <span class="queue-track-title">${esc(title)}</span>
+            <span class="queue-track-artist">${artistHtml}</span>
+          </span>
+          ${duration ? `<span class="queue-duration">${esc(duration)}</span>` : ""}
+        </button>
+      </div>
+    `);
+  });
+  list.innerHTML = rows.join("");
+
+  if (activeQueueIndex !== null) {
+    const rowsNow = list.querySelectorAll(".queue-row");
+    const target = [...rowsNow].find((row) => row.dataset.queueIndex === activeQueueIndex);
+    if (target) target.focus({ preventScroll: true });
+  } else if (force || currentChanged) {
+    list.scrollTop = 0;
+  }
+}
+
+function syncQueueToggles() {
+  for (const button of document.querySelectorAll("#queue-toggle, #fs-queue")) {
+    button.classList.toggle("active", state.queueOpen);
+    button.setAttribute("aria-expanded", state.queueOpen ? "true" : "false");
+  }
+}
+
+function startQueuePolling() {
+  stopQueuePolling();
+  state.queuePollTimer = setInterval(() => {
+    if (!state.queueOpen) return;
+    ensureShuffleOrder();
+    renderQueue();
+  }, 500);
+}
+
+function stopQueuePolling() {
+  if (state.queuePollTimer) {
+    clearInterval(state.queuePollTimer);
+    state.queuePollTimer = null;
+  }
+}
+
+function isFocusableVisible(node) {
+  return Boolean(node && node.isConnected && !node.hidden && node.getClientRects().length);
+}
+
+function setQueueOpen(open, { restoreFocus = true } = {}) {
+  const next = Boolean(open);
+  if (state.queueOpen === next) {
+    if (next) renderQueue({ force: true });
+    return;
+  }
+  state.queueOpen = next;
+  const panel = $("#queue-panel");
+  const scrim = $("#queue-scrim");
+  if (panel) {
+    panel.hidden = !next;
+    panel.classList.toggle("is-fullscreen", state.fullscreen);
+  }
+  if (scrim) scrim.hidden = !next;
+  document.documentElement.classList.toggle("queue-open", next);
+
+  if (next) {
+    const active = document.activeElement;
+    queueReturnFocus =
+      active instanceof HTMLElement && active.matches("button, [href], input, select, textarea, [tabindex]")
+        ? active
+        : null;
+    ensureShuffleOrder();
+    renderQueue({ force: true });
+    startQueuePolling();
+    const closeButton = $("#queue-close");
+    if (closeButton) closeButton.focus({ preventScroll: true });
+  } else {
+    stopQueuePolling();
+    if (restoreFocus) {
+      const fallback = [queueReturnFocus, $("#queue-toggle"), $("#fs-queue")].find(isFocusableVisible);
+      if (fallback) fallback.focus({ preventScroll: true });
+    }
+    queueReturnFocus = null;
+  }
+  syncQueueToggles();
+}
+
+function playQueueTrack(index) {
+  const track = state.queue[index];
+  if (!track) return;
+  if (index === state.queueIndex && state.currentId === track.id && audio.src && !audio.error) {
+    if (audio.paused) audio.play();
+    else audio.pause();
+    return;
+  }
+  clearCrossfade();
+  state.queueIndex = index;
+  if (state.shuffle) ensureShuffleOrder();
+  startTrack(track);
+  renderQueue();
 }
 
 function renderTimeline(ratio, current) {
@@ -3646,6 +3930,7 @@ window.addEventListener("popstate", (event) => {
 });
 
 function syncSearchView() {
+  $("#home").hidden = state.view !== "home" || Boolean(onlineQuery) || similarOpen;
   $("#view-online").hidden = !onlineQuery || similarOpen;
   $("#view-similar").hidden = !similarOpen;
   $("#view-tracks").hidden = Boolean(onlineQuery) || similarOpen ||
@@ -3657,7 +3942,12 @@ function switchView(view) {
   clearSearchRequest();
   $("#search").value = "";
   state.view = view;
+  if (view === "home") music.home();
   syncSearchView();
+
+  const showLibrarySections = view === "library" && music.enabled;
+  $("#library-sections").hidden = !showLibrarySections;
+  $("#library-downloaded-title").hidden = !showLibrarySections;
 
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
@@ -3684,9 +3974,10 @@ function switchView(view) {
   if (view === "library") {
     if (!state.libraryLoaded) loadLibrary();
     else if (state.libraryDirty) loadLibrary(true);
+    if (music.enabled) music.library?.();
   }
 
-  if (view === "settings") loadSettings();
+  if (view === "settings") { loadSettings(); music.settings(); }
 
   renderTracks();
 
@@ -3901,8 +4192,9 @@ function bindEvents() {
       closeTrackMenu();
       return;
     }
-    if (state.zen) {
-      exitZen();
+    if (state.queueOpen) {
+      event.preventDefault();
+      setQueueOpen(false);
       return;
     }
     if (state.fullscreen) {
@@ -4097,6 +4389,28 @@ function bindEvents() {
   $("#fs-lyrics").addEventListener("click", () => setLyricsOpen(!state.lyricsOpen));
   $("#lyrics-toggle").addEventListener("click", toggleLyricsFromBar);
 
+  $("#queue-toggle").addEventListener("click", () => setQueueOpen(!state.queueOpen));
+  $("#fs-queue").addEventListener("click", () => setQueueOpen(!state.queueOpen));
+  $("#queue-close").addEventListener("click", () => setQueueOpen(false));
+  $("#queue-list").addEventListener("click", (event) => {
+    const row = event.target.closest(".queue-row");
+    if (!row) return;
+    const index = Number(row.dataset.queueIndex);
+    if (!Number.isInteger(index)) return;
+    playQueueTrack(index);
+  });
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!state.queueOpen) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("#queue-panel, #queue-toggle, #fs-queue")) return;
+      setQueueOpen(false, { restoreFocus: false });
+    },
+    true,
+  );
+
   $("#fs-lyrics-content").addEventListener("click", (event) => {
     const retryBtn = event.target.closest("[data-lyrics-retry]");
     if (retryBtn) {
@@ -4136,23 +4450,6 @@ function bindEvents() {
     setFullscreen(true);
   });
 
-  // «Дзен»: активность пользователя будит интерфейс и откладывает таймер
-  for (const type of ["pointermove", "pointerdown", "wheel", "keydown"]) {
-    document.addEventListener(type, noteActivity, { passive: true });
-  }
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clearZenTimer();
-    else scheduleZen();
-  });
-
-  // размеры окна и высота скрытых блоков влияют на центр обложки в «Дзене»
-  window.addEventListener("resize", updateZenShift);
-  if ("ResizeObserver" in window) {
-    const details = $("#fullscreen-player").querySelector(".fs-details");
-    if (details) new ResizeObserver(updateZenShift).observe(details);
-  }
-
   $("#volume").addEventListener("input", () => {
     setVolume(Number($("#volume").value) / 100);
   });
@@ -4184,10 +4481,11 @@ function bindEvents() {
     onCurrent("seeking", clearCrossfade);
     onCurrent("waiting", interruptCrossfade);
     onCurrent("timeupdate", () => {
+      if (music.enabled) music.tick();
       if (!state.seeking) updateTimeline();
       updateCrossfade();
       const duration = playbackDuration();
-      if (!state.shuffle && state.repeat !== "one" && duration && duration - playbackTime() <= 15) {
+      if (state.repeat !== "one" && duration && duration - playbackTime() <= 20) {
         const index = nextQueueIndex(true);
         const next = index === state.queueIndex ? null : state.queue[index];
         if (next?.source_id && next.id !== preparedNextId) {
@@ -4207,6 +4505,21 @@ function bindEvents() {
       if (element === audio && element.src) {
         clearCrossfade();
         const track = currentTrack();
+        if (track?.source === "youtube" && !track.relative_path && audio.error?.code === 2 && streamRetries < 2) {
+          const failed = audio.src;
+          const offset = playbackTime();
+          setTimeout(() => {
+            if (audio.src !== failed || !audio.error || currentTrack() !== track) return;
+            playbackOffset = offset;
+            audio.src = streamUrl(track) + "?start=" + offset.toFixed(3);
+            audio.play().catch(() => {});
+          }, 500 * ++streamRetries);
+          return;
+        }
+        if (music.enabled && track?.source === "youtube" && track.source_id && !track.relative_path) {
+          music.playbackError(track);
+          return;
+        }
         showToast(track?.source_id && !track.relative_path
           ? t("online.playError", { source: onlineSources[track.source], title: track.title })
           : t("error.playFile"));
@@ -4236,6 +4549,8 @@ function bindEvents() {
     if (nameDialogResolve) return;
     const tag = event.target.tagName;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+    if (event.target instanceof Element &&
+        event.target.closest("#queue-panel, #queue-toggle, #fs-queue")) return;
 
     if (event.code === "Space") {
       event.preventDefault();
@@ -4263,9 +4578,13 @@ function init() {
   setVolume(Number.isFinite(volume) ? volume : 0.8);
   for (const button of document.querySelectorAll("#shuffle, #fs-shuffle")) {
     button.classList.toggle("active", state.shuffle);
+    button.setAttribute("aria-pressed", state.shuffle ? "true" : "false");
   }
   updateRepeatUI();
+  syncQueueToggles();
+  renderQueue({ force: true });
 
+  music.init();
   bindEvents();
   setupWindowControls();
   setupLanPanel();
@@ -4277,6 +4596,7 @@ function init() {
   loadLibrary();
 
   initMobileHistory();
+  if (music.enabled) switchView("home");
   setInterval(checkForUpdates, UPDATE_CHECK_MS);
 }
 

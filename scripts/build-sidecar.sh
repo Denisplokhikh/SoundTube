@@ -34,6 +34,7 @@ echo "Собираю Python-сервер (PyInstaller)..."
 uv sync --locked --python 3.13 --extra dev
 media_tools="$root/build/media-tools/$triple"
 uv run --no-sync python scripts/prepare_media_tools.py --target "$triple" --output "$media_tools"
+uv run python scripts/build_music.py
 MELODOWN_BUILD_MEDIA_TOOLS="$media_tools" uv run --no-sync pyinstaller --noconfirm --clean melodown-server.spec
 
 source="dist/melodown-server$suffix"

@@ -5,6 +5,8 @@ fn main() {
     // «Command set_lan_mode not allowed by ACL».
     let attributes =
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+            "youtube_music",
+            "youtube_session",
             "get_lan_mode",
             "set_lan_mode",
             "prepare_desktop_update",

@@ -54,6 +54,9 @@ else
         --exclude 'library' \
         --exclude 'dist' \
         --exclude 'build' \
+        --exclude 'desktop-music/runtime' \
+        --exclude 'desktop-music/.gradle' \
+        --exclude 'desktop-music/.kotlin' \
         --exclude 'src-tauri/target' \
         --exclude 'src-tauri/gen' \
         --exclude 'src-tauri/binaries' \
