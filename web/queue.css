@@ -4,8 +4,7 @@
    только точечные правила раскладки плеера.
    ========================================================= */
 
-#queue-toggle,
-#fs-queue {
+#queue-toggle {
   position: relative;
 }
 
@@ -83,7 +82,7 @@ html.mobile .queue-scrim:not([hidden]) {
    не перекрывать нижние кнопки управления. */
 .queue-panel.is-fullscreen {
   top: calc(var(--titlebar-height) + 14px);
-  right: clamp(16px, 4vw, 40px);
+  right: calc(clamp(14px, 3vw, 28px) + 46px);
   bottom: auto;
   max-height: min(70vh, 620px);
 }

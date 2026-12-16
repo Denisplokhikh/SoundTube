@@ -153,11 +153,16 @@ const soundWave = (() => {
 
   async function rate(rating) {
     const track = currentTrack();
-    if (!wave || !track) return;
+    if (!track) return;
     try {
       const result = await call("rate", {track, rating});
-      if (!wave || currentTrack() !== track) return;
+      if (currentTrack() !== track) return;
       track.rating = result.rating;
+      if (typeof syncPlayerRating === "function") syncPlayerRating(track);
+      if (!wave) {
+        soundUI.sync();
+        return;
+      }
       if (rating === -1) {
         wave.failed.add(result.key);
         audio.pause();

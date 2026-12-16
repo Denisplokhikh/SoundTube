@@ -130,6 +130,11 @@ const MESSAGES = {
     "player.unmute": "Включить звук",
     "player.lyrics": "Текст песни",
     "player.artistPage": "Открыть страницу исполнителя: {name}",
+    "player.like": "Нравится",
+    "player.unlike": "Убрать отметку «Нравится»",
+    "player.dislike": "Не рекомендовать",
+    "player.undislike": "Снова рекомендовать",
+    "player.mySound": "Мой звук",
     "lyrics.notFound": "Текст песни не найден",
     "lyrics.error": "Не удалось загрузить текст",
     "lyrics.errorHint": "Сервер не ответил на запрос. Попробуйте ещё раз, а если не поможет — перезапустите проигрыватель.",
@@ -370,6 +375,11 @@ const MESSAGES = {
     "player.unmute": "Unmute",
     "player.lyrics": "Lyrics",
     "player.artistPage": "Open artist page: {name}",
+    "player.like": "Like",
+    "player.unlike": "Remove like",
+    "player.dislike": "Don't recommend",
+    "player.undislike": "Allow again",
+    "player.mySound": "My Sound",
     "lyrics.notFound": "Lyrics not found",
     "lyrics.error": "Could not load lyrics",
     "lyrics.errorHint": "The server did not answer. Try again, and restart the player if it keeps failing.",
@@ -694,6 +704,7 @@ function setNowPlaceholders() {
   $("#fs-title").textContent = t("player.nothingPlaying");
   $("#fs-artist").textContent = t("player.selectTrack");
   updateTitlebarTrack(null);
+  syncPlayerRating(null);
 }
 
 /** Компактный статус в шапке: артист — название, без дублирования плеера. */
@@ -1808,6 +1819,59 @@ function renderFullscreenArtists(track) {
   }
 }
 
+let playerRatingBusy = false;
+
+function syncFullscreenSound() {
+  const button = $("#fs-sound");
+  if (!button) return;
+  const label = $("#fs-sound-label");
+  if (label) label.textContent = t("player.mySound");
+  const hasTrack = !!currentTrack();
+  const caption = t("player.mySound");
+  button.disabled = !hasTrack;
+  button.title = caption;
+  button.setAttribute("aria-label", caption);
+  button.classList.toggle("playing", Boolean(hasTrack && soundWave.active && state.playing));
+}
+
+function syncPlayerRating(track = currentTrack()) {
+  const hasTrack = !!track;
+  const rating = hasTrack ? Number(track.rating) || 0 : 0;
+  const entries = [
+    ["#like", rating === 1, "player.unlike", "player.like"],
+    ["#fs-like", rating === 1, "player.unlike", "player.like"],
+    ["#dislike", rating === -1, "player.undislike", "player.dislike"],
+    ["#fs-dislike", rating === -1, "player.undislike", "player.dislike"],
+  ];
+  for (const [selector, pressed, pressedKey, key] of entries) {
+    const button = $(selector);
+    if (!button) continue;
+    button.disabled = !hasTrack || playerRatingBusy;
+    button.setAttribute("aria-pressed", String(pressed));
+    const caption = t(pressed ? pressedKey : key);
+    button.title = caption;
+    button.setAttribute("aria-label", caption);
+  }
+  syncFullscreenSound();
+}
+
+async function rateCurrentTrack(value) {
+  const track = currentTrack();
+  if (!track || playerRatingBusy) return;
+  const current = Number(track.rating) || 0;
+  const target = current === value ? 0 : value;
+  playerRatingBusy = true;
+  syncPlayerRating(track);
+  try {
+    await soundWave.rate(target);
+  } catch (error) {
+    showToast(String(error?.message || error));
+  } finally {
+    playerRatingBusy = false;
+    syncPlayerRating(currentTrack());
+  }
+}
+
 function updateNowPlaying(track) {
   $("#now-title").textContent = track.title;
   renderNowArtist(track);
@@ -1827,6 +1891,7 @@ function updateNowPlaying(track) {
   $("#fs-title").title = track.title;
 
   updateTitlebarTrack(track);
+  syncPlayerRating(track);
   updateLyricsUI();
 
   if (state.fullscreen) refreshVisualPalette(track);
@@ -2805,6 +2870,7 @@ function setPlaying(playing) {
   if (music.enabled) soundUI.sync();
   $("#player").classList.toggle("playing", playing);
   $("#fullscreen-player").classList.toggle("playing", playing);
+  syncFullscreenSound();
   for (const list of document.querySelectorAll(".track-list")) {
     list.classList.toggle("is-playing", playing);
   }
@@ -4697,6 +4763,16 @@ function bindEvents() {
   $("#fs-shuffle").addEventListener("click", toggleShuffle);
   $("#fs-repeat").addEventListener("click", cycleRepeat);
   $("#fs-lyrics").addEventListener("click", () => setLyricsOpen(!state.lyricsOpen));
+  $("#like").addEventListener("click", () => rateCurrentTrack(1));
+  $("#dislike").addEventListener("click", () => rateCurrentTrack(-1));
+  $("#fs-like").addEventListener("click", () => rateCurrentTrack(1));
+  $("#fs-dislike").addEventListener("click", () => rateCurrentTrack(-1));
+  $("#fs-sound").addEventListener("click", () => {
+    const track = currentTrack();
+    if (!track) return;
+    if (soundWave.active) soundWave.toggle();
+    else soundWave.fromTrack(track);
+  });
   $("#lyrics-toggle").addEventListener("click", toggleLyricsFromBar);
 
   $("#queue-toggle").addEventListener("click", () => setQueueOpen(!state.queueOpen));

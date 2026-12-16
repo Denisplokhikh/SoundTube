@@ -25,9 +25,9 @@
       } catch (error) {}
     </script>
     <link rel="stylesheet" href="/themes.css" />
-    <link rel="stylesheet" href="/styles.css?v=1.6.3" />
-    <link rel="stylesheet" href="/mobile.css?v=1.6.1" />
-    <link rel="stylesheet" href="/queue.css?v=19" />
+    <link rel="stylesheet" href="/styles.css?v=1.6.4" />
+    <link rel="stylesheet" href="/mobile.css?v=1.6.2" />
+    <link rel="stylesheet" href="/queue.css?v=20" />
   </head>
   <body>
     <header class="titlebar" id="titlebar" data-tauri-drag-region="deep">
@@ -586,6 +586,21 @@
     </div>
 
     <footer class="player" id="player">
+      <button
+        id="dislike"
+        class="icon-btn small player-rate player-dislike"
+        type="button"
+        aria-pressed="false"
+        disabled
+        data-i18n-title="player.dislike"
+        data-i18n-aria-label="player.dislike"
+        title="Не рекомендовать"
+        aria-label="Не рекомендовать"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M7 12h10" />
+        </svg>
+      </button>
       <div class="now">
         <div class="cover now-cover">
           <span class="cover-note">♪</span>
@@ -729,6 +744,21 @@
           aria-label="Громкость"
         />
       </div>
+      <button
+        id="like"
+        class="icon-btn small player-rate player-like"
+        type="button"
+        aria-pressed="false"
+        disabled
+        data-i18n-title="player.like"
+        data-i18n-aria-label="player.like"
+        title="Нравится"
+        aria-label="Нравится"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7Z" />
+        </svg>
+      </button>
     </footer>
 
     <div
@@ -752,6 +782,27 @@
         <span class="fs-blob" data-tone="3"></span>
         <span class="fs-blob" data-tone="4"></span>
       </div>
+
+      <button id="fs-sound" type="button" disabled data-i18n-aria-label="player.mySound" aria-label="Мой звук" title="Мой звук">
+        <span class="sound-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span id="fs-sound-label" data-i18n="player.mySound">Мой звук</span>
+      </button>
+      <button
+        id="fs-queue"
+        class="icon-btn small"
+        type="button"
+        data-i18n-title="queue.open"
+        data-i18n-aria-label="queue.open"
+        title="Очередь"
+        aria-label="Очередь"
+        aria-controls="queue-panel"
+        aria-expanded="false"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h12M4 12h12M4 18h7" />
+          <path d="M17 9v9l4.5-4.5z" fill="currentColor" stroke="none" />
+        </svg>
+      </button>
 
       <div class="fs-body">
         <div class="fs-stage">
@@ -786,30 +837,18 @@
 
             <div class="fs-controls">
               <button
-                id="fs-queue"
-                class="icon-btn small"
+                id="fs-dislike"
+                class="icon-btn fs-rate-btn fs-dislike"
                 type="button"
-                data-i18n-title="queue.open"
-                data-i18n-aria-label="queue.open"
-                title="Очередь"
-                aria-label="Очередь"
-                aria-controls="queue-panel"
-                aria-expanded="false"
+                aria-pressed="false"
+                disabled
+                data-i18n-title="player.dislike"
+                data-i18n-aria-label="player.dislike"
+                title="Не рекомендовать"
+                aria-label="Не рекомендовать"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 6h12M4 12h12M4 18h7" />
-                  <path d="M17 9v9l4.5-4.5z" fill="currentColor" stroke="none" />
-                </svg>
-              </button>
-              <button
-                id="fs-shuffle"
-                class="icon-btn small"
-                type="button"
-                data-i18n-title="player.shuffle"
-                title="Перемешать"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+                  <path d="M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M7 12h10" />
                 </svg>
               </button>
               <button
@@ -849,8 +888,37 @@
                 </svg>
               </button>
               <button
-                id="fs-repeat"
+                id="fs-like"
+                class="icon-btn fs-rate-btn fs-like"
+                type="button"
+                aria-pressed="false"
+                disabled
+                data-i18n-title="player.like"
+                data-i18n-aria-label="player.like"
+                title="Нравится"
+                aria-label="Нравится"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7Z" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="fs-pills">
+              <button
+                id="fs-shuffle"
                 class="icon-btn small"
+                type="button"
+                data-i18n-title="player.shuffle"
+                title="Перемешать"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+                </svg>
+              </button>
+              <button
+                id="fs-repeat"
+                class="fs-pill"
                 type="button"
                 data-i18n-title="player.repeatOff"
                 title="Повтор выключен"
@@ -862,7 +930,7 @@
               </button>
               <button
                 id="fs-lyrics"
-                class="icon-btn small"
+                class="fs-pill"
                 type="button"
                 data-i18n-title="player.lyrics"
                 data-i18n-aria-label="player.lyrics"
@@ -877,35 +945,34 @@
                   <path d="m18 14 3-1v2l-3 1" />
                 </svg>
               </button>
-            </div>
-
-            <div class="fs-volume">
-              <button
-                id="fs-mute"
-                class="icon-btn small"
-                type="button"
-                data-i18n-title="player.sound"
-                title="Звук"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-volume">
-                  <path d="M11 5 6 9H2v6h4l5 4V5z" />
-                  <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
-                </svg>
-                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-muted">
-                  <path d="M11 5 6 9H2v6h4l5 4V5z" />
-                  <path d="m16 9 5 6M21 9l-5 6" />
-                </svg>
-              </button>
-              <input
-                id="fs-volume"
-                type="range"
-                min="0"
-                max="100"
-                value="80"
-                step="1"
-                data-i18n-aria-label="player.volume"
-                aria-label="Громкость"
-              />
+              <div class="fs-volume">
+                <button
+                  id="fs-mute"
+                  class="icon-btn small"
+                  type="button"
+                  data-i18n-title="player.sound"
+                  title="Звук"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-volume">
+                    <path d="M11 5 6 9H2v6h4l5 4V5z" />
+                    <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+                  </svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-muted">
+                    <path d="M11 5 6 9H2v6h4l5 4V5z" />
+                    <path d="m16 9 5 6M21 9l-5 6" />
+                  </svg>
+                </button>
+                <input
+                  id="fs-volume"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value="80"
+                  step="1"
+                  data-i18n-aria-label="player.volume"
+                  aria-label="Громкость"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -1084,8 +1151,8 @@
     <script src="/queue.js?v=19"></script>
     <script src="/home.js?v=26"></script>
     <script src="/sound.js?v=1"></script>
-    <script src="/wave.js?v=1"></script>
-    <script src="/app.js?v=24"></script>
+    <script src="/wave.js?v=2"></script>
+    <script src="/app.js?v=25"></script>
     <script src="/mobile.js?v=1.6.0"></script>
   </body>
 </html>

@@ -182,9 +182,9 @@ html.mobile .player {
   bottom: calc(var(--mnav-height) + env(safe-area-inset-bottom));
   z-index: 66;
   height: var(--mini-player-height);
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
-  padding: 7px 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 4px;
+  padding: 7px 8px;
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg-deep) 96%, transparent);
   backdrop-filter: blur(14px);
@@ -268,19 +268,37 @@ html.mobile .fullscreen {
 
 html.mobile .fs-mobile-close {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 8px);
-  left: 50%;
+  top: calc(env(safe-area-inset-top) + 12px);
+  left: 12px;
   z-index: 5;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--panel) 82%, transparent);
-  color: var(--dim);
-  transform: translateX(-50%);
+  color: var(--text);
+}
+
+html.mobile #fs-sound {
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+html.mobile #fs-queue {
+  top: calc(env(safe-area-inset-top) + 12px);
+  right: 12px;
+  width: 44px;
+  height: 44px;
+}
+
+html.mobile #fs-queue svg {
+  width: 23px;
+  height: 23px;
 }
 
 html.mobile .fs-mobile-close svg {
@@ -294,7 +312,7 @@ html.mobile .fs-mobile-close svg {
    Селектор с .fullscreen перебивает desktop-медиазапросы, которые
    при has-lyrics меняют размер обложки. */
 html.mobile .fullscreen .fs-cover {
-  width: min(100%, 36vh, 340px);
+  width: min(100%, 32vh, 340px);
   transition:
     opacity 0.32s ease,
     transform 0.7s cubic-bezier(0.22, 0.75, 0.24, 1),
@@ -303,7 +321,48 @@ html.mobile .fullscreen .fs-cover {
 
 /* Громкость на телефоне — физические кнопки устройства. */
 html.mobile .fs-volume {
+  display: flex;
+  flex: none;
+  width: auto;
+}
+
+html.mobile #fs-volume {
   display: none;
+}
+
+html.mobile .fs-pills {
+  gap: 14px;
+  padding: 0 2px;
+}
+
+html.mobile .fs-pill {
+  height: 42px;
+}
+
+html.mobile .fs-controls .icon-btn {
+  width: 46px;
+  height: 46px;
+}
+
+html.mobile .fs-play-btn {
+  width: 60px;
+  height: 60px;
+  margin: 0;
+}
+
+html.mobile .fs-play-btn svg {
+  width: 26px;
+  height: 26px;
+}
+
+html.mobile .player-rate {
+  width: 34px;
+  height: 34px;
+}
+
+html.mobile .player-rate svg {
+  width: 19px;
+  height: 19px;
 }
 
 /* Текст песни появляется поверх места обложки: панель переносится
