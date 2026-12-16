@@ -642,3 +642,174 @@ def test_network_budget_is_bounded(app_client, monkeypatch):
     elapsed = time.monotonic() - started
     assert response.status_code == 200
     assert elapsed < 0.4
+
+
+def test_rate_syncs_youtube_like_and_unlike(app_client, monkeypatch):
+    client, _ = app_client
+    calls = []
+    monkeypatch.setattr(sound.youtube_session, "current", lambda: {"account_id": "acc"})
+    monkeypatch.setattr(
+        sound.artists,
+        "set_liked",
+        lambda video_id, liked: calls.append((video_id, liked))
+        or {"video_id": video_id, "liked": liked},
+    )
+    key = text_match.key("Artist", "Song")
+
+    liked = client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": play(), "rating": 1},
+    )
+    assert liked.status_code == 200
+    assert liked.json() == {"key": key, "rating": 1}
+    assert calls == [("abcdefghijk", True)]
+    assert sound._read_sound_tables()[1] == {key: 0}
+    assert sound._youtube_likes_map() == {key: "abcdefghijk"}
+
+    unliked = client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": play(), "rating": 0},
+    )
+    assert unliked.json() == {"key": key, "rating": 0}
+    assert calls[-1] == ("abcdefghijk", False)
+    assert sound._youtube_likes_map() == {}
+
+    disliked = client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": play(title="Other"), "rating": -1},
+    )
+    assert disliked.json()["rating"] == -1
+    assert calls[-1] == ("abcdefghijk", False)
+    other_key = text_match.key("Artist", "Other")
+    assert sound._read_sound_tables()[1][other_key] == -1
+    assert other_key not in sound._youtube_likes_map()
+
+
+def test_rate_without_youtube_session_stays_local(app_client, monkeypatch):
+    client, _ = app_client
+    calls = []
+    monkeypatch.setattr(sound.youtube_session, "current", lambda: None)
+    monkeypatch.setattr(
+        sound.artists,
+        "set_liked",
+        lambda video_id, liked: calls.append((video_id, liked)),
+    )
+    key = text_match.key("Artist", "Song")
+    rated = client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": play(relative_path="Artist/Album/Song.mp3"), "rating": 1},
+    )
+    assert rated.status_code == 200
+    assert rated.json() == {"key": key, "rating": 1}
+    assert calls == []
+    assert sound._read_sound_tables()[1][key] == 1
+    assert sound._youtube_likes_map() == {}
+
+
+def test_rate_reports_youtube_failure_and_keeps_local_state(app_client, monkeypatch):
+    client, _ = app_client
+    monkeypatch.setattr(sound.youtube_session, "current", lambda: {"account_id": "acc"})
+
+    def fail(video_id, liked):
+        raise RuntimeError("upstream unavailable")
+
+    monkeypatch.setattr(sound.artists, "set_liked", fail)
+    key = text_match.key("Artist", "Song")
+    response = client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": play(), "rating": 1},
+    )
+    assert response.status_code == 502
+    assert key not in sound._read_sound_tables()[1]
+    assert sound._youtube_likes_map() == {}
+
+
+def test_account_syncs_youtube_likes_into_mirror_and_music_api_rate(app_client, monkeypatch):
+    client, _ = app_client
+    key = text_match.key("Online Artist", "Liked Online")
+    monkeypatch.setattr(music.web_library, "available", lambda: True)
+    likes = [{
+        "id": "youtube:zzzzzzzzzzz",
+        "source": "youtube",
+        "source_id": "zzzzzzzzzzz",
+        "source_url": "https://www.youtube.com/watch?v=zzzzzzzzzzz",
+        "title": "Liked Online",
+        "artist": "Online Artist",
+        "duration": 150,
+        "thumbnail": "",
+    }]
+    monkeypatch.setattr(
+        music.web_library,
+        "library",
+        lambda interval: {"connected": True, "likes": likes, "likes_count": 1, "playlists": []},
+    )
+    response = client.get("/api/music/account", headers=HEADERS)
+    assert response.status_code == 200
+    assert sound._youtube_likes_map() == {key: "zzzzzzzzzzz"}
+
+    # Downloaded YouTube copy sees the like from YouTube in player/My Sound state.
+    local = make_track(
+        "lib1", title="Liked Online", artist="Online Artist",
+        relative="Online Artist/Album/Song.mp3",
+    )
+    monkeypatch.setattr(sound, "scan_library", lambda force=False: [local])
+
+    async def snapshot():
+        return {
+            local.relative_path: {
+                "source_url": "https://www.youtube.com/watch?v=zzzzzzzzzzz",
+                "platform": "youtube",
+            }
+        }, set()
+
+    monkeypatch.setattr(sound, "_db_snapshot", snapshot)
+    listed = client.post(
+        "/api/music/sound/next",
+        headers=HEADERS,
+        json={"discover": False, "local_only": True},
+    )
+    row = listed.json()["tracks"][0]
+    assert row["key"] == key and row["rating"] == 1
+
+    entries = [{
+        "id": local.id,
+        "title": "Liked Online",
+        "artist": "Online Artist",
+        "source_url": "https://www.youtube.com/watch?v=zzzzzzzzzzz",
+    }]
+    sound.apply_library_ratings(entries)
+    assert entries[0]["rating"] == 1
+
+    # A complete empty list means the like was removed on the phone.
+    monkeypatch.setattr(
+        music.web_library,
+        "library",
+        lambda interval: {"connected": True, "likes": [], "likes_count": 0, "playlists": []},
+    )
+    client.get("/api/music/account", headers=HEADERS)
+    assert sound._youtube_likes_map() == {}
+    listed = client.post(
+        "/api/music/sound/next",
+        headers=HEADERS,
+        json={"discover": False, "local_only": True},
+    )
+    assert listed.json()["tracks"][0]["rating"] == 0
+
+    # The direct artist/library like endpoint also updates the mirror.
+    monkeypatch.setattr(
+        music.artists,
+        "set_liked",
+        lambda video_id, liked: {"video_id": video_id, "liked": liked},
+    )
+    rated = client.post(
+        "/api/music/rate",
+        headers=HEADERS,
+        json={"video_id": "abcdefghijk", "liked": True},
+    )
+    assert rated.status_code == 200
+    assert sound._youtube_likes_map() == {"youtube:abcdefghijk": "abcdefghijk"}

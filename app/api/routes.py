@@ -15,6 +15,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import __version__
+from app.api import sound
 from app.config import settings
 from app.core import lan_auth, online, similar
 from app.core.artwork import extract_cover
@@ -371,6 +372,10 @@ async def library(refresh: bool = False, session: AsyncSession = Depends(get_ses
     for entry in entries:
         if source := sources.get(entry.relative_path):
             entry.source_url = source.source_url
+    payloads = [entry.model_dump() for entry in entries]
+    await asyncio.to_thread(sound.apply_library_ratings, payloads)
+    for entry, payload in zip(entries, payloads):
+        entry.rating = int(payload.get("rating") or 0)
     return LibraryResponse(
         root=str(settings.music_dir),
         total=len(tracks),

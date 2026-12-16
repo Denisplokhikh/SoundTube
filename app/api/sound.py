@@ -201,6 +201,15 @@ CREATE TABLE IF NOT EXISTS sound_hidden (
     updated_at INTEGER NOT NULL
 )
 """
+_YOUTUBE_LIKES_DDL = """
+CREATE TABLE IF NOT EXISTS sound_youtube_likes (
+    key TEXT PRIMARY KEY,
+    video_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+)
+"""
 
 
 def _db() -> sqlite3.Connection:
@@ -214,6 +223,7 @@ def _ensure_sound_tables(db: sqlite3.Connection) -> None:
     db.execute(_EVENTS_DDL)
     db.execute(_RATINGS_DDL)
     db.execute(_HIDDEN_DDL)
+    db.execute(_YOUTUBE_LIKES_DDL)
 
 
 def clear_events() -> None:
@@ -368,6 +378,142 @@ def _read_sound_tables() -> tuple[list[dict], dict[str, int], list[dict]]:
         }
         hidden = _hidden_rows(db)
         return events, ratings, hidden
+
+
+# ---------------------------------------------------------------------------
+# Двусторонняя синхронизация лайков с YouTube Music.
+# Зеркало лайков YouTube хранится локально, чтобы плеер и «Мой звук»
+# видели лайки, поставленные с телефона, без сетевого запроса при старте.
+# ---------------------------------------------------------------------------
+
+
+def _youtube_likes_map() -> dict[str, str]:
+    with closing(_db()) as db:
+        with db:
+            _ensure_sound_tables(db)
+        rows = db.execute("SELECT key, video_id FROM sound_youtube_likes").fetchall()
+        return {str(row["key"]): str(row["video_id"]) for row in rows}
+
+
+def _merge_youtube_likes(ratings: dict[str, int], liked: dict[str, str]) -> dict[str, int]:
+    merged = dict(ratings)
+    for key in liked:
+        if merged.get(key) != -1:
+            merged[key] = 1
+    return merged
+
+
+def _store_youtube_like(
+    key: str, video_id: str, title: str, artist: str, *, liked: bool
+) -> None:
+    with closing(_db()) as db:
+        with db:
+            _ensure_sound_tables(db)
+            if liked:
+                db.execute(
+                    """
+                    INSERT INTO sound_youtube_likes (key, video_id, title, artist, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        video_id=excluded.video_id,
+                        title=excluded.title,
+                        artist=excluded.artist,
+                        updated_at=excluded.updated_at
+                    """,
+                    (key, video_id, title, artist, int(time.time())),
+                )
+            else:
+                db.execute(
+                    "DELETE FROM sound_youtube_likes WHERE key = ? OR video_id = ?",
+                    (key, video_id),
+                )
+
+
+def sync_youtube_video_like(video_id: str, liked: bool) -> None:
+    """Обновляет зеркало после лайка/анлайка по video_id из /api/music/rate."""
+    _store_youtube_like(f"youtube:{video_id}", video_id, "", "", liked=liked)
+    clear_cache()
+
+
+def sync_youtube_likes(rows, *, complete: bool = False) -> int:
+    """Обновляет локальное зеркало по списку лайков из YouTube Music.
+
+    complete=True означает, что список полный: лайки, снятые на другом
+    устройстве, удаляются из зеркала. При неполном списке только добавляем.
+    """
+    normalized: dict[str, tuple[str, str, str, str]] = {}
+    for raw in rows or []:
+        if not isinstance(raw, dict):
+            continue
+        track = _external_track(raw)
+        if not track:
+            continue
+        video = _youtube_video_id(track)
+        if not video:
+            continue
+        try:
+            key = _key(track)
+        except HTTPException:
+            continue
+        normalized[key] = (
+            key,
+            video,
+            str(track.get("title") or "")[:512],
+            str(track.get("artist") or "")[:512],
+        )
+    now = int(time.time())
+    with closing(_db()) as db:
+        with db:
+            _ensure_sound_tables(db)
+            if normalized:
+                db.executemany(
+                    """
+                    INSERT INTO sound_youtube_likes (key, video_id, title, artist, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        video_id=excluded.video_id,
+                        title=excluded.title,
+                        artist=excluded.artist,
+                        updated_at=excluded.updated_at
+                    """,
+                    [(*values, now) for values in normalized.values()],
+                )
+            if complete:
+                existing = [
+                    str(row["key"])
+                    for row in db.execute("SELECT key FROM sound_youtube_likes").fetchall()
+                ]
+                for key in existing:
+                    if key not in normalized:
+                        db.execute("DELETE FROM sound_youtube_likes WHERE key = ?", (key,))
+    return len(normalized)
+
+
+def apply_library_ratings(entries: list) -> None:
+    """Проставляет rating в записи библиотеки без сетевых запросов."""
+    if not entries:
+        return
+    with closing(_db()) as db:
+        with db:
+            _ensure_sound_tables(db)
+        local = {
+            str(row["key"]): int(row["rating"])
+            for row in db.execute("SELECT key, rating FROM sound_ratings").fetchall()
+            if int(row["rating"]) in (-1, 0, 1)
+        }
+        liked = {
+            str(row["key"]): str(row["video_id"])
+            for row in db.execute("SELECT key, video_id FROM sound_youtube_likes").fetchall()
+        }
+    merged = _merge_youtube_likes(local, liked)
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            key = str(_mix().key(entry) or "")
+        except Exception:
+            key = ""
+        entry["rating"] = int(merged.get(key, 0)) if key else 0
 
 
 # ---------------------------------------------------------------------------
@@ -1042,6 +1188,11 @@ async def _network_enrich(seeds: list[tuple[str, str, str]], account: str):
                     track = _external_track(row)
                     if track:
                         result["tracks"].append(track)
+    if result["likes"]:
+        try:
+            await asyncio.to_thread(sync_youtube_likes, list(result["likes"]), complete=False)
+        except Exception:
+            pass
     return result
 
 
@@ -1060,6 +1211,8 @@ async def next_tracks(payload: NextRequest):
     sources, playlist_paths = await _db_snapshot()
     legacy_history = await asyncio.to_thread(_legacy_history)
     sound_events, ratings, hidden = await asyncio.to_thread(_read_sound_tables)
+    youtube_likes = await asyncio.to_thread(_youtube_likes_map)
+    ratings = _merge_youtube_likes(ratings, youtube_likes)
     events = _merge_events(mixmod, legacy_history, sound_events)
 
     candidates: dict[str, dict] = {}
@@ -1191,14 +1344,37 @@ def record_event(payload: SoundEvent):
 def rate_track(payload: RateRequest):
     mixmod = _mix()
     track = payload.track
-    key = _key(_safe_track_payload(track))
-    _store_rating(
-        key,
-        int(payload.rating),
-        track.title[:512],
-        (track.artist or "")[:512],
-    )
-    return {"key": key, "rating": int(payload.rating)}
+    safe = _safe_track_payload(track)
+    key = _key(safe)
+    rating = int(payload.rating)
+    video_id = _youtube_video_id(safe)
+    title = track.title[:512]
+    artist = (track.artist or "")[:512]
+
+    linked = False
+    if video_id and rating in (0, 1):
+        try:
+            session = youtube_session.current()
+        except Exception:
+            session = None
+        if session:
+            try:
+                artists.set_liked(video_id, rating == 1)
+                linked = True
+            except HTTPException:
+                raise
+            except Exception as error:
+                raise HTTPException(502, "Не удалось изменить оценку трека") from error
+
+    if linked:
+        # Лайк теперь живёт в YouTube Music и в локальном зеркале.
+        _store_rating(key, 0, title, artist)
+        _store_youtube_like(key, video_id, title, artist, liked=rating == 1)
+        clear_cache()
+        return {"key": key, "rating": rating}
+
+    _store_rating(key, rating, title, artist)
+    return {"key": key, "rating": rating}
 
 
 @router.post("/unhide")

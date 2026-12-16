@@ -164,7 +164,15 @@ def account():
     if not web_library.available():
         return {"connected": False}
     try:
-        return web_library.library(interval)
+        data = web_library.library(interval)
+        try:
+            likes = [item for item in data.get("likes") or [] if isinstance(item, dict)]
+            count = data.get("likes_count")
+            complete = isinstance(count, int) and 0 <= count <= len(likes)
+            sound.sync_youtube_likes(likes, complete=complete)
+        except Exception:
+            pass
+        return data
     except Exception:
         # Keep the connected profile visible (avatar/name from the web session) while the
         # library request can be retried; there is no second OAuth login to fall back to.
@@ -242,7 +250,12 @@ def rate_track(payload: TrackRating):
     if not artists.is_valid_video_id(payload.video_id):
         raise HTTPException(422, "Некорректный идентификатор трека")
     try:
-        return artists.set_liked(payload.video_id, payload.liked)
+        result = artists.set_liked(payload.video_id, payload.liked)
+        try:
+            sound.sync_youtube_video_like(payload.video_id, payload.liked)
+        except Exception:
+            pass
+        return result
     except HTTPException:
         raise
     except Exception as error:
