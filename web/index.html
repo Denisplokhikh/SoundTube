@@ -17,6 +17,8 @@
         const params = new URLSearchParams(window.location.search);
         const theme = params.get("theme") || localStorage.getItem("melodown.theme");
         if (theme) document.documentElement.dataset.theme = theme;
+        const font = localStorage.getItem("melodown.font");
+        if (font) document.documentElement.dataset.font = font;
         // Мобильная раскладка включается до app.js: от этого зависят
         // history-состояния и поведение кнопки «Назад».
         if (window.matchMedia("(max-width: 820px)").matches) {
@@ -25,7 +27,7 @@
       } catch (error) {}
     </script>
     <link rel="stylesheet" href="/themes.css" />
-    <link rel="stylesheet" href="/styles.css?v=1.6.7" />
+    <link rel="stylesheet" href="/styles.css?v=1.6.8" />
     <link rel="stylesheet" href="/mobile.css?v=1.6.5" />
     <link rel="stylesheet" href="/queue.css?v=20" />
   </head>
@@ -469,6 +471,37 @@
                     aria-label="Бумага"
                   ></button>
                 </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <h2 data-i18n="settings.font">Шрифт интерфейса</h2>
+              <div
+                class="font-picker"
+                role="radiogroup"
+                data-i18n-aria-label="settings.font"
+                aria-label="Шрифт интерфейса"
+              >
+                <label data-font="mono">
+                  <input type="radio" name="ui-font" value="mono" checked />
+                  <span data-i18n="settings.fontMono">Моно</span>
+                </label>
+                <label data-font="google">
+                  <input type="radio" name="ui-font" value="google" />
+                  <span>Google Sans</span>
+                </label>
+                <label data-font="roboto">
+                  <input type="radio" name="ui-font" value="roboto" />
+                  <span>Roboto</span>
+                </label>
+                <label data-font="system">
+                  <input type="radio" name="ui-font" value="system" />
+                  <span data-i18n="settings.fontSystem">Системный</span>
+                </label>
+                <label data-font="serif">
+                  <input type="radio" name="ui-font" value="serif" />
+                  <span data-i18n="settings.fontSerif">С засечками</span>
+                </label>
               </div>
             </div>
 
@@ -1150,7 +1183,7 @@
     <script src="/home.js?v=26"></script>
     <script src="/sound.js?v=2"></script>
     <script src="/wave.js?v=2"></script>
-    <script src="/app.js?v=26"></script>
+    <script src="/app.js?v=27"></script>
     <script src="/mobile.js?v=1.6.0"></script>
   </body>
 </html>

@@ -165,6 +165,10 @@ const MESSAGES = {
     "settings.crossfadeSeconds": "{seconds} с",
     "settings.language": "Язык",
     "settings.theme": "Цветовая тема",
+    "settings.font": "Шрифт интерфейса",
+    "settings.fontMono": "Моно",
+    "settings.fontSystem": "Системный",
+    "settings.fontSerif": "С засечками",
     "settings.folder": "Папка для скачивания",
     "settings.folderHint": "Новые треки сохраняются сюда: Артист/Альбом/…",
     "settings.folderCurrent": "Сейчас:",
@@ -410,6 +414,10 @@ const MESSAGES = {
     "settings.crossfadeSeconds": "{seconds} s",
     "settings.language": "Language",
     "settings.theme": "Color theme",
+    "settings.font": "Interface font",
+    "settings.fontMono": "Mono",
+    "settings.fontSystem": "System",
+    "settings.fontSerif": "Serif",
     "settings.folder": "Download folder",
     "settings.folderHint": "New tracks are saved here: Artist/Album/…",
     "settings.folderCurrent": "Current:",
@@ -526,13 +534,16 @@ const SIZE_UNITS = {
 
 /** Порядок совпадает с точками в переключателе темы. */
 const THEMES = ["phosphor", "midnight", "graphite", "ultraviolet", "paper"];
+const FONTS = ["mono", "google", "roboto", "system", "serif"];
 
 // ?theme=paper — посмотреть схему по ссылке, не меняя сохранённый выбор.
 const requestedTheme = new URLSearchParams(window.location.search).get("theme");
 const storedTheme = localStorage.getItem("melodown.theme");
+const storedFont = localStorage.getItem("melodown.font");
 
 const state = {
   lang: localStorage.getItem("melodown.lang") === "en" ? "en" : "ru",
+  font: FONTS.includes(storedFont) ? storedFont : "mono",
   theme: THEMES.includes(requestedTheme)
     ? requestedTheme
     : THEMES.includes(storedTheme)
@@ -633,6 +644,7 @@ function applyLanguage() {
   applyStaticTranslations();
   if (state.view === "settings") music.settings();
   applyTheme();
+  applyFont();
 
   for (const button of document.querySelectorAll("[data-lang-choice]")) {
     button.classList.toggle("active", button.dataset.langChoice === state.lang);
@@ -696,6 +708,20 @@ function setTheme(theme) {
   state.theme = theme;
   localStorage.setItem("melodown.theme", theme);
   applyTheme();
+}
+
+function applyFont() {
+  document.documentElement.dataset.font = state.font;
+  for (const input of document.querySelectorAll('input[name="ui-font"]')) {
+    input.checked = input.value === state.font;
+  }
+}
+
+function setFont(font) {
+  if (!FONTS.includes(font)) return;
+  state.font = font;
+  localStorage.setItem("melodown.font", font);
+  applyFont();
 }
 
 function setNowPlaceholders() {
@@ -4632,6 +4658,11 @@ function bindEvents() {
       next.focus();
       setTheme(next.dataset.themeChoice);
     });
+  });
+
+  document.addEventListener("change", (event) => {
+    const input = event.target.closest('input[name="ui-font"]');
+    if (input) setFont(input.value);
   });
 
   $("#update-badge").addEventListener("click", activateUpdate);
