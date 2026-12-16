@@ -282,10 +282,6 @@ html.mobile .fs-mobile-close {
   color: var(--text);
 }
 
-html.mobile #fs-sound {
-  margin-bottom: 4px;
-}
-
 html.mobile #fs-queue {
   top: calc(env(safe-area-inset-top) + 12px);
   right: 12px;

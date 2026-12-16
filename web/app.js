@@ -4767,12 +4767,6 @@ function bindEvents() {
   $("#dislike").addEventListener("click", () => rateCurrentTrack(-1));
   $("#fs-like").addEventListener("click", () => rateCurrentTrack(1));
   $("#fs-dislike").addEventListener("click", () => rateCurrentTrack(-1));
-  $("#fs-sound").addEventListener("click", () => {
-    const track = currentTrack();
-    if (!track) return;
-    if (soundWave.active) soundWave.toggle();
-    else soundWave.fromTrack(track);
-  });
   $("#lyrics-toggle").addEventListener("click", toggleLyricsFromBar);
 
   $("#queue-toggle").addEventListener("click", () => setQueueOpen(!state.queueOpen));
