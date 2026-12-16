@@ -1703,8 +1703,13 @@ function paintArtistAvatar(avatar, url) {
   avatar.append(img);
 }
 
+function playerArtistLinksAvailable() {
+  return location.hostname === "127.0.0.1" && typeof music.lookupArtist === "function" &&
+    typeof music.openArtistByName === "function";
+}
+
 function requestArtistInfo(name) {
-  if (!music.enabled || typeof music.lookupArtist !== "function") return Promise.resolve(null);
+  if (!playerArtistLinksAvailable()) return Promise.resolve(null);
   const key = artistCacheKey(name);
   if (artistInfoCache.has(key)) return Promise.resolve(artistInfoCache.get(key));
   return Promise.resolve()
@@ -1718,7 +1723,7 @@ function requestArtistInfo(name) {
 }
 
 async function openArtistFromPlayer(name, browse) {
-  if (!name || !music.enabled) return;
+  if (!name || !playerArtistLinksAvailable()) return;
   try {
     let target = browse || "";
     if (!target) {
@@ -1738,7 +1743,7 @@ function renderNowArtist(track) {
   node.removeAttribute("title");
   const names = splitArtistNames(track?.artist);
   if (!names.length) return;
-  const interactive = music.enabled && typeof music.openArtistByName === "function";
+  const interactive = playerArtistLinksAvailable();
   if (!interactive) {
     node.textContent = names.join(", ");
     node.title = track?.artist || "";
@@ -1769,7 +1774,7 @@ function renderFullscreenArtists(track) {
     if (track?.artist) node.textContent = track.artist;
     return;
   }
-  const interactive = music.enabled && typeof music.openArtistByName === "function";
+  const interactive = playerArtistLinksAvailable();
   for (const name of names) {
     const chip = document.createElement(interactive ? "button" : "span");
     if (interactive) {
