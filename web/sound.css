@@ -1,59 +1,37 @@
 /* =========================================================
-   SoundTube — персональная волна.
-   Загружается после home.css: правила кнопок героя сужены
-   до .sw-control, чтобы не задевать .hero-refresh.
+   SoundTube — «Мой звук» на главной.
+   Дизайн карточки и переключателя режимов перенесён из Android-приложения.
    ========================================================= */
 
 #home .sound-hero.sw-hero {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 236px;
+  display: block;
+  min-height: 0;
   margin: 0 0 26px;
-  padding: clamp(20px, 2.6vw, 28px);
-  border-radius: 18px;
-  color: #fff;
-  font: 400 12.5px/1.45 var(--font-ui);
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
   letter-spacing: 0;
   text-align: left;
-  overflow: hidden;
-  isolation: isolate;
-  background:
-    radial-gradient(ellipse 25% 130% at 80% 105%, #ff9f9f, transparent),
-    radial-gradient(ellipse 40% 130% at 95% 10%, #8c59ff, transparent),
-    radial-gradient(ellipse 40% 80% at 45% 98%, #4736a6, transparent),
-    #231943;
+  overflow: visible;
+  isolation: auto;
 }
 
 #home .sound-hero.sw-hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(65% 120% at 100% 0%, rgba(255, 255, 255, 0.1), transparent 60%),
-    linear-gradient(180deg, rgba(15, 8, 38, 0.08), rgba(15, 8, 38, 0.34));
-}
-
-:root[data-theme="paper"] #home .sound-hero.sw-hero::before {
-  background:
-    radial-gradient(65% 120% at 100% 0%, rgba(255, 255, 255, 0.14), transparent 60%),
-    linear-gradient(180deg, rgba(31, 17, 64, 0.08), rgba(31, 17, 64, 0.32));
+  display: none;
 }
 
 #home .sound-hero .sw {
   position: relative;
   z-index: 1;
   display: flex;
-  flex: 1;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
 }
 
-#home .sound-hero .sw[hidden],
 #home .sound-hero .sw [hidden] {
   display: none !important;
 }
@@ -65,165 +43,249 @@
   flex: none;
 }
 
-/* ---------- шапка героя ---------- */
+/* ---------- карточка-герой с волнами ---------- */
 
-#home .sound-hero .sw-head {
-  display: flex;
-  align-items: center;
-  min-height: 20px;
-  padding-right: 184px;
-}
-
-#home .sound-hero .sw-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  color: rgba(255, 255, 255, 0.86);
-}
-
-#home .sound-hero .sw-brand > svg {
-  width: 20px;
-  height: 20px;
-  opacity: 0.95;
-}
-
-#home .sound-hero .sw-eyebrow {
+#home .sound-hero .sw-card {
+  position: relative;
+  isolation: isolate;
   overflow: hidden;
-  color: inherit;
-  font: 600 10.5px/1.2 var(--font-ui);
-  letter-spacing: 0.16em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-#home .sound-hero .sw-eq {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 11px;
-  margin-left: 1px;
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-
-#home .sound-hero .sw-eq-bar {
-  display: block;
-  width: 2px;
-  height: 100%;
-  border-radius: 2px;
-  background: currentColor;
-  transform: scaleY(0.35);
-  transform-origin: 50% 100%;
-}
-
-#home .sound-hero .sw.is-live .sw-eq {
-  opacity: 0.9;
-}
-
-#home .sound-hero .sw.is-live .sw-eq-bar {
-  animation: sw-eq 0.9s ease-in-out infinite alternate;
-}
-
-#home .sound-hero .sw.is-live .sw-eq-bar:nth-child(1) { animation-delay: -0.2s; }
-#home .sound-hero .sw.is-live .sw-eq-bar:nth-child(2) { animation-delay: -0.75s; }
-#home .sound-hero .sw.is-live .sw-eq-bar:nth-child(3) { animation-delay: -0.4s; }
-#home .sound-hero .sw.is-live .sw-eq-bar:nth-child(4) { animation-delay: -0.6s; }
-
-@keyframes sw-eq {
-  from { transform: scaleY(0.3); }
-  to { transform: scaleY(1); }
-}
-
-/* ---------- активный трек и состояния ---------- */
-
-#home .sound-hero .sw-stage {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  max-width: 760px;
-  min-height: 78px;
+  justify-content: center;
+  gap: 20px;
+  width: 100%;
+  min-height: clamp(190px, 24vw, 250px);
+  padding: 28px;
+  border-radius: 20px;
+  background: #45465e;
+  color: #fff;
+  --tone: #9583ff;
+  --tone2: #69baff;
 }
 
-#home .sound-hero .sw-reason {
+/* Вращающийся свет виден только по узкому ободу вокруг «стекла». */
+#home .sound-hero .sw-card::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 125%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: conic-gradient(#565779, #323452 11%, #96b9ff 17%, white 21%, #7683ab 26%,
+    #272939 40%, #434661 57%, #d1a1ff 67%, white 71%, #7987dc 78%, #565779);
+  z-index: -2;
+}
+
+#home .sound-hero .sw-art {
+  position: absolute;
+  inset: 1.5px;
+  border-radius: 19px;
+  overflow: hidden;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 96% 12%, color-mix(in srgb, var(--tone2) 18%, transparent), transparent 53%),
+    radial-gradient(ellipse at 68% 115%, color-mix(in srgb, var(--tone) 21%, transparent), transparent 56%),
+    linear-gradient(154deg, #484a62 -8%, #282938 32%, #131522 70%, #32354d);
+  box-shadow: inset 0 1px 5px #ffffff18;
+}
+
+#home .sound-hero .sw-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 30%, #e0e5ff19, transparent 68%);
+  transform: translateX(-100%);
+}
+
+#home .sound-hero .sw-art svg {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 67%;
+  height: 100%;
+  stroke-width: 0.8;
+  stroke: url(#sw-moon-light);
+  filter: drop-shadow(0 0 6px #9caaff88);
+}
+
+#home .sound-hero .sw-art g {
+  transform-origin: 70% 50%;
+  transition: opacity 0.6s ease;
+  opacity: 0.7;
+}
+
+#home .sound-hero .sw.is-live .sw-art g {
+  opacity: 1;
+}
+
+#home .sound-hero .sw-heading {
+  margin: 0;
+  color: #fff;
+  font: 700 clamp(28px, 3.8vw, 42px) / 1.1 var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+#home .sound-hero .sw-primary-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+/* Кнопка запуска: только текст (без треугольника и двух палочек). */
+#home .sound-hero .sw-control.sw-play {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 4px 10px 4px 7px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 24px;
+  background: #fff;
+  color: #14131a;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+#home .sound-hero .sw-control.sw-play:not(:disabled):hover {
+  background: #f1f0ff;
+  transform: translateY(-1px);
+}
+
+#home .sound-hero .sw-control.sw-play:not(:disabled):active {
+  background: #e4e6ff;
+  transform: scale(0.95);
+}
+
+#home .sound-hero .sw-control.sw-play:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+#home .sound-hero .sw-control.sw-play.is-loading:disabled {
+  cursor: progress;
+}
+
+#home .sound-hero .sw-play-spinner {
+  width: 15px;
+  height: 15px;
+  border-width: 2px;
+  color: currentColor;
+}
+
+/* Скрытые треки — ссылка в правом нижнем углу карточки. */
+#home .sound-hero .sw-control.sw-hidden-link {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
   border-radius: 999px;
-  background: rgba(18, 9, 44, 0.24);
-  color: rgba(255, 255, 255, 0.86);
-  font: 600 10.5px/1.25 var(--font-ui);
-  letter-spacing: 0.01em;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-#home .sound-hero .sw-reason > svg {
-  width: 13px;
-  height: 13px;
-  color: #ffd9c9;
+#home .sound-hero .sw-control.sw-hidden-link > svg {
+  width: 15px;
+  height: 15px;
 }
 
-#home .sound-hero .sw-reason-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#home .sound-hero .sw-track {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-#home .sound-hero .sw-title {
-  display: -webkit-box;
-  max-width: 100%;
-  margin: 0;
-  overflow: hidden;
+#home .sound-hero .sw-control.sw-hidden-link:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  font: 700 clamp(24px, 3.15vw, 40px)/1.1 var(--font-display);
-  letter-spacing: -0.03em;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-  text-shadow: 0 2px 18px rgba(20, 9, 48, 0.22);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
-#home .sound-hero .sw-title.is-idle {
-  max-width: 620px;
-  color: rgba(255, 255, 255, 0.94);
-  font-size: clamp(21px, 2.6vw, 32px);
-  font-weight: 650;
-  line-height: 1.18;
-  letter-spacing: -0.025em;
+#home .sound-hero .hero-refresh {
+  z-index: 3;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(10, 8, 35, 0.38);
+  color: #fff;
+  font-size: 12px;
 }
 
-#home .sound-hero .sw-artist {
-  max-width: 100%;
-  margin: 0;
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.72);
-  font: 500 12.5px/1.4 var(--font-ui);
-  letter-spacing: 0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+#home .sound-hero .hero-refresh:hover {
+  background: rgba(10, 8, 35, 0.56);
 }
+
+/* ---------- переключатель режимов под карточкой ---------- */
+
+#home .sound-hero .sw-modes {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1.2fr;
+  gap: 2px;
+  width: 100%;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+#home .sound-hero .sw-control.sw-mode {
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+#home .sound-hero .sw-control.sw-mode:not(:disabled):hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+#home .sound-hero .sw-control.sw-mode[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+#home .sound-hero .sw-control.sw-mode:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ---------- состояния: загрузка / пусто / ошибка / офлайн ---------- */
 
 #home .sound-hero .sw-state {
   display: flex;
   align-items: flex-start;
   gap: 12px;
+  width: 100%;
   min-width: 0;
-  max-width: 620px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
 }
 
 #home .sound-hero .sw-state-icon {
@@ -232,10 +294,10 @@
   flex: 0 0 auto;
   width: 38px;
   height: 38px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--line);
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.11);
-  color: #fff;
+  background: var(--panel-2);
+  color: var(--accent);
 }
 
 #home .sound-hero .sw-state-icon > svg {
@@ -259,311 +321,41 @@
 
 #home .sound-hero .sw-state-title {
   margin: 0;
-  color: #fff;
-  font: 650 clamp(17px, 1.9vw, 21px)/1.25 var(--font-display);
-  letter-spacing: -0.015em;
+  color: var(--text);
+  font: 650 clamp(15px, 1.7vw, 18px) / 1.25 var(--font-display);
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
 #home .sound-hero .sw-state-text {
   max-width: 460px;
   margin: 0;
-  color: rgba(255, 255, 255, 0.72);
-  font: 400 12px/1.5 var(--font-ui);
+  color: var(--dim);
+  font: 400 12px / 1.5 var(--font-ui);
   overflow-wrap: anywhere;
 }
 
-/* ---------- кнопки героя (перекрывают общие правила home.css) ---------- */
-
-#home .sound-hero .sw-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  min-width: 0;
-}
-
-#home .sound-hero .sw-primary-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  min-width: 0;
-}
-
-#home .sound-hero .sw-control {
-  position: static;
-  inset: auto;
+#home .sound-hero .sw-control.sw-state-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  width: auto;
-  height: auto;
-  min-height: 36px;
-  padding: 0 13px;
-  margin: 0;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 999px;
-  background: rgba(20, 10, 48, 0.32);
-  color: #fff;
-  font: 600 12px/1.2 var(--font-ui);
-  letter-spacing: 0;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: none;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  transition:
-    background 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease,
-    opacity 0.16s ease,
-    transform 0.16s ease,
-    box-shadow 0.16s ease;
-}
-
-#home .sound-hero .sw-control > svg {
-  width: 15px;
-  height: 15px;
-}
-
-#home .sound-hero .sw-control:not(:disabled):hover {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: rgba(20, 10, 48, 0.48);
-}
-
-#home .sound-hero .sw-control:not(:disabled):active {
-  transform: translateY(1px);
-}
-
-#home .sound-hero .sw-control:disabled,
-#home .sound-hero .sw-control:disabled:hover {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(20, 10, 48, 0.32);
-  color: #fff;
-  opacity: 0.48;
-  cursor: not-allowed;
-  transform: none;
-}
-
-#home .sound-hero .sw-control:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(20, 10, 48, 0.55);
-}
-
-#home .sound-hero .sw-control.sw-play {
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 18px 0 15px;
-  border-color: transparent;
-  background: #fff;
-  color: #231943;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.005em;
-  box-shadow: 0 8px 24px rgba(13, 6, 38, 0.26);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-#home .sound-hero .sw-control.sw-play:not(:disabled):hover {
-  border-color: transparent;
-  background: #fff;
-  color: #231943;
-  box-shadow: 0 10px 28px rgba(13, 6, 38, 0.34);
-  transform: translateY(-1px);
-}
-
-#home .sound-hero .sw-control.sw-play:not(:disabled):active {
-  transform: translateY(0);
-}
-
-#home .sound-hero .sw-control.sw-play:disabled,
-#home .sound-hero .sw-control.sw-play:disabled:hover {
-  border-color: transparent;
-  background: #fff;
-  color: #231943;
-  opacity: 0.72;
-  cursor: not-allowed;
-  transform: none;
-}
-
-#home .sound-hero .sw-control.sw-play.is-loading:disabled,
-#home .sound-hero .sw-control.sw-play.is-loading:disabled:hover {
-  cursor: progress;
-}
-
-#home .sound-hero .sw-play-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 18px;
-  height: 18px;
-}
-
-#home .sound-hero .sw-play-glyph svg {
-  width: 17px;
-  height: 17px;
-}
-
-#home .sound-hero .sw-i-play {
-  fill: currentColor;
-  stroke: currentColor;
-  stroke-width: 1.4;
-}
-
-#home .sound-hero .sw-play-spinner {
-  width: 15px;
-  height: 15px;
-}
-
-#home .sound-hero .sw-modes {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: rgba(16, 8, 40, 0.3);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
-
-#home .sound-hero .sw-control.sw-mode {
-  min-height: 34px;
-  padding: 0 13px;
-  border-color: transparent;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.74);
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-#home .sound-hero .sw-control.sw-mode:not(:disabled):hover {
-  border-color: transparent;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-}
-
-#home .sound-hero .sw-control.sw-mode[aria-pressed="true"] {
-  border-color: transparent;
-  background: rgba(255, 255, 255, 0.95);
-  color: #231943;
-  box-shadow: 0 3px 10px rgba(12, 5, 35, 0.2);
-}
-
-#home .sound-hero .sw-control.sw-mode[aria-pressed="true"]:not(:disabled):hover {
-  background: #fff;
-  color: #231943;
-}
-
-#home .sound-hero .sw-control.sw-mode:disabled,
-#home .sound-hero .sw-control.sw-mode:disabled:hover {
-  border-color: transparent;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.74);
-}
-
-#home .sound-hero .sw-control.sw-mode[aria-pressed="true"]:disabled,
-#home .sound-hero .sw-control.sw-mode[aria-pressed="true"]:disabled:hover {
-  background: rgba(255, 255, 255, 0.95);
-  color: #231943;
-}
-
-#home .sound-hero .sw-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-#home .sound-hero .sw-rate {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-#home .sound-hero .sw-control.sw-rate-btn {
-  min-height: 34px;
-  padding: 0 12px 0 10px;
-  background: rgba(20, 10, 48, 0.26);
-  color: rgba(255, 255, 255, 0.86);
-  font-size: 11.5px;
-}
-
-#home .sound-hero .sw-control.sw-rate-btn > svg {
-  width: 14px;
-  height: 14px;
-  opacity: 0.9;
-}
-
-#home .sound-hero .sw-control.sw-rate-btn[aria-pressed="true"] {
-  border-color: transparent;
-  background: #fff;
-  color: #231943;
-  box-shadow: 0 4px 14px rgba(12, 5, 35, 0.18);
-}
-
-#home .sound-hero .sw-control.sw-rate-btn[aria-pressed="true"]:not(:disabled):hover {
-  border-color: transparent;
-  background: #fff;
-  color: #231943;
-}
-
-#home .sound-hero .sw-control.sw-hidden-link {
-  margin-left: auto;
-  min-height: 34px;
-  padding: 0 12px 0 10px;
-  border-color: transparent;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 11.5px;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-#home .sound-hero .sw-control.sw-hidden-link > svg {
-  width: 15px;
-  height: 15px;
-}
-
-#home .sound-hero .sw-control.sw-hidden-link:not(:disabled):hover {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-}
-
-#home .sound-hero .sw-control.sw-state-action {
   min-height: 34px;
   margin-top: 5px;
   padding: 0 14px 0 11px;
-  border-color: transparent;
+  border: 0;
+  border-radius: 999px;
   background: #fff;
-  color: #231943;
+  color: #14131a;
+  font-family: var(--font-ui);
   font-size: 12px;
   font-weight: 700;
-  box-shadow: 0 6px 18px rgba(12, 5, 35, 0.2);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
 }
 
 #home .sound-hero .sw-control.sw-state-action:not(:disabled):hover {
-  border-color: transparent;
-  background: #fff;
-  color: #231943;
+  background: #f1f0ff;
   transform: translateY(-1px);
 }
 
@@ -579,6 +371,47 @@
 #home .sound-hero .sw-state-action-icon svg {
   width: 15px;
   height: 15px;
+}
+
+#home .sound-hero .sw-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- анимации волн (как в Android-приложении) ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  #home .sound-hero .sw-card::before {
+    animation: sw-moon-rim 14s linear infinite;
+  }
+
+  #home .sound-hero .sw-art::after {
+    animation: sw-moon-glint 9s ease-in-out infinite;
+  }
+
+  #home .sound-hero .sw.is-live .sw-art g {
+    animation: sw-moon-wave 3.2s ease-in-out infinite alternate;
+  }
+
+  #home .sound-hero .sw.is-live .sw-art g:last-child {
+    animation-direction: alternate-reverse;
+    animation-duration: 2.4s;
+  }
+
+  @keyframes sw-moon-rim {
+    to { transform: translate(-50%, -50%) rotate(1turn); }
+  }
+
+  @keyframes sw-moon-glint {
+    0%, 40% { transform: translateX(-100%); }
+    85%, 100% { transform: translateX(100%); }
+  }
+
+  @keyframes sw-moon-wave {
+    0%, 100% { transform: none; }
+    45% { transform: translateY(-5%) rotate(7deg) scaleY(1.12); }
+    80% { transform: translateY(3%) rotate(-4deg) scaleY(0.8); }
+  }
 }
 
 /* ---------- индикатор загрузки ---------- */
@@ -601,142 +434,98 @@
 /* ---------- адаптивность ---------- */
 
 @media (max-width: 920px) {
-  #home .sound-hero .sw-head {
-    padding-right: 46px;
+  #home .sound-hero .hero-refresh {
+    font-size: 0;
+    gap: 0;
+    padding: 0 9px;
   }
 }
 
 @media (max-width: 640px) {
-  #home .sound-hero.sw-hero {
-    min-height: 226px;
-    padding: 20px 18px;
+  #home .sound-hero .sw-card {
+    min-height: 190px;
+    padding: 22px 20px;
+    border-radius: 18px;
+  }
+
+  #home .sound-hero .sw-art {
+    border-radius: 17px;
+  }
+
+  #home .sound-hero .sw-art svg {
+    width: 80%;
+  }
+
+  #home .sound-hero .sw-heading {
+    font-size: 30px;
   }
 }
 
 @media (max-width: 520px) {
   #home .sound-hero.sw-hero {
-    min-height: 0;
     margin-bottom: 20px;
-    padding: 18px 16px;
-    border-radius: 16px;
   }
 
   #home .sound-hero .sw {
+    gap: 10px;
+  }
+
+  #home .sound-hero .sw-card {
+    min-height: 180px;
+    padding: 20px 18px;
     gap: 16px;
+    border-radius: 16px;
   }
 
-  #home .sound-hero .sw-head {
-    min-height: 18px;
-    padding-right: 40px;
+  #home .sound-hero .sw-art {
+    border-radius: 15px;
   }
 
-  #home .sound-hero .sw-brand {
-    gap: 7px;
+  #home .sound-hero .sw-art svg {
+    width: 92%;
+    opacity: 0.75;
   }
 
-  #home .sound-hero .sw-brand > svg {
-    width: 18px;
-    height: 18px;
+  #home .sound-hero .sw-heading {
+    font-size: clamp(26px, 8vw, 32px);
   }
 
-  #home .sound-hero .sw-eyebrow {
-    font-size: 9.5px;
-    letter-spacing: 0.13em;
+  #home .sound-hero .sw-control.sw-play {
+    height: 42px;
+    min-height: 42px;
+    padding: 0 18px;
+    font-size: 13px;
   }
 
-  #home .sound-hero .sw-stage {
-    min-height: 72px;
-    gap: 7px;
+  #home .sound-hero .sw-control.sw-hidden-link {
+    right: 10px;
+    bottom: 8px;
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
   }
 
-  #home .sound-hero .sw-title {
-    font-size: clamp(22px, 6.6vw, 30px);
+  #home .sound-hero .sw-modes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  #home .sound-hero .sw-title.is-idle {
-    font-size: clamp(20px, 5.8vw, 26px);
+  #home .sound-hero .sw-control.sw-mode {
+    min-height: 40px;
+    padding: 4px 5px;
+    font-size: 10.5px;
+    line-height: 1.2;
+    white-space: normal;
   }
 
   #home .sound-hero .sw-state {
     gap: 10px;
+    padding: 14px;
   }
 
   #home .sound-hero .sw-state-icon {
     width: 34px;
     height: 34px;
     border-radius: 10px;
-  }
-
-  #home .sound-hero .sw-primary-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  #home .sound-hero .sw-control.sw-play {
-    width: 100%;
-    min-height: 44px;
-    padding: 0 16px;
-    font-size: 13px;
-  }
-
-  #home .sound-hero .sw-modes {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2px;
-    width: 100%;
-  }
-
-  #home .sound-hero .sw-control.sw-mode {
-    min-height: 36px;
-    padding: 4px 6px;
-    font-size: 10.5px;
-    line-height: 1.2;
-    text-align: center;
-    white-space: normal;
-  }
-
-  #home .sound-hero .sw-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
-  }
-
-  #home .sound-hero .sw-rate {
-    display: contents;
-  }
-
-  #home .sound-hero .sw-control.sw-rate-btn {
-    width: 100%;
-    min-height: 38px;
-    gap: 6px;
-    padding: 0 10px;
-    font-size: 11px;
-  }
-
-  #home .sound-hero .sw-control.sw-hidden-link {
-    grid-column: 1 / -1;
-    width: 100%;
-    min-height: 36px;
-    margin-left: 0;
-  }
-}
-
-@media (max-width: 380px) {
-  #home .sound-hero .sw-control.sw-mode {
-    padding: 4px;
-    font-size: 10px;
-  }
-
-  #home .sound-hero .sw-control.sw-rate-btn {
-    gap: 4px;
-    padding: 0 7px;
-    font-size: 10px;
-  }
-
-  #home .sound-hero .sw-control.sw-rate-btn > svg {
-    width: 13px;
-    height: 13px;
   }
 }
 

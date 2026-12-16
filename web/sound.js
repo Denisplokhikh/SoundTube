@@ -11,6 +11,7 @@ const soundUI = (() => {
 
   const TEXTS = {
     region: ["Персональная волна", "Personal wave"],
+    title: ["Мой звук", "My Sound"],
     brand: ["Персональная волна", "Personal wave"],
     modesLabel: ["Режим рекомендаций", "Recommendation mode"],
     modeFamiliar: ["Больше знакомого", "More familiar"],
@@ -237,61 +238,50 @@ const soundUI = (() => {
 
   /* ---------- построение разметки ---------- */
 
+  function moonArt() {
+    const ribbon = (reverse) => Array.from({ length: 22 }, (_, i) => {
+      const u = i / 21;
+      const d = reverse
+        ? `M-30 130 C70 ${220 - u * 72} 112 ${-75 + u * 165} 190 ${95 + u * 28} S285 ${204 - u * 147} 340 30`
+        : `M-30 90 C85 ${52 + u * 154} 135 ${240 - u * 122} 195 ${77 + u * 33} S280 ${53 + u * 160} 340 140`;
+      return `<path d="${d}" opacity="${(0.28 + 0.54 * u).toFixed(3)}"/>`;
+    }).join("");
+    return `<svg viewBox="0 0 260 200" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="sw-moon-light" gradientUnits="userSpaceOnUse" x1="0" x2="260">
+        <stop stop-color="#acaaff" stop-opacity="0"/><stop offset=".38" stop-color="#d0a6ff"/>
+        <stop offset=".72" stop-color="#e6f4ff"/><stop offset="1" stop-color="#8fbbff"/>
+      </linearGradient></defs>
+      <g>${ribbon(false)}</g><g>${ribbon(true)}</g>
+    </svg>`;
+  }
+
   function build() {
     const root = el("div", "sw");
     root.setAttribute("role", "region");
 
-    const head = el("div", "sw-head");
-    const brand = el("div", "sw-brand");
-    const eyebrow = el("span", "sw-eyebrow");
-    const eq = el("span", "sw-eq");
-    eq.setAttribute("aria-hidden", "true");
-    for (let i = 0; i < 4; i += 1) eq.append(el("span", "sw-eq-bar"));
-    brand.append(makeIcon("wave"), eyebrow, eq);
-    head.append(brand);
+    const card = el("div", "sw-card");
+    const art = el("div", "sw-art");
+    art.setAttribute("aria-hidden", "true");
+    art.innerHTML = moonArt();
 
-    const stage = el("div", "sw-stage");
-    stage.setAttribute("aria-live", "polite");
+    const heading = el("h1", "sw-heading");
 
-    const reason = el("div", "sw-reason");
-    const reasonText = el("span", "sw-reason-text");
-    reason.append(makeIcon("sparkle"), reasonText);
-
-    const trackWrap = el("div", "sw-track");
-    const title = el("h2", "sw-title");
-    const artist = el("p", "sw-artist");
-    trackWrap.append(title, artist);
-
-    const stateBox = el("div", "sw-state");
-    const stateIcon = el("span", "sw-state-icon");
-    stateIcon.setAttribute("aria-hidden", "true");
-    const stateCopy = el("div", "sw-state-copy");
-    const stateTitle = el("p", "sw-state-title");
-    const stateText = el("p", "sw-state-text");
-    const stateAction = el("button", "sw-control sw-state-action");
-    stateAction.type = "button";
-    const stateActionIcon = el("span", "sw-state-action-icon");
-    stateActionIcon.setAttribute("aria-hidden", "true");
-    const stateActionLabel = el("span", "sw-state-action-label");
-    stateAction.append(stateActionIcon, stateActionLabel);
-    stateCopy.append(stateTitle, stateText, stateAction);
-    stateBox.append(stateIcon, stateCopy);
-
-    stage.append(reason, trackWrap, stateBox);
-
-    const controls = el("div", "sw-controls");
     const primaryRow = el("div", "sw-primary-row");
-
     const playBtn = el("button", "sw-control sw-play");
     playBtn.type = "button";
-    const playGlyph = el("span", "sw-play-glyph");
-    const playIcon = makeIcon("play", "sw-i-play");
-    const pauseIcon = makeIcon("pause", "sw-i-pause");
     const playSpinner = el("span", "sw-spinner sw-play-spinner");
     playSpinner.setAttribute("aria-hidden", "true");
-    playGlyph.append(playIcon, pauseIcon, playSpinner);
     const playLabel = el("span", "sw-play-label");
-    playBtn.append(playGlyph, playLabel);
+    playBtn.append(playSpinner, playLabel);
+    primaryRow.append(playBtn);
+
+    const hiddenBtn = el("button", "sw-control sw-hidden-link");
+    hiddenBtn.type = "button";
+    hiddenBtn.setAttribute("aria-haspopup", "dialog");
+    const hiddenLabel = el("span", "sw-hidden-label");
+    hiddenBtn.append(makeIcon("eyeOff"), hiddenLabel);
+
+    card.append(art, heading, primaryRow, hiddenBtn);
 
     const modes = el("div", "sw-modes");
     modes.setAttribute("role", "group");
@@ -311,32 +301,22 @@ const soundUI = (() => {
       modes.append(btn);
     }
 
-    primaryRow.append(playBtn, modes);
+    const stateBox = el("div", "sw-state");
+    const stateIcon = el("span", "sw-state-icon");
+    stateIcon.setAttribute("aria-hidden", "true");
+    const stateCopy = el("div", "sw-state-copy");
+    const stateTitle = el("p", "sw-state-title");
+    const stateText = el("p", "sw-state-text");
+    const stateAction = el("button", "sw-control sw-state-action");
+    stateAction.type = "button";
+    const stateActionIcon = el("span", "sw-state-action-icon");
+    stateActionIcon.setAttribute("aria-hidden", "true");
+    const stateActionLabel = el("span", "sw-state-action-label");
+    stateAction.append(stateActionIcon, stateActionLabel);
+    stateCopy.append(stateTitle, stateText, stateAction);
+    stateBox.append(stateIcon, stateCopy);
 
-    const actions = el("div", "sw-actions");
-    const rateGroup = el("div", "sw-rate");
-
-    const likeBtn = el("button", "sw-control sw-rate-btn sw-like");
-    likeBtn.type = "button";
-    const likeLabel = el("span", "sw-rate-label");
-    likeBtn.append(makeIcon("heartPlus"), likeLabel);
-
-    const dislikeBtn = el("button", "sw-control sw-rate-btn sw-dislike");
-    dislikeBtn.type = "button";
-    const dislikeLabel = el("span", "sw-rate-label");
-    dislikeBtn.append(makeIcon("ban"), dislikeLabel);
-
-    rateGroup.append(likeBtn, dislikeBtn);
-
-    const hiddenBtn = el("button", "sw-control sw-hidden-link");
-    hiddenBtn.type = "button";
-    hiddenBtn.setAttribute("aria-haspopup", "dialog");
-    const hiddenLabel = el("span", "sw-hidden-label");
-    hiddenBtn.append(makeIcon("eyeOff"), hiddenLabel);
-
-    actions.append(rateGroup, hiddenBtn);
-    controls.append(primaryRow, actions);
-    root.append(head, stage, controls);
+    root.append(card, modes, stateBox);
 
     playBtn.addEventListener("click", () => {
       if (playBtn.disabled) return;
@@ -348,33 +328,18 @@ const soundUI = (() => {
       else if (stageKind === "error") invokeWave(() => soundWave.toggle());
     });
 
-    likeBtn.addEventListener("click", () => {
-      if (likeBtn.disabled) return;
-      const track = currentTrack();
-      if (!track) return;
-      invokeWave(() => soundWave.rate(track.rating === 1 ? 0 : 1));
-    });
-
-    dislikeBtn.addEventListener("click", () => {
-      if (dislikeBtn.disabled) return;
-      const track = currentTrack();
-      if (!track) return;
-      invokeWave(() => soundWave.rate(-1));
-    });
-
     hiddenBtn.addEventListener("click", () => openHiddenDialog(hiddenBtn));
 
     return {
       root,
       els: {
-        eyebrow,
-        eq,
-        stage,
-        reason,
-        reasonText,
-        trackWrap,
-        title,
-        artist,
+        card,
+        heading,
+        playBtn,
+        playSpinner,
+        playLabel,
+        modes,
+        modeBtns,
         stateBox,
         stateIcon,
         stateTitle,
@@ -382,19 +347,6 @@ const soundUI = (() => {
         stateAction,
         stateActionIcon,
         stateActionLabel,
-        playBtn,
-        playGlyph,
-        playIcon,
-        pauseIcon,
-        playSpinner,
-        playLabel,
-        modes,
-        modeBtns,
-        rateGroup,
-        likeBtn,
-        likeLabel,
-        dislikeBtn,
-        dislikeLabel,
         hiddenBtn,
         hiddenLabel,
       },
@@ -683,9 +635,9 @@ const soundUI = (() => {
     rootEl.setAttribute("aria-busy", loading ? "true" : "false");
     rootEl.setAttribute("aria-label", txt("region"));
     rootEl.classList.toggle("is-active", active);
-    rootEl.classList.toggle("is-live", active && playing && stage === "track");
+    rootEl.classList.toggle("is-live", active && playing);
 
-    setText(els.eyebrow, txt("brand"));
+    setText(els.heading, txt("title"));
     setText(els.hiddenLabel, txt("hidden"));
     els.modes.setAttribute("aria-label", txt("modesLabel"));
 
@@ -699,8 +651,6 @@ const soundUI = (() => {
 
     const playKey = !active ? "listen" : playing ? "pause" : "resume";
     setText(els.playLabel, txt(playKey));
-    setHidden(els.playIcon, loading || !(active && playing));
-    setHidden(els.pauseIcon, loading || !(active && playing));
     setHidden(els.playSpinner, !loading);
     setDisabled(
       els.playBtn,
@@ -710,11 +660,7 @@ const soundUI = (() => {
 
     const showState = stage !== "track" && stage !== "idle";
     setHidden(els.stateBox, !showState);
-
     if (showState) {
-      setHidden(els.reason, true);
-      setHidden(els.trackWrap, true);
-
       if (stage === "loading") {
         setGlyph(els.stateIcon, "spinner");
         setText(els.stateTitle, txt("loading"));
@@ -739,44 +685,7 @@ const soundUI = (() => {
         setHidden(els.stateText, false);
         setStateAction("", "", false);
       }
-    } else {
-      setHidden(els.stateBox, true);
-
-      if (stage === "idle") {
-        setHidden(els.reason, true);
-        setHidden(els.trackWrap, false);
-        els.title.classList.add("is-idle");
-        setText(els.title, txt("idle"));
-        setHidden(els.artist, true);
-        setText(els.artist, "");
-      } else {
-        els.title.classList.remove("is-idle");
-        setHidden(els.trackWrap, false);
-        const titleValue = track.title || track.artist || "";
-        const artistValue = track.title ? track.artist || "" : "";
-        setText(els.title, titleValue);
-        setText(els.artist, artistValue);
-        setHidden(els.artist, !artistValue);
-        const reasonPair =
-          track.reason && Object.prototype.hasOwnProperty.call(REASONS, track.reason)
-            ? REASONS[track.reason]
-            : null;
-        if (reasonPair) {
-          setText(els.reasonText, phrase(reasonPair));
-          setHidden(els.reason, false);
-        } else {
-          setHidden(els.reason, true);
-          setText(els.reasonText, "");
-        }
-      }
     }
-
-    const rating = hasTrack ? track.rating : 0;
-    setHidden(els.rateGroup, !hasTrack);
-    setDisabled(els.likeBtn, loading || !hasTrack);
-    setDisabled(els.dislikeBtn, loading || !hasTrack);
-    setPressed(els.likeBtn, rating === 1);
-    setPressed(els.dislikeBtn, rating === -1);
 
     if (dialogState) syncDialogLanguage(dialogState);
   }
