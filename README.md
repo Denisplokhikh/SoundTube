@@ -72,14 +72,9 @@ The Android app uses the same interface as the desktop app, with background play
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/screenshots/android/my-sound.png" width="230" alt="SoundTube Android: My Sound mix with The Weeknd tracks" /><br /><sub><b>My Sound</b> — a mix tuned to your taste</sub></td>
-    <td align="center"><img src="docs/screenshots/android/player.png" width="230" alt="SoundTube Android: Blinding Lights by The Weeknd on the player" /><br /><sub><b>Player</b> — artwork, likes and playback controls</sub></td>
-    <td align="center"><img src="docs/screenshots/android/artist.png" width="230" alt="SoundTube Android: Daft Punk artist page with popular tracks" /><br /><sub><b>Artist</b> — popular tracks, albums and follows</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/screenshots/android/liked.png" width="230" alt="SoundTube Android: liked songs by The Weeknd, Dua Lipa and Coldplay" /><br /><sub><b>Liked songs</b> — saved with one tap, no download needed</sub></td>
-    <td align="center"><img src="docs/screenshots/android/album.png" width="230" alt="SoundTube Android: Discovery by Daft Punk album page" /><br /><sub><b>Album</b> — the whole track list, one tap to play</sub></td>
-    <td align="center"><img src="docs/screenshots/android/track-menu.png" width="230" alt="SoundTube Android: track menu for One More Time" /><br /><sub><b>Track menu</b> — mix, download, like or hide</sub></td>
+    <td align="center"><img src="docs/screenshots/android/my-sound.png" width="230" alt="SoundTube Android: My Sound home screen with Recently played and Made for you" /><br /><sub><b>My Sound</b> — personal mix, modes and fresh picks</sub></td>
+    <td align="center"><img src="docs/screenshots/android/player.png" width="230" alt="SoundTube Android: fullscreen player with Nothing Else Matters by Metallica" /><br /><sub><b>Player</b> — artwork, ratings and playback controls</sub></td>
+    <td align="center"><img src="docs/screenshots/android/artist.png" width="230" alt="SoundTube Android: Metallica artist page with popular songs" /><br /><sub><b>Artist</b> — popular songs, subscribe and My Sound</sub></td>
   </tr>
 </table>
 
