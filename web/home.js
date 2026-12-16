@@ -76,12 +76,30 @@ const music = (() => {
     }
   }
 
-  function detail(title, items) {
-    if (!items.length) return showToast(tr("Нет треков","No tracks"));
-    switchView("home");
+  function detail(title, items, history = false) {
+    if (!items.length && !history) return showToast(tr("Нет треков","No tracks"));
+    switchView("home", {detail:true});
     const root = $("#home");
     root.replaceChildren();
-    button(root, tr("← Главная","← Home"), home);
+    const toolbar = document.createElement("div");
+    toolbar.className = "detail-toolbar";
+    root.append(toolbar);
+    button(toolbar, tr("← Главная","← Home"), home);
+    if (history) {
+      button(toolbar,tr("Очистить историю","Clear history"),async () => {
+        if (!confirm(tr("Очистить историю прослушиваний?","Clear listening history?"))) return;
+        await call("history","DELETE");
+        soundWave.clearHistory();
+        skips.clear();
+        localStorage.removeItem("soundtube.queries");
+        home();
+      });
+      if (!items.length) {
+        const empty = document.createElement("p");
+        empty.textContent = tr("История пока пуста","No listening history yet");
+        root.append(empty);
+      }
+    }
     row(root, title, items, true);
   }
 
@@ -100,7 +118,7 @@ const music = (() => {
 
   async function openArtist(browseId) {
     const token = ++artistRequest;
-    switchView("home");
+    switchView("home", {detail:true});
     const root = $("#home");
     const toolbar = document.createElement("div");
     toolbar.className = "artist-toolbar";
@@ -206,56 +224,66 @@ const music = (() => {
       const heading = document.createElement("h2");
       heading.textContent = tr("Популярные треки", "Top songs");
       section.append(heading);
-      const list = document.createElement("div");
-      list.className = "artist-track-list";
-      for (const track of songs) {
-        const item = document.createElement("div");
-        item.className = "artist-track";
-        const play = document.createElement("button");
-        play.type = "button";
-        play.className = "artist-track-play";
-        play.textContent = "▶";
-        play.title = tr("Слушать", "Play");
-        play.setAttribute("aria-label", tr("Слушать: ", "Play: ") + (track.title || ""));
-        play.onclick = () => {
+      const table = document.createElement("div");
+      table.className = "track-table";
+      const likedTitle = () => tr("Убрать из любимых", "Remove from liked");
+      const unlikedTitle = () => tr("Нравится", "Like");
+      const rows = songs.map((track, index) => {
+        const liked = Boolean(track.liked);
+        const label = liked ? likedTitle() : unlikedTitle();
+        const action = `<button type="button" class="row-action track-like${liked ? " is-liked" : ""}" aria-pressed="${liked}" title="${esc(label)}" aria-label="${esc(label)}">${liked ? "♥" : "♡"}</button>`;
+        return trackRowMarkup(track, index, {
+          attrs: `data-id="${esc(track.id)}"`,
+          duration: formatTime(track.duration),
+          artist: track.artist || info.name || "",
+          actions: action,
+        });
+      }).join("");
+      table.innerHTML = trackTableHead() + `<div class="${trackListClass()}">${rows}</div>`;
+      const items = [...table.querySelectorAll(".track-row")];
+      items.forEach((item, index) => {
+        const track = songs[index];
+        if (!track) return;
+        const start = () => {
           if (typeof playFromList === "function") playFromList(track.id, songs);
           else startTrack(track);
         };
-        const text = document.createElement("div");
-        text.className = "artist-track-text";
-        const title = document.createElement("div");
-        title.className = "artist-track-title";
-        title.textContent = track.title || "";
-        const artist = document.createElement("div");
-        artist.className = "artist-track-artist";
-        artist.textContent = track.artist || info.name || "";
-        text.append(title, artist);
-        const duration = document.createElement("span");
-        duration.className = "artist-track-duration";
-        duration.textContent = formatTime(track.duration);
-        const like = document.createElement("button");
-        like.type = "button";
-        like.className = "artist-like";
+        const like = item.querySelector(".track-like");
+        let liked = Boolean(track.liked);
         const syncLike = () => {
-          const liked = Boolean(track.liked);
           like.textContent = liked ? "♥" : "♡";
           like.classList.toggle("is-liked", liked);
           like.setAttribute("aria-pressed", String(liked));
-          like.title = liked ? tr("Убрать из любимых", "Remove from liked") : tr("Нравится", "Like");
+          like.title = liked ? likedTitle() : unlikedTitle();
           like.setAttribute("aria-label", like.title);
         };
         syncLike();
-        like.onclick = async () => {
-          const previous = Boolean(track.liked);
+        item.onclick = event => {
+          if (event.target.closest("button")) return;
+          start();
+        };
+        item.onkeydown = event => {
+          if (event.target !== item || !isActivationKey(event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          start();
+        };
+        like.onclick = async event => {
+          event.stopPropagation();
+          if (like.disabled) return;
+          const previous = liked;
           const next = !previous;
+          liked = next;
           track.liked = next;
           syncLike();
           like.disabled = true;
           try {
             const result = await setTrackLiked(track.source_id, next);
-            track.liked = Boolean(result.liked);
+            liked = Boolean(result.liked);
+            track.liked = liked;
             syncLike();
           } catch (e) {
+            liked = previous;
             track.liked = previous;
             syncLike();
             showToast(String(e?.message || e));
@@ -263,10 +291,8 @@ const music = (() => {
             like.disabled = false;
           }
         };
-        item.append(play, text, duration, like);
-        list.append(item);
-      }
-      section.append(list);
+      });
+      section.append(table);
       page.append(section);
     }
     if (Array.isArray(info.related) && info.related.length) {
@@ -303,7 +329,7 @@ const music = (() => {
     box.append(results);
   }
 
-  async function recommend(parent, user, recent, popular) {
+  async function recommend(parent, user, recent, popular, getRadio) {
     const sources = [];
     function add(rows, weight) {
       const seed = rows?.find(x => x.source === "youtube" && x.source_id);
@@ -316,12 +342,12 @@ const music = (() => {
       const tracks = await catalog("saved",user.playlists[0].browse).catch(() => []);
       add(tracks,20);
     }
-    if (!sources.length || !parent.isConnected) return;
+    if (!parent.isConnected) return;
     const scores = new Map();
     const seeds = new Map();
     for (const [id,w] of sources) seeds.set(id,(seeds.get(id)||0)+w);
     await Promise.all(Array.from(seeds,async ([id,w]) => {
-      const list = await catalog("radio",id).catch(() => []);
+      const list = await getRadio(id);
       list.forEach((x,i) => {
         if (seeds.has(x.source_id) || skips.has(x.id)) return;
         const score = (scores.get(x.id)?.score||0)+w/(i+2);
@@ -332,34 +358,35 @@ const music = (() => {
     for (const item of [...scores.values()].sort((a,b) => b.score-a.score)) {
       if (picks.slice(-9).filter(x => x.artist === item.artist).length < 2) picks.push(item);
     }
-    if (parent.isConnected && picks.length) {
-      parent.replaceChildren();
-      row(parent,tr("Для вас","For you"),picks);
-    }
+    if (!parent.isConnected) return;
+    const items = picks.length ? picks : await catalog("charts","").catch(() => []);
+    if (parent.isConnected) row(parent,tr("Для вас","For you"),items);
   }
 
   async function home() {
     const root = $("#home");
     const content = document.createElement("div");
     root.replaceChildren(content);
-    const actions = document.createElement("div");
-    content.append(actions);
-    button(actions,tr("История","History"),async () => {
+    const actions = $("#home-actions");
+    actions.replaceChildren();
+    const historyButton = button(actions,tr("История","History"),async () => {
       const tracks = await call("history");
-      detail(tr("История","History"), unique(tracks));
+      if (content.isConnected) detail(tr("История","History"), unique(tracks), true);
     });
-    button(actions,tr("Очистить историю","Clear history"),async () => {
-      if (confirm(tr("Очистить историю прослушиваний?","Clear listening history?"))) {
-        await call("history","DELETE");
-        localStorage.removeItem("soundtube.queries");
-        home();
-      }
-    });
-    button(actions,tr("Обновить","Refresh"), async () => { await call("refresh","POST"); home(); });
+    historyButton.title = historyButton.textContent;
+    historyButton.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>');
     const hero = document.createElement("div");
     hero.className = "sound-hero";
-    hero.innerHTML = tr("<small>ПЕРСОНАЛЬНАЯ ВОЛНА · СКОРО</small>Мой звук","<small>PERSONAL RADIO · SOON</small>My Sound");
     content.append(hero);
+    soundUI.mount(hero);
+    const refresh = button(hero, tr("Обновить подборки","Refresh mixes"), async () => {
+      await call("refresh","POST");
+      if (content.isConnected) home();
+    });
+    refresh.className = "hero-refresh";
+    refresh.title = tr("Обновить рекомендации","Refresh recommendations");
+    refresh.setAttribute("aria-label", refresh.title);
+    refresh.prepend($("#library-refresh svg").cloneNode(true));
     const recent = document.createElement("div"), picks = document.createElement("div");
     const saved = document.createElement("div"), discover = document.createElement("div");
     content.append(recent,picks,saved,discover);
@@ -372,13 +399,16 @@ const music = (() => {
     for (const item of history) if (Date.now()/1000-item.at < 2592000) freq.set(item.id,(freq.get(item.id)||0)+1);
     const popular = top.filter(x => freq.has(x.id)).sort((a,b) => freq.get(b.id)-freq.get(a.id));
     row(saved,tr("Часто слушаете","On repeat"),popular.slice(0,20));
+    const radios = new Map();
+    function getRadio(id) {
+      if (!radios.has(id)) radios.set(id,catalog("radio",id).catch(() => []));
+      return radios.get(id);
+    }
+    const seed = top.find(x => x.source === "youtube" && x.source_id);
+    if (seed) getRadio(seed.source_id);
     const load = (target,title,kind,q) => catalog(kind,q).then(items => {
       if (content.isConnected) row(target,title,items);
     }).catch(() => {});
-    const personal = document.createElement("div");
-    content.insertBefore(personal,picks);
-    const seed = top.find(x => x.source === "youtube" && x.source_id);
-    load(picks,tr("Для вас","For you"),seed ? "radio" : "charts",seed?.source_id || "");
     const user = await account;
     if (!content.isConnected) return;
     const profile = button(actions, user.connected ? (user.name || "YouTube Music") : tr("Войти в YouTube", "Sign in to YouTube"), async () => {
@@ -396,14 +426,18 @@ const music = (() => {
     });
     if (user.connected) {
       profile.className = "yt-summary";
-      profile.prepend(avatar(user));
-      profile.append(" · ♥ " + (user.likes_count ?? user.likes.length).toLocaleString(state.lang));
+      const label = document.createElement("span");
+      label.textContent = profile.textContent + " · ♥ " + (user.likes_count ?? user.likes.length).toLocaleString(state.lang);
+      profile.replaceChildren(avatar(user), label);
+      profile.title = label.textContent;
     }
-    recommend(personal,user,top,popular);
+    recommend(picks,user,top,popular,getRadio);
     if (user.connected) {
       row(saved,tr("Избранное","Liked songs"),user.likes);
       row(saved,tr("Ваши плейлисты","Your playlists"),user.playlists);
-      if (user.likes.length) load(picks,tr("На основе лайков","Based on your likes"),"radio",user.likes[0].source_id);
+      if (user.likes.length) getRadio(user.likes[0].source_id).then(items => {
+        if (content.isConnected) row(saved,tr("На основе лайков","Based on your likes"),items);
+      });
     }
     const artists = new Map();
     for (const x of popular) {
@@ -628,6 +662,7 @@ const music = (() => {
       control(tr("Добавить аккаунт", "Add account"), () => login(true));
       control(tr("Выйти", "Sign out"), async () => {
         await tauriInvoke("youtube_session", {action: "logout"}).catch(e => showToast(String(e.message || e)));
+        if (soundWave.active || soundWave.loading) resetNowPlaying();
         await call("refresh", "POST").catch(() => {});
         await renderSettings(card);
       });
@@ -671,6 +706,7 @@ const music = (() => {
           switchBtn.disabled = true;
           try {
             await call("youtube-session/accounts/switch", "POST", {id: account.id});
+            if (soundWave.active || soundWave.loading) resetNowPlaying();
             await call("refresh", "POST").catch(() => {});
             await renderSettings(card);
           } catch (e) {
@@ -834,49 +870,39 @@ const music = (() => {
 
     const list = libraryLikes;
     const visible = libraryExpanded ? list : list.slice(0, LIBRARY_LIKES_CHUNK);
-    const rows = document.createElement("div");
-    rows.className = "library-track-list";
-    for (const track of visible) {
+    const likedTitle = () => tr("Убрать из любимых", "Remove from liked");
+    const unlikedTitle = () => tr("Нравится", "Like");
+    const table = document.createElement("div");
+    table.className = "track-table";
+    const rows = visible.map((track, index) => {
+      const action = `<button type="button" class="row-action track-like is-liked" aria-pressed="true" title="${esc(likedTitle())}" aria-label="${esc(likedTitle())}">♥</button>`;
+      return trackRowMarkup(track, index, {
+        attrs: `data-id="${esc(track.id)}"`,
+        duration: formatTime(track.duration),
+        actions: action,
+      });
+    }).join("");
+    table.innerHTML = trackTableHead() + `<div class="${trackListClass()}">${rows}</div>`;
+    const items = [...table.querySelectorAll(".track-row")];
+    items.forEach((item, index) => {
+      const track = visible[index];
+      if (!track) return;
       const start = () => playFromList(track.id, list);
-      const item = document.createElement("div");
-      item.className = "library-track";
-      item.tabIndex = 0;
-      const play = document.createElement("button");
-      play.type = "button";
-      play.className = "library-track-play";
-      play.textContent = "▶";
-      play.title = tr("Слушать", "Play");
-      play.setAttribute("aria-label", tr("Слушать: ", "Play: ") + (track.title || ""));
-      play.onclick = event => { event.stopPropagation(); start(); };
-      const cover = libraryArt("span", "library-track-cover", artworkUrl(track), "♪");
-      const text = document.createElement("div");
-      text.className = "library-track-text";
-      const title = document.createElement("div");
-      title.className = "library-track-title";
-      title.textContent = track.title || "";
-      const artist = document.createElement("div");
-      artist.className = "library-track-artist";
-      artist.textContent = track.artist || "";
-      text.append(title, artist);
-      const duration = document.createElement("span");
-      duration.className = "library-track-duration";
-      duration.textContent = formatTime(track.duration);
-      const like = document.createElement("button");
-      like.type = "button";
-      like.className = "library-track-like is-liked";
+      const like = item.querySelector(".track-like");
       let liked = true;
       const syncLike = () => {
         like.textContent = liked ? "♥" : "♡";
         like.classList.toggle("is-liked", liked);
         like.setAttribute("aria-pressed", String(liked));
-        like.title = liked ? tr("Убрать из любимых", "Remove from liked") : tr("Нравится", "Like");
+        like.title = liked ? likedTitle() : unlikedTitle();
         like.setAttribute("aria-label", like.title);
       };
       syncLike();
       item.onclick = event => { if (!event.target.closest("button")) start(); };
       item.onkeydown = event => {
-        if (event.target !== item || (event.key !== "Enter" && event.key !== " ")) return;
+        if (event.target !== item || !isActivationKey(event)) return;
         event.preventDefault();
+        event.stopPropagation();
         start();
       };
       like.onclick = async event => {
@@ -907,10 +933,8 @@ const music = (() => {
           showToast(String(e?.message || e));
         }
       };
-      item.append(play, cover, text, duration, like);
-      rows.append(item);
-    }
-    section.append(rows);
+    });
+    section.append(table);
   }
 
   function renderLibraryPlaylists(box, playlists) {

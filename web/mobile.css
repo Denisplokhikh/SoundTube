@@ -437,8 +437,22 @@ html.mobile .fs-lyrics-viewport {
 
 html.mobile .track-head,
 html.mobile .track-row {
-  grid-template-columns: 20px 46px minmax(0, 1fr) 46px 34px;
+  grid-template-columns: 20px 46px minmax(0, 1fr) 46px var(--track-actions, 34px);
   gap: 8px;
+}
+
+html.mobile .wide-actions {
+  --track-actions: 100px;
+}
+
+html.mobile .track-head .col-album,
+html.mobile .track-row .t-album {
+  display: none;
+}
+
+html.mobile .track-head .col-dur,
+html.mobile .track-row .t-duration {
+  grid-column: 4;
 }
 
 html.mobile .track-head {
@@ -474,6 +488,11 @@ html.mobile .t-duration {
 html.mobile .t-actions button {
   width: 34px;
   height: 34px;
+}
+
+html.mobile .wide-actions .t-actions button {
+  width: 32px;
+  height: 32px;
 }
 
 html.mobile .row-action {

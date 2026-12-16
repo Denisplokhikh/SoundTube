@@ -12,6 +12,9 @@ from pathlib import Path
 from app.config import settings
 from app.core import youtube_session
 
+_root = Path(getattr(sys, "_MEIPASS", ".")) / "desktop-music"
+_lib = _root / "build/install/music/lib"
+_enabled = False
 _process = None
 _lock = asyncio.Lock()
 
@@ -56,11 +59,9 @@ async def _send(proc, video, start=None):
 
 
 async def _launch(*args):
-    root = Path(getattr(sys, "_MEIPASS", ".")) / "desktop-music"
-    lib = root / "build/install/music/lib"
-    if not lib.is_dir():
+    if not _lib.is_dir():
         return
-    runtime = root / "runtime"
+    runtime = _root / "runtime"
     java = runtime / "bin" / ("java.exe" if os.name == "nt" else "java")
     if os.name != "nt":
         # PyInstaller restores x bits for executables, but keep this defensive for
@@ -82,7 +83,7 @@ async def _launch(*args):
         f"-Dmusic.data.dir={settings.data_dir}",
         f"-Dmusic.sidecar.port={settings.port}",
         "-cp",
-        str(lib / "*"),
+        str(_lib / "*"),
         "MainKt",
         *args,
         stdin=subprocess.PIPE,
@@ -112,13 +113,9 @@ async def _terminate(proc):
 
 
 async def start():
-    global _process
-    if settings.proxy or _process:
-        return
-    try:
-        _process = await _launch()
-    except (OSError, NotImplementedError):
-        pass
+    global _enabled
+    # Keep the JVM off the local playback path until the first YouTube request.
+    _enabled = not settings.proxy and _lib.is_dir()
 
 
 async def restart():
@@ -127,7 +124,7 @@ async def restart():
 
 
 async def sabr(video, start: float = 0.0):
-    if not _process or settings.proxy:
+    if not available():
         return None
     try:
         proc = await _launch("sabr")
@@ -160,7 +157,8 @@ async def sabr(video, start: float = 0.0):
 
 
 async def stop():
-    global _process
+    global _process, _enabled
+    _enabled = False
     proc, _process = _process, None
     if proc and proc.returncode is None:
         # Closing stdin asks the helper to finish its loop and stop its children
@@ -177,15 +175,27 @@ async def stop():
 
 
 def available():
-    return bool(_process and not settings.proxy)
+    return bool((_enabled or _process) and not settings.proxy)
 
 
 async def resolve(video):
+    global _process
     if not available():
         return None
     async with _lock:
         if not available():
             return None
+        if not _process:
+            try:
+                proc = await _launch()
+            except (OSError, NotImplementedError):
+                return None
+            if not proc:
+                return None
+            if not available():
+                await _terminate(proc)
+                return None
+            _process = proc
         try:
             async with asyncio.timeout(25):
                 await _send(_process, video)

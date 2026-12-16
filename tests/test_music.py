@@ -157,6 +157,30 @@ async def test_login_failure_is_actionable(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_helper_starts_once_on_first_resolve(monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock, Mock
+    from app.core import innertube
+
+    monkeypatch.setattr(innertube, "_lib", tmp_path)
+    monkeypatch.setattr(innertube.settings, "proxy", None)
+    proc = Mock()
+    proc.stdout.readline = AsyncMock(return_value=b'{"url":"https://audio.example"}')
+    launch = AsyncMock(return_value=proc)
+    monkeypatch.setattr(innertube, "_launch", launch)
+    monkeypatch.setattr(innertube, "_send", AsyncMock())
+    await innertube.start()
+    try:
+        assert innertube.available()
+        launch.assert_not_called()
+        for video in ("a", "b"):
+            assert await innertube.resolve(video) == {"url": "https://audio.example"}
+        launch.assert_awaited_once_with()
+    finally:
+        await innertube.stop()
+    assert not innertube.available()
+
+
+@pytest.mark.asyncio
 async def test_busy_player_queues_real_play(monkeypatch):
     from app.core import innertube
     monkeypatch.setattr(innertube, "_process", object())

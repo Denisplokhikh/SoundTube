@@ -13,6 +13,7 @@ from ytmusicapi import YTMusic
 from app.config import settings
 from app.core import online, similar, innertube, web_library, artists
 from app.core import youtube_session as yt_session
+from app.api import sound
 
 
 def local(request: Request):
@@ -63,6 +64,7 @@ def history():
 def clear():
     with history_db() as db:
         db.execute("DELETE FROM plays")
+    sound.clear_events()
 
 
 def song(item):
@@ -186,6 +188,7 @@ def refresh():
     web_library.clear_cache()
     artists.clear_cache()
     catalogue.cache_clear()
+    sound.clear_cache()
 
 
 def _check_browse_id(browse_id: str) -> None:
@@ -260,6 +263,7 @@ _session_lock = asyncio.Lock()
 async def _session_changed(previous: dict | None, status: dict) -> dict:
     web_library.clear_cache()
     artists.clear_cache()
+    sound.clear_cache()
     current = yt_session.current() or {}
     previous_id = previous.get("account_id") if previous else None
     if previous and not previous_id:
@@ -324,6 +328,7 @@ async def youtube_session_clear():
             raise HTTPException(500, "Не удалось удалить файлы сессии") from exc
         web_library.clear_cache()
         artists.clear_cache()
+        sound.clear_cache()
         online.clear_streams()
         if yt_session.current() is not None:
             if was_running:
@@ -364,6 +369,7 @@ async def youtube_account_remove(account_id: str):
         ):
             web_library.clear_cache()
             artists.clear_cache()
+            sound.clear_cache()
             online.clear_streams()
             await innertube.restart()
         return {"accounts": yt_session.list_accounts(), **yt_session.status()}
@@ -373,3 +379,6 @@ async def youtube_account_remove(account_id: str):
 def playback_status(identifier: str):
     online.playback_url("youtube", identifier)
     return {"problem": online.playback_problem(identifier)}
+
+
+router.include_router(sound.router)

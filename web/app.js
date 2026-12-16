@@ -41,6 +41,8 @@ const MESSAGES = {
     "online.loading": "Ищу…",
     "online.download": "Скачать",
     "online.saved": "В библиотеке",
+    "online.radio": "Радио",
+    "online.enqueue": "Добавить в очередь",
     "online.queued": "В очереди загрузок",
     "online.failed": "Ошибка поиска. Повторить",
     "online.playError": "{source} не предоставил аудио для «{title}». Нажмите на трек, чтобы повторить.",
@@ -278,6 +280,8 @@ const MESSAGES = {
     "online.loading": "Searching…",
     "online.download": "Download",
     "online.saved": "In library",
+    "online.radio": "Radio",
+    "online.enqueue": "Add to queue",
     "online.queued": "Added to downloads",
     "online.failed": "Search failed. Retry",
     "online.playError": "{source} could not play “{title}”. Select the track to retry.",
@@ -640,9 +644,9 @@ function applyLanguage() {
   $("#tracks-title").textContent = state.view === "playlist" ? state.playlistName : t("views.library");
   if (state.view === "playlist") updatePlaylistSubtitle();
   else updateStats();
-  if (state.view === "library" && music.enabled) music.library?.();
+  if (!$("#library-sections").hidden) music.library?.();
 
-  if (state.libraryLoaded || state.view === "playlist") renderTracks();
+  if (onlineQuery || state.libraryLoaded || state.view === "playlist") renderTracks();
   if (state.jobsLoaded) renderJobs();
   if (state.playlistsLoaded) renderPlaylists();
   if (state.settingsLoaded) renderSettings();
@@ -840,13 +844,12 @@ function prepareOnlineTrack(track) {
   fetch(`${streamUrl(track)}/prepare`, { method: "POST" }).catch(() => {});
 }
 
-function searchRow(track, action = "") {
-  const current = track.id === state.currentId ? " current" : "";
-  const metadata = [track.artist, track.album].filter(Boolean).join(" · ");
-  return `<div class="online-row"><button type="button" class="online-play${current}" data-play="${esc(track.id)}">
-    <img src="${esc(artworkUrl(track))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">
-    <span class="online-meta"><strong>${esc(track.title)}</strong><small>${esc(metadata)}</small></span>
-    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}</div>`;
+function searchRow(track, index, actions = "", badge = "") {
+  return trackRowMarkup(track, index, {
+    attrs: `data-play="${esc(track.id)}"`,
+    actions,
+    badge,
+  });
 }
 
 function renderLibrarySearch() {
@@ -855,11 +858,16 @@ function renderLibrarySearch() {
     `${track.title} ${track.artist} ${track.album || ""}`.toLowerCase().includes(query),
   );
   searchTracks.library = tracks;
-  const rows = tracks.slice(0, librarySearchLimit).map(track => searchRow(track));
-  if (tracks.length > librarySearchLimit) {
-    rows.push(`<button type="button" class="ghost" data-search-more>${esc(t("search.more"))}</button>`);
+  const container = $("#search-library");
+  if (!tracks.length) {
+    container.innerHTML = esc(t(state.libraryLoaded ? "empty.notFound" : "online.loading"));
+    return;
   }
-  $("#search-library").innerHTML = rows.join("") || esc(t(state.libraryLoaded ? "empty.notFound" : "online.loading"));
+  const rows = tracks.slice(0, librarySearchLimit).map((track, index) => searchRow(track, index));
+  const more = tracks.length > librarySearchLimit
+    ? `<div class="track-more"><button type="button" class="ghost" data-search-more>${esc(t("search.more"))}</button></div>`
+    : "";
+  container.innerHTML = trackTableHead() + `<div class="${trackListClass()}">${rows.join("")}</div>` + more;
 }
 
 function renderOnlineGroup(source) {
@@ -867,22 +875,38 @@ function renderOnlineGroup(source) {
   const saved = new Map(state.tracks.filter(track => track.source_url).map(track => [track.source_url, track]));
   const tracks = (group?.rows || []).map(result => saved.get(result.source_url) || result);
   searchTracks[source] = tracks;
-  let content;
+  const container = $(`#search-${source}`);
+  container.classList.toggle("wide-actions", source === "youtube" && music.enabled);
   if (group?.error) {
-    content = `<button type="button" class="ghost" data-retry="${source}">${esc(t("online.failed"))}</button>`;
-  } else if (!group?.rows) content = esc(t("online.loading"));
-  else if (!tracks.length) content = esc(t("empty.notFound"));
-  else content = tracks.map(track => {
-    const action = track.relative_path ? esc(t("online.saved")) :
-      `<button type="button" class="ghost" data-save="${esc(track.id)}" ${savingOnline.has(track.id) ? "disabled" : ""}>${esc(t("online.download"))}</button>`;
-    const extra = source === "youtube" && music.enabled && !track.relative_path
-      ? '<button type="button" class="ghost" data-radio="' + esc(track.source_id) + '">' +
-        (state.lang === "en" ? "Radio" : "Радио") + '</button>' +
-        '<button type="button" class="ghost" data-enqueue="' + esc(track.id) + '" aria-label="' +
-        (state.lang === "en" ? "Add to queue" : "Добавить в очередь") + '">+</button>' : "";
-    return searchRow(track, extra + action);
+    container.innerHTML = `<button type="button" class="ghost" data-retry="${source}">${esc(t("online.failed"))}</button>`;
+    return;
+  }
+  if (!group?.rows) {
+    container.innerHTML = esc(t("online.loading"));
+    return;
+  }
+  if (!tracks.length) {
+    container.innerHTML = esc(t("empty.notFound"));
+    return;
+  }
+  const rows = tracks.map((track, index) => {
+    let actions = "";
+    let badge = "";
+    if (track.relative_path) {
+      badge = `<span class="track-badge">${esc(t("online.saved"))}</span>`;
+    } else {
+      if (source === "youtube" && music.enabled) {
+        const radioLabel = esc(t("online.radio"));
+        const queueLabel = esc(t("online.enqueue"));
+        actions += `<button type="button" class="row-action" data-radio="${esc(track.source_id)}" title="${radioLabel}" aria-label="${radioLabel}">${TRACK_ICONS.radio}</button>`;
+        actions += `<button type="button" class="row-action" data-enqueue="${esc(track.id)}" title="${queueLabel}" aria-label="${queueLabel}">${TRACK_ICONS.enqueue}</button>`;
+      }
+      const downloadLabel = esc(t("online.download"));
+      actions += `<button type="button" class="row-action" data-save="${esc(track.id)}" ${savingOnline.has(track.id) ? "disabled" : ""} title="${downloadLabel}" aria-label="${downloadLabel}">${TRACK_ICONS.download}</button>`;
+    }
+    return searchRow(track, index, actions, badge);
   }).join("");
-  $(`#search-${source}`).innerHTML = content;
+  container.innerHTML = trackTableHead() + `<div class="${trackListClass()}">${rows}</div>`;
 }
 
 async function fetchOnlineGroup(source, query, signal, retry = false) {
@@ -948,40 +972,48 @@ function startOnlineSearch(query, signal) {
 }
 
 async function onlineAction(event) {
+  if (!onlineQuery) return;
   const button = event.target.closest("button");
-  if (!button || !onlineQuery) return;
-  if (button.dataset.radio) return music.radio(button.dataset.radio);
-  if (button.dataset.enqueue) {
-    const track = searchTracks.youtube.find(x => x.id === button.dataset.enqueue);
-    if (track) music.enqueue(track);
+  if (button) {
+    if (button.dataset.radio) return music.radio(button.dataset.radio);
+    if (button.dataset.enqueue) {
+      const track = searchTracks.youtube.find(x => x.id === button.dataset.enqueue);
+      if (track) music.enqueue(track);
+      return;
+    }
+    const group = button.closest("[data-search-group]");
+    const source = group?.dataset.searchGroup;
+    const { save, retry } = button.dataset;
+    if (button.hasAttribute("data-search-more")) {
+      const firstNewRow = librarySearchLimit;
+      librarySearchLimit += LIBRARY_SEARCH_PAGE_SIZE;
+      renderLibrarySearch();
+      $("#search-library").querySelectorAll("[data-play]")[firstNewRow]?.focus();
+      return;
+    }
+    if (retry) return fetchOnlineGroup(source, onlineQuery, onlineRequest.signal, true);
+    const tracks = searchTracks[source] || [];
+    const track = tracks.find(track => track.id === save);
+    if (!track || savingOnline.has(save)) return;
+    savingOnline.add(save);
+    button.disabled = true;
+    try {
+      await importSource(track.source_url);
+      showToast(t("online.queued"));
+      await loadJobs();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      savingOnline.delete(save);
+      if (onlineQuery && searchTracks[source]?.some(item => item.id === save)) renderOnlineGroup(source);
+    }
     return;
   }
-  const source = button.closest("[data-search-group]").dataset.searchGroup;
-  const tracks = searchTracks[source];
-  const { play, save, retry } = button.dataset;
-  if (button.hasAttribute("data-search-more")) {
-    const firstNewRow = librarySearchLimit;
-    librarySearchLimit += LIBRARY_SEARCH_PAGE_SIZE;
-    renderLibrarySearch();
-    $("#search-library").querySelectorAll("[data-play]")[firstNewRow]?.focus();
-    return;
-  }
-  if (retry) return fetchOnlineGroup(source, onlineQuery, onlineRequest.signal, true);
-  if (play) return playFromList(play, tracks);
-  const track = tracks.find(track => track.id === save);
-  if (!track || savingOnline.has(save)) return;
-  savingOnline.add(save);
-  button.disabled = true;
-  try {
-    await importSource(track.source_url);
-    showToast(t("online.queued"));
-    await loadJobs();
-  } catch (error) {
-    showToast(error.message);
-  } finally {
-    savingOnline.delete(save);
-    if (onlineQuery && searchTracks[source].some(item => item.id === save)) renderOnlineGroup(source);
-  }
+  const row = event.target.closest("[data-play]");
+  if (!row) return;
+  const source = row.closest("[data-search-group]")?.dataset.searchGroup;
+  if (!source) return;
+  playFromList(row.dataset.play, searchTracks[source] || []);
 }
 
 function setSimilarFeedback(message) {
@@ -1087,41 +1119,49 @@ function similarRow(item, index) {
       ? state.tracks.find((track) => track.relative_path === item.path)
       : null;
   const track = item.state === "ready" ? item.track : local;
-  const current = track && track.id === state.currentId ? " current" : "";
-  const title = esc(track?.title || item.title);
-  const artist = esc(track?.artist || item.artist || "");
-  const cover = track
-    ? `<img src="${esc(artworkUrl(track))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
-    : `<span class="similar-cover" aria-hidden="true"></span>`;
-
-  let right = "";
-  let action = "";
+  const missing = item.state === "missing";
+  let actions = "";
+  let badge = "";
   if (item.state === "local") {
-    right = `<span class="similar-badge">${esc(t("similar.inLibrary"))}</span>`;
+    badge = `<span class="track-badge">${esc(t("similar.inLibrary"))}</span>`;
   } else if (item.state === "ready") {
-    right = `<span>${item.track.duration ? esc(formatTime(item.track.duration)) : ""}</span>`;
-    action = `<button type="button" class="ghost" data-similar-download="${index}" ${
+    const downloadLabel = esc(t("similar.download"));
+    actions = `<button type="button" class="row-action" data-similar-download="${index}" ${
       savingOnline.has(item.track.id) ? "disabled" : ""
-    }>${esc(t("similar.download"))}</button>`;
+    } title="${downloadLabel}" aria-label="${downloadLabel}">${TRACK_ICONS.download}</button>`;
   } else {
-    right = `<span class="similar-status">${esc(t("similar.missing"))}</span>`;
-    action = `<button type="button" class="ghost small" data-similar-manual="${index}">${esc(
-      t("similar.manual"),
-    )}</button>`;
+    badge = `<span class="track-status">${esc(t("similar.missing"))}</span>`;
+    const manualLabel = esc(t("similar.manual"));
+    actions = `<button type="button" class="row-action" data-similar-manual="${index}" title="${manualLabel}" aria-label="${manualLabel}">${TRACK_ICONS.search}</button>`;
   }
 
-  const disabled = item.state === "missing" ? " disabled" : "";
-  return `<div class="online-row">
-    <button type="button" class="online-play${current}" data-similar-play="${index}"${disabled}>
-      ${cover}
-      <span class="online-meta"><strong>${title}</strong><small>${artist}</small></span>
-      ${right}
-    </button>${action}
-  </div>`;
+  const options = {
+    attrs: `data-similar-play="${index}"`,
+    actions,
+    badge,
+    disabled: missing,
+  };
+  if (missing) {
+    options.title = item.title;
+    options.artist = item.artist || "";
+    options.album = item.album || "";
+    options.duration = "";
+    options.cover = "";
+    options.coverClass = "similar-cover";
+    options.ariaLabel = [item.title, item.artist].filter(Boolean).join(" — ");
+  } else if (track) {
+    options.duration = track.duration ? formatTime(track.duration) : "";
+  }
+  return trackRowMarkup(track, index, options);
 }
 
 function renderSimilarList() {
-  $("#similar-list").innerHTML = similarItems.map(similarRow).join("");
+  const root = $("#similar-list");
+  if (!similarItems.length) {
+    root.innerHTML = "";
+    return;
+  }
+  root.innerHTML = trackTableHead() + `<div class="${trackListClass()}">${similarItems.map(similarRow).join("")}</div>`;
 }
 
 function playSimilar(index) {
@@ -1175,12 +1215,85 @@ function similarAction(event) {
     if (similarSeed) loadSimilar(similarSeed, { refresh: true });
     return;
   }
-  const play = event.target.closest("[data-similar-play]");
-  if (play) return playSimilar(Number(play.dataset.similarPlay));
   const download = event.target.closest("[data-similar-download]");
   if (download) return downloadSimilar(Number(download.dataset.similarDownload));
   const manual = event.target.closest("[data-similar-manual]");
   if (manual) return manualSimilar(Number(manual.dataset.similarManual));
+  const play = event.target.closest("[data-similar-play]");
+  if (!play || play.getAttribute("aria-disabled") === "true") return;
+  return playSimilar(Number(play.dataset.similarPlay));
+}
+
+const TRACK_ICONS = {
+  radio: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>',
+  enqueue: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+};
+
+function trackListClass() {
+  return `track-list${state.playing ? " is-playing" : ""}`;
+}
+
+function isActivationKey(event) {
+  return event.key === "Enter" || event.key === " " || event.code === "Enter" || event.code === "Space";
+}
+
+function trackTableHead() {
+  return `<div class="track-head">
+    <span class="col-index">#</span>
+    <span></span>
+    <span data-i18n="columns.title">${esc(t("columns.title"))}</span>
+    <span class="col-album" data-i18n="columns.album">${esc(t("columns.album"))}</span>
+    <span class="col-dur" data-i18n="columns.duration">${esc(t("columns.duration"))}</span>
+    <span class="col-actions"></span>
+  </div>`;
+}
+
+function trackRowMarkup(track, index, options = {}) {
+  const {
+    attrs = "",
+    rowClass = "",
+    style = "",
+    actions = "",
+    badge = "",
+    cover = track
+      ? `<span class="cover-note">♪</span><img src="${esc(artworkUrl(track))}" alt="" width="38" height="38" loading="lazy" decoding="async" onerror="this.remove()" />`
+      : "",
+    coverClass = "",
+    duration = track?.duration ? formatTime(track.duration) : "",
+    title = track?.title ?? "",
+    artist = track?.artist ?? "",
+    album = track?.album ?? "",
+    current = Boolean(track?.id && track.id === state.currentId),
+    disabled = false,
+    ariaLabel = "",
+  } = options;
+  const label = ariaLabel || [title, artist].filter(Boolean).join(" — ");
+  const classes = ["track-row"];
+  if (current) classes.push("current");
+  if (disabled) classes.push("is-disabled");
+  if (rowClass) classes.push(rowClass);
+  const idAttr = track?.id ? ` data-track-id="${esc(track.id)}"` : "";
+  const styleAttr = style ? ` style="${esc(style)}"` : "";
+  const roleAttrs = disabled
+    ? ' role="button" aria-disabled="true" tabindex="-1"'
+    : ' role="button" tabindex="0"';
+  const coverContent = cover ?? "";
+  return `<div class="${classes.join(" ")}"${idAttr}${attrs ? ` ${attrs}` : ""}${roleAttrs} aria-label="${esc(label)}"${styleAttr}>
+      <div class="t-index">
+        <span class="num">${index + 1}</span>
+        <span class="bars"><i></i><i></i><i></i></span>
+      </div>
+      <div class="cover thumb${coverClass ? ` ${coverClass}` : ""}">${coverContent}</div>
+      <div class="t-main">
+        <div class="t-title"><span class="t-title-text">${esc(title)}</span>${badge}</div>
+        <div class="t-artist">${esc(artist)}</div>
+      </div>
+      <div class="t-album">${esc(album)}</div>
+      <div class="t-duration">${esc(duration)}</div>
+      <div class="t-actions">${actions}</div>
+    </div>`;
 }
 
 function emptyState(title, hint = "") {
@@ -1203,6 +1316,10 @@ function renderTracks() {
   container.classList.toggle("is-playing", state.playing);
   virtualRange = { start: -1, end: -1 };
 
+  if ($("#view-tracks").hidden) {
+    container.replaceChildren();
+    return;
+  }
   if (!list.length) {
     container.style.height = "0px";
     if (state.view === "playlist") {
@@ -1228,7 +1345,7 @@ function setMobileRowHeight(height) {
 }
 
 function updateVisibleRows(force = false) {
-  if (onlineQuery || similarOpen) return;
+  if ($("#view-tracks").hidden || onlineQuery || similarOpen) return;
   const container = $("#track-list");
   const list = state.visible;
   if (!list.length) {
@@ -1295,30 +1412,18 @@ function trackRow(track, index, style = "") {
           </svg>
         </button>`;
 
-  return `
-    <div class="track-row${current ? " current" : ""}" data-id="${esc(track.id)}" data-index="${index}"
-         role="button" tabindex="0" aria-label="${esc(track.title)} — ${esc(track.artist)}"
-         style="${esc(style)}">
-      <div class="t-index">
-        <span class="num">${index + 1}</span>
-        <span class="bars"><i></i><i></i><i></i></span>
-      </div>
-      <div class="cover thumb">
-        <span class="cover-note">♪</span>
-        <img src="${artworkUrl(track)}" alt="" width="38" height="38" loading="lazy" decoding="async" onerror="this.remove()" />
-      </div>
-      <div class="t-main">
-        <div class="t-title">${esc(track.title)}</div>
-        <div class="t-artist">${esc(track.artist)}</div>
-      </div>
-      <div class="t-album">${esc(track.album || "")}</div>
-      <div class="t-duration">${formatTime(track.duration)}</div>
-      <div class="t-actions">${action}</div>
-    </div>
-  `;
+  return trackRowMarkup(track, index, {
+    attrs: `data-id="${esc(track.id)}" data-index="${index}"`,
+    style,
+    actions: action,
+    duration: formatTime(track.duration),
+    current: Boolean(current),
+  });
 }
 
 function resetNowPlaying() {
+  soundWave.finish();
+  soundWave.stop();
   clearCrossfade();
   playbackOffset = null;
   state.currentId = null;
@@ -1436,6 +1541,7 @@ function showPlayingTrack(track) {
   playbackOffset = null;
   preparedNextId = null;
   state.currentId = track.id;
+  soundWave.started(track);
   updateNowPlaying(track);
   syncAudioDuration();
   markCurrentRow();
@@ -1510,6 +1616,7 @@ function updateCrossfade() {
       state.queueIndex = transition.index;
       // Управление плеером сразу переходит к новому треку, предыдущий ещё затихает.
       [audio, spareAudio] = [spareAudio, audio];
+      soundWave.finish();
       showPlayingTrack(state.queue[state.queueIndex]);
       setPlaying(true);
       crossfadeTimer = setInterval(updateCrossfade, 25);
@@ -1538,8 +1645,8 @@ function finishTrack() {
 
 /** Обновляет подсветку текущего трека без перерисовки всего списка. */
 function markCurrentRow() {
-  for (const row of document.querySelectorAll("#track-list .track-row, #online-results [data-play]")) {
-    row.classList.toggle("current", (row.dataset.id || row.dataset.play) === state.currentId);
+  for (const row of document.querySelectorAll(".track-row[data-track-id]")) {
+    row.classList.toggle("current", row.dataset.trackId === state.currentId);
   }
 }
 
@@ -2370,6 +2477,7 @@ function stopVisuals() {
 
 function currentTrack() {
   if (!state.currentId) return null;
+  if (soundWave.active) return state.queue[state.queueIndex];
   return (
     state.tracks.find((track) => track.id === state.currentId) ||
     state.playlistTracks.find((track) => track.id === state.currentId) ||
@@ -2455,6 +2563,7 @@ function playFromList(trackId, tracks = state.visible) {
     return;
   }
 
+  soundWave.stop();
   state.queue = tracks.slice();
   state.queueIndex = index;
   rebuildShuffleOrder();
@@ -2470,6 +2579,7 @@ function playAll() {
     showToast(t("queue.noTracks"));
     return;
   }
+  soundWave.stop();
   state.queue = tracks.slice();
   state.queueIndex = 0;
   rebuildShuffleOrder();
@@ -2479,6 +2589,7 @@ function playAll() {
 
 function nextQueueIndex(auto) {
   if (!state.queue.length) return null;
+  if (soundWave.active) return state.queueIndex + 1 < state.queue.length ? state.queueIndex + 1 : null;
   const order = queueOrder();
   if (!order.length) return null;
   return QueueOrder.nextIndex(order, state.queueIndex, { auto, repeat: state.repeat });
@@ -2490,9 +2601,16 @@ function nextTrack(auto = false) {
     return;
   }
 
+  if (auto) soundWave.finish();
   if (auto && state.repeat === "one") {
     seekPlayback(0);
+    soundWave.started(currentTrack());
     audio.play();
+    return;
+  }
+  if (soundWave.active) {
+    if (!auto) soundWave.finish(true);
+    soundWave.advance();
     return;
   }
 
@@ -2527,9 +2645,12 @@ function prevTrack() {
 
 function setPlaying(playing) {
   state.playing = playing;
+  if (music.enabled) soundUI.sync();
   $("#player").classList.toggle("playing", playing);
   $("#fullscreen-player").classList.toggle("playing", playing);
-  $("#track-list").classList.toggle("is-playing", playing);
+  for (const list of document.querySelectorAll(".track-list")) {
+    list.classList.toggle("is-playing", playing);
+  }
   const queuePanel = $("#queue-panel");
   if (queuePanel) queuePanel.classList.toggle("is-playing", playing);
 
@@ -2570,7 +2691,8 @@ function toggleShuffle() {
   clearCrossfade();
   state.shuffle = !state.shuffle;
   localStorage.setItem("melodown.shuffle", state.shuffle ? "1" : "0");
-  if (state.shuffle) rebuildShuffleOrder();
+  if (state.shuffle && soundWave.active) soundWave.shuffleTail();
+  else if (state.shuffle) rebuildShuffleOrder();
   else state.shuffleOrder = null;
   for (const button of document.querySelectorAll("#shuffle, #fs-shuffle")) {
     button.classList.toggle("active", state.shuffle);
@@ -2639,14 +2761,14 @@ function ensureShuffleOrder() {
 function queueOrder() {
   const length = state.queue.length;
   if (!length) return [];
-  if (!state.shuffle) return Array.from({ length }, (_, index) => index);
+  if (!state.shuffle || soundWave.active) return Array.from({ length }, (_, index) => index);
   ensureShuffleOrder();
   return Array.isArray(state.shuffleOrder) ? state.shuffleOrder : [];
 }
 
 function queuePlaybackEntries() {
   if (!state.queue.length) return [];
-  return QueueOrder.upcomingOrder(queueOrder(), state.queueIndex, { repeat: state.repeat });
+  return QueueOrder.upcomingOrder(queueOrder(), state.queueIndex, { repeat: soundWave.active ? "off" : state.repeat });
 }
 
 function queueRowLabel(track, current) {
@@ -2691,7 +2813,7 @@ function renderQueue({ force = false } = {}) {
   const summary = $("#queue-summary");
   if (!list || !empty || !chips) return;
 
-  if (state.shuffle) ensureShuffleOrder();
+  if (state.shuffle && !soundWave.active) ensureShuffleOrder();
   const count = state.queue.length;
   const entries = queuePlaybackEntries();
   const signature = queueSignature();
@@ -3586,6 +3708,8 @@ function openTrackMenu(button, trackId) {
     <button class="menu-item" type="button" role="menuitem" data-similar="${esc(track.id)}">${esc(
       t("menu.similar"),
     )}</button>
+    ${music.enabled ? `<button class="menu-item" type="button" role="menuitem" data-wave>
+      ${state.lang === "ru" ? "Запустить Мой звук" : "Start My Sound"}</button>` : ""}
     <div class="menu-sep"></div>
     <button class="menu-item danger" type="button" role="menuitem" data-delete-disk="${esc(track.id)}">${esc(
       t("menu.deleteFromDisk"),
@@ -3937,12 +4061,16 @@ function syncSearchView() {
     (state.view !== "library" && state.view !== "playlist");
 }
 
-function switchView(view) {
+function switchView(view, { detail = false } = {}) {
   closeSimilar({ restore: false });
   clearSearchRequest();
   $("#search").value = "";
   state.view = view;
-  if (view === "home") music.home();
+  if (view === "home" && !detail) music.home();
+  else {
+    $("#home-actions").replaceChildren();
+    $("#home").replaceChildren();
+  }
   syncSearchView();
 
   const showLibrarySections = view === "library" && music.enabled;
@@ -4226,7 +4354,25 @@ function bindEvents() {
     }
   });
   $("#online-results").addEventListener("click", onlineAction);
+  $("#online-results").addEventListener("keydown", (event) => {
+    if (!isActivationKey(event) || event.target.closest("button")) return;
+    const row = event.target.closest("[data-play]");
+    if (!row) return;
+    const source = row.closest("[data-search-group]")?.dataset.searchGroup;
+    if (!source) return;
+    event.preventDefault();
+    event.stopPropagation();
+    playFromList(row.dataset.play, searchTracks[source] || []);
+  });
   $("#similar-list").addEventListener("click", similarAction);
+  $("#similar-list").addEventListener("keydown", (event) => {
+    if (!isActivationKey(event) || event.target.closest("button")) return;
+    const row = event.target.closest("[data-similar-play]");
+    if (!row || row.getAttribute("aria-disabled") === "true") return;
+    event.preventDefault();
+    event.stopPropagation();
+    playSimilar(Number(row.dataset.similarPlay));
+  });
   $("#similar-feedback").addEventListener("click", similarAction);
   $("#similar-back").addEventListener("click", () => closeSimilar());
   for (const type of ["pointerover", "focusin"]) {
@@ -4323,11 +4469,12 @@ function bindEvents() {
   });
 
   $("#track-list").addEventListener("keydown", (event) => {
-    if (event.code !== "Enter" && event.code !== "Space") return;
-    if (event.target.closest(".row-action")) return;
+    if (!isActivationKey(event)) return;
+    if (event.target.closest(".row-action") || event.target.closest("button")) return;
     const row = event.target.closest(".track-row");
     if (!row) return;
     event.preventDefault();
+    event.stopPropagation();
     playFromList(row.dataset.id);
   });
 
@@ -4340,7 +4487,7 @@ function bindEvents() {
       return;
     }
 
-    const item = event.target.closest("[data-add-to], [data-new-playlist], [data-similar], [data-delete-disk]");
+    const item = event.target.closest("[data-add-to], [data-new-playlist], [data-similar], [data-wave], [data-delete-disk]");
     if (!item) return;
 
     const trackId = menu.dataset.track;
@@ -4351,6 +4498,12 @@ function bindEvents() {
       if (track) addTrackToPlaylist(item.dataset.addTo, track);
     } else if (item.dataset.newPlaylist) {
       promptNewPlaylist(trackId);
+    } else if (item.hasAttribute("data-wave")) {
+      const track = state.tracks.find(entry => entry.id === trackId);
+      if (track) {
+        soundWave.fromTrack(track);
+        switchView("home");
+      }
     } else if (item.dataset.similar) {
       const track = state.tracks.find((entry) => entry.id === item.dataset.similar);
       if (track) openSimilar(track);
@@ -4474,6 +4627,7 @@ function bindEvents() {
     });
     onCurrent("pause", () => {
       if (element.ended || !element.paused) return;
+      soundWave.save();
       clearCrossfade();
       setPlaying(false);
     });
@@ -4481,7 +4635,10 @@ function bindEvents() {
     onCurrent("seeking", clearCrossfade);
     onCurrent("waiting", interruptCrossfade);
     onCurrent("timeupdate", () => {
-      if (music.enabled) music.tick();
+      if (music.enabled) {
+        music.tick();
+        soundWave.tick();
+      }
       if (!state.seeking) updateTimeline();
       updateCrossfade();
       const duration = playbackDuration();
@@ -4516,6 +4673,7 @@ function bindEvents() {
           }, 500 * ++streamRetries);
           return;
         }
+        if (track && soundWave.failed(track)) return;
         if (music.enabled && track?.source === "youtube" && track.source_id && !track.relative_path) {
           music.playbackError(track);
           return;
@@ -4546,13 +4704,14 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (nameDialogResolve) return;
+    if (nameDialogResolve || event.defaultPrevented || event.target.closest("button, dialog")) return;
     const tag = event.target.tagName;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
     if (event.target instanceof Element &&
         event.target.closest("#queue-panel, #queue-toggle, #fs-queue")) return;
 
     if (event.code === "Space") {
+      if (event.target instanceof Element && event.target.closest("button, [role='button']")) return;
       event.preventDefault();
       if (!audio.src) playAll();
       else if (audio.paused) audio.play();
