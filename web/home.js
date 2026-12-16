@@ -161,12 +161,6 @@ const music = (() => {
       line.textContent = facts.join(" · ");
       meta.append(line);
     }
-    if (info.description) {
-      const description = document.createElement("p");
-      description.className = "artist-description";
-      description.textContent = info.description;
-      meta.append(description);
-    }
     const actions = document.createElement("div");
     actions.className = "artist-actions";
     let subscribed = Boolean(info.subscribed);

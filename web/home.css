@@ -18,6 +18,7 @@
 .shelf > .expanded { flex-wrap:wrap }
 .shelf article { flex:0 0 clamp(148px,15vw,202px); min-width:0; scroll-snap-align:start }
 :is(#home,#catalog) article button:first-child { border:none; width:100%; text-align:left; padding:0; margin:0 0 6px }
+:is(#home,#catalog) article button:first-child:hover { background:transparent }
 .shelf img { display:block; width:100%; aspect-ratio:1; object-fit:cover; border-radius:10px; margin-bottom:10px }
 .shelf span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:1.6; font-weight:bold }
 .shelf span:last-child { opacity:.68; font-weight:normal; min-height:1.6em }
@@ -67,11 +68,6 @@
 .artist-meta { flex:1 1 260px; min-width:0 }
 .artist-name { margin:0 0 6px; font:640 clamp(26px,4vw,42px)/1.08 var(--font-display); overflow-wrap:anywhere }
 .artist-facts { margin:0 0 4px; color:var(--dim); font-size:12px; line-height:1.5; overflow-wrap:anywhere }
-.artist-description {
-  margin:10px 0 0; max-width:88ch; color:var(--dim); font-size:13px; line-height:1.6;
-  overflow-wrap:anywhere; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:5;
-  -webkit-box-orient:vertical; overflow:hidden;
-}
 .artist-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px }
 #home .artist-subscribe {
   padding:9px 17px; margin:0; border-radius:999px; font-weight:650; font-size:13px;
