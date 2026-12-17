@@ -22,7 +22,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/record.webp" alt="SoundTube in action: paste a link, the track lands in the library and plays" width="100%" />
+  <img src="docs/screenshots/record.webp" alt="SoundTube in action: artist page, full-screen player and synced lyrics" width="100%" />
 </p>
 
 ---
