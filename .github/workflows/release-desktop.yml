@@ -26,7 +26,7 @@ jobs:
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --verify-tag --draft \
               --title "SoundTube $RELEASE_TAG" \
-              --notes 'Лицензии и исходники встроенного FFmpeg приложены к релизу. APK для Android — в релизах с префиксом android-.'
+              --notes 'FFmpeg license texts and corresponding sources are attached to this release. Android APKs are published under android-* tags.'
           fi
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
           id="$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)"
@@ -175,7 +175,7 @@ jobs:
 
   updater-manifest:
     if: vars.TAURI_UPDATER_PUBLIC_KEY != ''
-    needs: build
+    needs: [draft, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -183,22 +183,24 @@ jobs:
       - name: Publish update manifest to the release draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.draft.outputs.release_id }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release view "$RELEASE_TAG" --json assets > assets.json
-          gh release download "$RELEASE_TAG" --pattern '*.sig'
+          # Resolve the unpublished draft by its numeric id: looking it up by tag
+          # from a job without a checkout fails with "release not found".
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > release.json
           python3 - <<'PY'
           import json
           import os
+          import subprocess
           from pathlib import Path
           from urllib.parse import quote
 
           tag = os.environ["RELEASE_TAG"]
-          base_url = os.environ["GITHUB_SERVER_URL"]
           repository = os.environ["GITHUB_REPOSITORY"]
-          asset_names = [asset["name"] for asset in json.loads(Path("assets.json").read_text())["assets"]]
+          release = json.loads(Path("release.json").read_text(encoding="utf-8"))
+          assets = {asset["name"]: asset for asset in release["assets"]}
           platforms = {}
           for target, suffix in {
               "windows-x86_64-nsis": "-setup.exe",
@@ -207,18 +209,34 @@ jobs:
               "linux-x86_64-deb": ".deb",
               "linux-x86_64-rpm": ".rpm",
           }.items():
-              matches = [name for name in asset_names if name.endswith(suffix)]
+              matches = [name for name in assets if name.endswith(suffix)]
               if not matches and suffix == ".rpm":
                   continue
               name, = matches
-              signature = Path(f"{name}.sig").read_text(encoding="utf-8").strip()
+              sig_asset = assets[f"{name}.sig"]
+              signature = subprocess.check_output(
+                  [
+                      "gh", "api",
+                      "-H", "Accept: application/octet-stream",
+                      f"repos/{repository}/releases/assets/{sig_asset['id']}",
+                  ],
+                  text=True,
+              ).strip()
               if not signature:
                   raise ValueError(f"Missing signature for {name}")
               platforms[target] = {
-                  "url": f"{base_url}/{repository}/releases/download/{quote(tag, safe='')}/{quote(name)}",
+                  "url": f"https://github.com/{repository}/releases/download/{quote(tag, safe='')}/{quote(name)}",
                   "signature": signature,
               }
           manifest = {"version": tag.removeprefix("v"), "platforms": platforms}
           Path("latest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
           PY
-          gh release upload "$RELEASE_TAG" latest.json --clobber
+          existing_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name == "latest.json") | .id')"
+          if [ -n "$existing_id" ]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$existing_id"
+          fi
+          gh api --method POST \
+            -H "Content-Type: application/json" \
+            --input latest.json \
+            "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=latest.json" > /dev/null

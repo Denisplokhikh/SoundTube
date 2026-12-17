@@ -4,7 +4,7 @@ name: Android CI
 # поэтому и проверка здесь только по андроидной группе.
 on:
   push:
-    branches: [main]
+    branches: [main-desktop]
     paths:
       - 'android/**'
       - 'scripts/version.py'

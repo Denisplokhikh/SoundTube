@@ -4,7 +4,7 @@ name: CI
 # Android проверяется отдельно — .github/workflows/android-ci.yml.
 on:
   push:
-    branches: [main]
+    branches: [main-desktop]
     paths-ignore:
       - 'android/**'
       - '.github/workflows/android-ci.yml'

@@ -74,6 +74,6 @@ jobs:
             # и не должен получить андроидный релиз вместо своей сборки.
             gh release create "$GITHUB_REF_NAME" "$APK_NAME" \
               --title "SoundTube ${VERSION#v} (Android)" \
-              --notes "APK для Android. Десктопные сборки — в релизах без префикса android-." \
+              --notes "Android APK. Desktop builds are published under tags without the android- prefix." \
               --latest=false
           fi
