@@ -16,13 +16,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-import yt_dlp
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core import external_cache, online, text_match
+from app.core.lazy import LazyModule
 from app.core.library import LibraryTrack
 from app.core.ytdlp import RECOMMENDATION_NETWORK_OPTIONS, base_options
+
+yt_dlp = LazyModule("yt_dlp")
 from app.models import LibrarySource, PlaylistTrack
 from app.schemas import SimilarOnlineStatus
 

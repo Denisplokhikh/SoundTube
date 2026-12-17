@@ -11,7 +11,6 @@ import json
 import time
 from functools import lru_cache
 
-from ytmusicapi import YTMusic
 
 from app.config import settings
 from app.core import youtube_session
@@ -56,10 +55,12 @@ def auth_headers() -> dict[str, str] | None:
     return headers
 
 
-def client() -> YTMusic:
+def client():
     headers = auth_headers()
     if headers is None:
         raise RuntimeError("YouTube Music web session is not connected")
+    from ytmusicapi import YTMusic
+
     session = youtube_session.current() or {}
     proxies = {"https": settings.proxy} if settings.proxy else None
     return YTMusic(

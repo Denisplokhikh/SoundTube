@@ -9,13 +9,15 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import yt_dlp
 
 from app.config import settings
+from app.core.lazy import LazyModule
 from app.core.naming import build_relative_path, unique_path
 from app.core.tagging import Tags, embed_tags
 from app.core.ytdlp import base_options
 from app.platforms.base import TrackSpec, clean_text
+
+yt_dlp = LazyModule("yt_dlp")
 
 logger = logging.getLogger(__name__)
 

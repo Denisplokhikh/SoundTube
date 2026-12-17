@@ -11,8 +11,6 @@ import copy
 import re
 from functools import lru_cache
 
-from ytmusicapi.models.content.enums import LikeStatus
-
 from app.core import web_library, youtube_session
 
 BROWSE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{2,128}$")
@@ -317,6 +315,8 @@ def set_liked(video_id: str, liked: bool) -> dict:
     session = youtube_session.require_session()
     session_key = _session_key(session)
     api = web_library.client()
+    from ytmusicapi.models.content.enums import LikeStatus
+
     api.rate_song(video_id, LikeStatus.LIKE if liked else LikeStatus.INDIFFERENT)
     _artist_cached.cache_clear()
     web_library.clear_cache()

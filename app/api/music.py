@@ -8,7 +8,6 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from ytmusicapi import YTMusic
 
 from app.config import settings
 from app.core import online, similar, innertube, web_library, artists
@@ -76,9 +75,20 @@ def song(item):
                 duration=item.get("duration_seconds"), thumbnail=images[-1]["url"] if images else "")
 
 
+YTMusic = None
+
+
+def _ytmusic():
+    if YTMusic is not None:
+        return YTMusic
+    from ytmusicapi import YTMusic as client
+
+    return client
+
+
 @lru_cache(maxsize=80)
 def catalogue(kind, q, interval):
-    api = YTMusic(proxies={"https": settings.proxy} if settings.proxy else None)
+    api = _ytmusic()(proxies={"https": settings.proxy} if settings.proxy else None)
     if kind == "album":
         rows = api.get_album(q)["tracks"]
     elif kind == "artist":

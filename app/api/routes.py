@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import asyncio
 import hashlib
@@ -8,7 +8,6 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from httpx import HTTPError
-from yt_dlp.utils import YoutubeDLError
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -64,10 +63,10 @@ router = APIRouter(prefix="/api")
 MAX_JOBS = 100
 MAX_LIBRARY_ENTRIES = 5000
 
-# Версия HTTP-API. Desktop-оболочка сверяет её с API_REVISION в
-# src-tauri/src/lib.rs и не переиспользует сервер с другим значением:
-# иначе новый интерфейс открывается поверх старого бэкенда без нужных роутов.
-# Меняйте вместе с константой в lib.rs.
+# Р’РµСЂСЃРёСЏ HTTP-API. Desktop-РѕР±РѕР»РѕС‡РєР° СЃРІРµСЂСЏРµС‚ РµС‘ СЃ API_REVISION РІ
+# src-tauri/src/lib.rs Рё РЅРµ РїРµСЂРµРёСЃРїРѕР»СЊР·СѓРµС‚ СЃРµСЂРІРµСЂ СЃ РґСЂСѓРіРёРј Р·РЅР°С‡РµРЅРёРµРј:
+# РёРЅР°С‡Рµ РЅРѕРІС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ РѕС‚РєСЂС‹РІР°РµС‚СЃСЏ РїРѕРІРµСЂС… СЃС‚Р°СЂРѕРіРѕ Р±СЌРєРµРЅРґР° Р±РµР· РЅСѓР¶РЅС‹С… СЂРѕСѓС‚РѕРІ.
+# РњРµРЅСЏР№С‚Рµ РІРјРµСЃС‚Рµ СЃ РєРѕРЅСЃС‚Р°РЅС‚РѕР№ РІ lib.rs.
 API_REVISION = 17
 
 
@@ -75,11 +74,11 @@ API_REVISION = 17
 async def search_tracks(source: online.Source, q: str = Query(min_length=1, max_length=200)):
     query = q.strip()
     if not query:
-        raise HTTPException(422, "Введите название трека")
+        raise HTTPException(422, "Р’РІРµРґРёС‚Рµ РЅР°Р·РІР°РЅРёРµ С‚СЂРµРєР°")
     try:
         return await asyncio.to_thread(online.search, source, query)
-    except (YoutubeDLError, OSError) as exc:
-        raise HTTPException(502, f"{source}: поиск временно недоступен") from exc
+    except (online.yt_dlp.utils.DownloadError, OSError) as exc:
+        raise HTTPException(502, f"{source}: РїРѕРёСЃРє РІСЂРµРјРµРЅРЅРѕ РЅРµРґРѕСЃС‚СѓРїРµРЅ") from exc
 
 
 @router.post("/online/{source}/{identifier}/prepare", status_code=204)
@@ -95,8 +94,8 @@ async def online_stream(
 ):
     try:
         return await online.stream_audio(source, identifier, request.headers.get("range"), start=start)
-    except (YoutubeDLError, OSError, HTTPError) as exc:
-        raise HTTPException(502, f"{source}: не удалось открыть аудиопоток") from exc
+    except (online.yt_dlp.utils.DownloadError, OSError, HTTPError) as exc:
+        raise HTTPException(502, f"{source}: РЅРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ Р°СѓРґРёРѕРїРѕС‚РѕРє") from exc
 
 
 @router.get("/similar", response_model=SimilarResponse)
@@ -110,10 +109,10 @@ async def similar_tracks(
 ) -> SimilarResponse:
     audio = resolve_track_path(path)
     if audio is None:
-        raise HTTPException(404, "Трек не найден")
+        raise HTTPException(404, "РўСЂРµРє РЅРµ РЅР°Р№РґРµРЅ")
     title, artist, album, _ = read_track_meta(audio, Path(path))
     if not title.strip() or not artist.strip():
-        raise HTTPException(422, "У трека не заполнены название или исполнитель")
+        raise HTTPException(422, "РЈ С‚СЂРµРєР° РЅРµ Р·Р°РїРѕР»РЅРµРЅС‹ РЅР°Р·РІР°РЅРёРµ РёР»Рё РёСЃРїРѕР»РЅРёС‚РµР»СЊ")
 
     library = await asyncio.to_thread(scan_library, False)
     sources = await sources_by_relative(session)
@@ -132,8 +131,8 @@ async def similar_tracks(
             preview=preview,
             poll=poll,
         )
-    except (YoutubeDLError, OSError) as exc:
-        raise HTTPException(502, "Не удалось получить рекомендации") from exc
+    except (online.yt_dlp.utils.DownloadError, OSError) as exc:
+        raise HTTPException(502, "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ СЂРµРєРѕРјРµРЅРґР°С†РёРё") from exc
 
     items = [SimilarTrack(**row) for row in rows]
     return SimilarResponse(title=title, artist=artist, items=items, online_status=online_status)
@@ -147,8 +146,8 @@ async def health(request: Request) -> dict:
         "api": API_REVISION,
         "queue_running": runner.running,
     }
-    # Пути к папкам нужны desktop-оболочке (она сверяет data_dir), но не
-    # чужим устройствам в локальной сети.
+    # РџСѓС‚Рё Рє РїР°РїРєР°Рј РЅСѓР¶РЅС‹ desktop-РѕР±РѕР»РѕС‡РєРµ (РѕРЅР° СЃРІРµСЂСЏРµС‚ data_dir), РЅРѕ РЅРµ
+    # С‡СѓР¶РёРј СѓСЃС‚СЂРѕР№СЃС‚РІР°Рј РІ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё.
     if lan_auth.is_local_request(request):
         payload["music_dir"] = str(settings.music_dir)
         payload["data_dir"] = str(settings.data_dir)
@@ -175,11 +174,11 @@ async def auth_login(
     if lan_auth.limited(request):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Слишком много попыток. Подождите несколько минут.",
+            detail="РЎР»РёС€РєРѕРј РјРЅРѕРіРѕ РїРѕРїС‹С‚РѕРє. РџРѕРґРѕР¶РґРёС‚Рµ РЅРµСЃРєРѕР»СЊРєРѕ РјРёРЅСѓС‚.",
         )
     if not lan_auth.check_pin(payload.pin):
         lan_auth.register_failure(request)
-        raise HTTPException(status_code=401, detail="Неверный PIN")
+        raise HTTPException(status_code=401, detail="РќРµРІРµСЂРЅС‹Р№ PIN")
     lan_auth.reset_attempts(request)
     lan_auth.issue_cookie(response)
     return AuthStatus(
@@ -219,14 +218,14 @@ async def lan_info(request: Request) -> LanInfo:
 @router.get("/lan/qr.svg")
 async def lan_qr(request: Request) -> Response:
     if not lan_auth.is_local_request(request):
-        raise HTTPException(status_code=403, detail="QR доступен только с этого компьютера")
+        raise HTTPException(status_code=403, detail="QR РґРѕСЃС‚СѓРїРµРЅ С‚РѕР»СЊРєРѕ СЃ СЌС‚РѕРіРѕ РєРѕРјРїСЊСЋС‚РµСЂР°")
     url = lan_auth.lan_url()
     if not url:
-        raise HTTPException(status_code=409, detail="Доступ по локальной сети выключен")
+        raise HTTPException(status_code=409, detail="Р”РѕСЃС‚СѓРї РїРѕ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё РІС‹РєР»СЋС‡РµРЅ")
     try:
         svg = lan_auth.qr_svg(url)
-    except Exception as exc:  # noqa: BLE001 - qrcode может быть не установлен
-        raise HTTPException(status_code=503, detail=f"QR недоступен: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 - qrcode РјРѕР¶РµС‚ Р±С‹С‚СЊ РЅРµ СѓСЃС‚Р°РЅРѕРІР»РµРЅ
+        raise HTTPException(status_code=503, detail=f"QR РЅРµРґРѕСЃС‚СѓРїРµРЅ: {exc}") from exc
     return Response(
         content=svg,
         media_type="image/svg+xml",
@@ -237,7 +236,7 @@ async def lan_qr(request: Request) -> Response:
 @router.post("/lan/regenerate", response_model=LanInfo)
 async def lan_regenerate(request: Request) -> LanInfo:
     if not lan_auth.is_local_request(request):
-        raise HTTPException(status_code=403, detail="PIN можно сменить только с этого компьютера")
+        raise HTTPException(status_code=403, detail="PIN РјРѕР¶РЅРѕ СЃРјРµРЅРёС‚СЊ С‚РѕР»СЊРєРѕ СЃ СЌС‚РѕРіРѕ РєРѕРјРїСЊСЋС‚РµСЂР°")
     try:
         lan_auth.regenerate_pin()
     except ValueError as exc:
@@ -259,7 +258,7 @@ async def import_url(
     if platform is None:
         raise HTTPException(
             status_code=400,
-            detail="Поддерживаются YouTube Music (youtube.com, music.youtube.com) и SoundCloud",
+            detail="РџРѕРґРґРµСЂР¶РёРІР°СЋС‚СЃСЏ YouTube Music (youtube.com, music.youtube.com) Рё SoundCloud",
         )
 
     try:
@@ -271,7 +270,7 @@ async def import_url(
 
     tracks = collection.tracks[: settings.limit_tracks]
     if not tracks:
-        raise HTTPException(status_code=422, detail="В ссылке не нашлось треков")
+        raise HTTPException(status_code=422, detail="Р’ СЃСЃС‹Р»РєРµ РЅРµ РЅР°С€Р»РѕСЃСЊ С‚СЂРµРєРѕРІ")
 
     job = Job(
         url=payload.url,
@@ -320,7 +319,7 @@ async def list_jobs(
 async def get_job(job_id: str, session: AsyncSession = Depends(get_session)) -> Job:
     job = await session.get(Job, job_id, options=[selectinload(Job.tracks)])
     if job is None:
-        raise HTTPException(status_code=404, detail="Задача не найдена")
+        raise HTTPException(status_code=404, detail="Р—Р°РґР°С‡Р° РЅРµ РЅР°Р№РґРµРЅР°")
     return job
 
 
@@ -331,9 +330,9 @@ async def retry_job(
 ) -> Job:
     job = await session.get(Job, job_id, options=[selectinload(Job.tracks)])
     if job is None:
-        raise HTTPException(status_code=404, detail="Задача не найдена")
+        raise HTTPException(status_code=404, detail="Р—Р°РґР°С‡Р° РЅРµ РЅР°Р№РґРµРЅР°")
     if job.status in {"running", "pending"}:
-        raise HTTPException(status_code=409, detail="Задача уже в очереди")
+        raise HTTPException(status_code=409, detail="Р—Р°РґР°С‡Р° СѓР¶Рµ РІ РѕС‡РµСЂРµРґРё")
 
     retryable = 0
     for track in job.tracks:
@@ -342,7 +341,7 @@ async def retry_job(
             track.error = None
             retryable += 1
     if retryable == 0:
-        raise HTTPException(status_code=409, detail="Нет треков для повтора")
+        raise HTTPException(status_code=409, detail="РќРµС‚ С‚СЂРµРєРѕРІ РґР»СЏ РїРѕРІС‚РѕСЂР°")
 
     job.failed = 0
     job.error = None
@@ -358,7 +357,7 @@ async def retry_job(
 async def delete_job(job_id: str, session: AsyncSession = Depends(get_session)) -> Response:
     job = await session.get(Job, job_id, options=[selectinload(Job.tracks)])
     if job is None:
-        raise HTTPException(status_code=404, detail="Задача не найдена")
+        raise HTTPException(status_code=404, detail="Р—Р°РґР°С‡Р° РЅРµ РЅР°Р№РґРµРЅР°")
     await session.delete(job)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -386,10 +385,10 @@ async def library(refresh: bool = False, session: AsyncSession = Depends(get_ses
 
 @router.delete("/library", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_track(path: str) -> Response:
-    """Удаляет файл трека с диска. Папки артиста и альбома остаются."""
+    """РЈРґР°Р»СЏРµС‚ С„Р°Р№Р» С‚СЂРµРєР° СЃ РґРёСЃРєР°. РџР°РїРєРё Р°СЂС‚РёСЃС‚Р° Рё Р°Р»СЊР±РѕРјР° РѕСЃС‚Р°СЋС‚СЃСЏ."""
     file = resolve_track_path(path)
     if file is None:
-        raise HTTPException(status_code=404, detail="Файл не найден")
+        raise HTTPException(status_code=404, detail="Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ")
 
     try:
         await asyncio.to_thread(file.unlink)
@@ -397,23 +396,23 @@ async def delete_track(path: str) -> Response:
     except PermissionError as exc:
         raise HTTPException(
             status_code=409,
-            detail="Файл занят: остановите воспроизведение и попробуйте снова",
+            detail="Р¤Р°Р№Р» Р·Р°РЅСЏС‚: РѕСЃС‚Р°РЅРѕРІРёС‚Рµ РІРѕСЃРїСЂРѕРёР·РІРµРґРµРЅРёРµ Рё РїРѕРїСЂРѕР±СѓР№С‚Рµ СЃРЅРѕРІР°",
         ) from exc
     except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"Не удалось удалить файл: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"РќРµ СѓРґР°Р»РѕСЃСЊ СѓРґР°Р»РёС‚СЊ С„Р°Р№Р»: {exc}") from exc
 
     invalidate_cache()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# ---------- экспорт для мобильного приложения ----------
+# ---------- СЌРєСЃРїРѕСЂС‚ РґР»СЏ РјРѕР±РёР»СЊРЅРѕРіРѕ РїСЂРёР»РѕР¶РµРЅРёСЏ ----------
 
 
 @router.get("/sync/export")
 async def export_library(
     include_local: bool = False, session: AsyncSession = Depends(get_session)
 ) -> Response:
-    """JSON-снимок библиотеки: телефон импортирует его и скачает недостающее."""
+    """JSON-СЃРЅРёРјРѕРє Р±РёР±Р»РёРѕС‚РµРєРё: С‚РµР»РµС„РѕРЅ РёРјРїРѕСЂС‚РёСЂСѓРµС‚ РµРіРѕ Рё СЃРєР°С‡Р°РµС‚ РЅРµРґРѕСЃС‚Р°СЋС‰РµРµ."""
     payload = await build_export(session, include_local=include_local)
     body = json.dumps(payload, ensure_ascii=False, indent=2)
     return Response(
@@ -427,10 +426,10 @@ async def export_library(
 
 @router.post("/sync/export")
 async def save_library_export(session: AsyncSession = Depends(get_session)) -> dict:
-    """Сохраняет тот же снимок в «Загрузки» и возвращает путь к файлу.
+    """РЎРѕС…СЂР°РЅСЏРµС‚ С‚РѕС‚ Р¶Рµ СЃРЅРёРјРѕРє РІ В«Р—Р°РіСЂСѓР·РєРёВ» Рё РІРѕР·РІСЂР°С‰Р°РµС‚ РїСѓС‚СЊ Рє С„Р°Р№Р»Сѓ.
 
-    Нужен для десктопной оболочки: вебвью не обязана поддерживать скачивание
-    по ссылке, а файл пользователю всё равно надо как-то перенести на телефон.
+    РќСѓР¶РµРЅ РґР»СЏ РґРµСЃРєС‚РѕРїРЅРѕР№ РѕР±РѕР»РѕС‡РєРё: РІРµР±РІСЊСЋ РЅРµ РѕР±СЏР·Р°РЅР° РїРѕРґРґРµСЂР¶РёРІР°С‚СЊ СЃРєР°С‡РёРІР°РЅРёРµ
+    РїРѕ СЃСЃС‹Р»РєРµ, Р° С„Р°Р№Р» РїРѕР»СЊР·РѕРІР°С‚РµР»СЋ РІСЃС‘ СЂР°РІРЅРѕ РЅР°РґРѕ РєР°Рє-С‚Рѕ РїРµСЂРµРЅРµСЃС‚Рё РЅР° С‚РµР»РµС„РѕРЅ.
     """
     payload = await build_export(session)
     target = export_target()
@@ -447,17 +446,17 @@ async def save_library_export(session: AsyncSession = Depends(get_session)) -> d
 async def import_library(
     payload: SyncImportRequest, session: AsyncSession = Depends(get_session)
 ) -> SyncImportResponse:
-    """Восстанавливает библиотеку из файла экспорта (см. GET /sync/export).
+    """Р’РѕСЃСЃС‚Р°РЅР°РІР»РёРІР°РµС‚ Р±РёР±Р»РёРѕС‚РµРєСѓ РёР· С„Р°Р№Р»Р° СЌРєСЃРїРѕСЂС‚Р° (СЃРј. GET /sync/export).
 
-    - Треки, уже присутствующие на диске, обновляют `library_sources`.
-    - Отсутствующие треки ставятся в очередь одной задачей «Импорт библиотеки»
-      (kind="sync"), чтобы её можно было раскрыть, контролировать и отменить
-      целиком, как импорт плейлиста.
-    - Запись о старой загрузке не отменяет скачивание: если файла на диске
-      нет, трек качается заново.
-    - Плейлисты восстанавливаются для треков, уже имеющихся на диске.
-      После завершения загрузки недостающих треков повторный импорт того же
-      файла добавит их в плейлисты.
+    - РўСЂРµРєРё, СѓР¶Рµ РїСЂРёСЃСѓС‚СЃС‚РІСѓСЋС‰РёРµ РЅР° РґРёСЃРєРµ, РѕР±РЅРѕРІР»СЏСЋС‚ `library_sources`.
+    - РћС‚СЃСѓС‚СЃС‚РІСѓСЋС‰РёРµ С‚СЂРµРєРё СЃС‚Р°РІСЏС‚СЃСЏ РІ РѕС‡РµСЂРµРґСЊ РѕРґРЅРѕР№ Р·Р°РґР°С‡РµР№ В«РРјРїРѕСЂС‚ Р±РёР±Р»РёРѕС‚РµРєРёВ»
+      (kind="sync"), С‡С‚РѕР±С‹ РµС‘ РјРѕР¶РЅРѕ Р±С‹Р»Рѕ СЂР°СЃРєСЂС‹С‚СЊ, РєРѕРЅС‚СЂРѕР»РёСЂРѕРІР°С‚СЊ Рё РѕС‚РјРµРЅРёС‚СЊ
+      С†РµР»РёРєРѕРј, РєР°Рє РёРјРїРѕСЂС‚ РїР»РµР№Р»РёСЃС‚Р°.
+    - Р—Р°РїРёСЃСЊ Рѕ СЃС‚Р°СЂРѕР№ Р·Р°РіСЂСѓР·РєРµ РЅРµ РѕС‚РјРµРЅСЏРµС‚ СЃРєР°С‡РёРІР°РЅРёРµ: РµСЃР»Рё С„Р°Р№Р»Р° РЅР° РґРёСЃРєРµ
+      РЅРµС‚, С‚СЂРµРє РєР°С‡Р°РµС‚СЃСЏ Р·Р°РЅРѕРІРѕ.
+    - РџР»РµР№Р»РёСЃС‚С‹ РІРѕСЃСЃС‚Р°РЅР°РІР»РёРІР°СЋС‚СЃСЏ РґР»СЏ С‚СЂРµРєРѕРІ, СѓР¶Рµ РёРјРµСЋС‰РёС…СЃСЏ РЅР° РґРёСЃРєРµ.
+      РџРѕСЃР»Рµ Р·Р°РІРµСЂС€РµРЅРёСЏ Р·Р°РіСЂСѓР·РєРё РЅРµРґРѕСЃС‚Р°СЋС‰РёС… С‚СЂРµРєРѕРІ РїРѕРІС‚РѕСЂРЅС‹Р№ РёРјРїРѕСЂС‚ С‚РѕРіРѕ Р¶Рµ
+      С„Р°Р№Р»Р° РґРѕР±Р°РІРёС‚ РёС… РІ РїР»РµР№Р»РёСЃС‚С‹.
     """
     await sync_sources_from_tracks(session)
 
@@ -468,9 +467,9 @@ async def import_library(
             url_to_relative[source.source_url] = relative
 
     sources_updated = 0
-    # Треки, которых нет на диске: соберём их в одну задачу, чтобы в
-    # «Загрузках» был один раскрывающийся пункт «Импорт библиотеки», как у
-    # плейлиста, а не десятки отдельных карточек по одному треку.
+    # РўСЂРµРєРё, РєРѕС‚РѕСЂС‹С… РЅРµС‚ РЅР° РґРёСЃРєРµ: СЃРѕР±РµСЂС‘Рј РёС… РІ РѕРґРЅСѓ Р·Р°РґР°С‡Сѓ, С‡С‚РѕР±С‹ РІ
+    # В«Р—Р°РіСЂСѓР·РєР°С…В» Р±С‹Р» РѕРґРёРЅ СЂР°СЃРєСЂС‹РІР°СЋС‰РёР№СЃСЏ РїСѓРЅРєС‚ В«РРјРїРѕСЂС‚ Р±РёР±Р»РёРѕС‚РµРєРёВ», РєР°Рє Сѓ
+    # РїР»РµР№Р»РёСЃС‚Р°, Р° РЅРµ РґРµСЃСЏС‚РєРё РѕС‚РґРµР»СЊРЅС‹С… РєР°СЂС‚РѕС‡РµРє РїРѕ РѕРґРЅРѕРјСѓ С‚СЂРµРєСѓ.
     queued: list[tuple[str, str, str, str]] = []  # url, title, artist, platform
     seen_urls: set[str] = set()
 
@@ -483,7 +482,7 @@ async def import_library(
         title = (track.title or "").strip()
         artist = (track.artist or "").strip()
 
-        # Явный relative_path из экспорта — самый надёжный способ привязки.
+        # РЇРІРЅС‹Р№ relative_path РёР· СЌРєСЃРїРѕСЂС‚Р° вЂ” СЃР°РјС‹Р№ РЅР°РґС‘Р¶РЅС‹Р№ СЃРїРѕСЃРѕР± РїСЂРёРІСЏР·РєРё.
         path = resolve_track_path(relative) if relative else None
         if path is not None:
             await remember_source(
@@ -498,8 +497,8 @@ async def import_library(
             sources_updated += 1
             continue
 
-        # Если relative_path не указан или файл не найден, ищем по URL
-        # среди уже известных источников.
+        # Р•СЃР»Рё relative_path РЅРµ СѓРєР°Р·Р°РЅ РёР»Рё С„Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ, РёС‰РµРј РїРѕ URL
+        # СЃСЂРµРґРё СѓР¶Рµ РёР·РІРµСЃС‚РЅС‹С… РёСЃС‚РѕС‡РЅРёРєРѕРІ.
         existing_relative = url_to_relative.get(url)
         existing_path = (
             resolve_track_path(existing_relative) if existing_relative else None
@@ -517,7 +516,7 @@ async def import_library(
             sources_updated += 1
             continue
 
-        # Уже стоит в очереди на скачивание — не дублируем.
+        # РЈР¶Рµ СЃС‚РѕРёС‚ РІ РѕС‡РµСЂРµРґРё РЅР° СЃРєР°С‡РёРІР°РЅРёРµ вЂ” РЅРµ РґСѓР±Р»РёСЂСѓРµРј.
         active = await session.scalar(
             select(Track)
             .where(Track.source_url == url)
@@ -527,9 +526,9 @@ async def import_library(
         if active is not None:
             continue
 
-        # Скачан ранее — обновим источник, только если файл действительно
-        # на месте. Раньше запись о старой загрузке молча «съедала» трек:
-        # файл удалён, а импорт ничего не добавлял в очередь.
+        # РЎРєР°С‡Р°РЅ СЂР°РЅРµРµ вЂ” РѕР±РЅРѕРІРёРј РёСЃС‚РѕС‡РЅРёРє, С‚РѕР»СЊРєРѕ РµСЃР»Рё С„Р°Р№Р» РґРµР№СЃС‚РІРёС‚РµР»СЊРЅРѕ
+        # РЅР° РјРµСЃС‚Рµ. Р Р°РЅСЊС€Рµ Р·Р°РїРёСЃСЊ Рѕ СЃС‚Р°СЂРѕР№ Р·Р°РіСЂСѓР·РєРµ РјРѕР»С‡Р° В«СЃСЉРµРґР°Р»Р°В» С‚СЂРµРє:
+        # С„Р°Р№Р» СѓРґР°Р»С‘РЅ, Р° РёРјРїРѕСЂС‚ РЅРёС‡РµРіРѕ РЅРµ РґРѕР±Р°РІР»СЏР» РІ РѕС‡РµСЂРµРґСЊ.
         done = await session.scalar(
             select(Track)
             .where(Track.source_url == url)
@@ -552,7 +551,7 @@ async def import_library(
                 sources_updated += 1
                 continue
 
-        # Файла нет (нет записи на диске, старый источник мёртв) — качаем заново.
+        # Р¤Р°Р№Р»Р° РЅРµС‚ (РЅРµС‚ Р·Р°РїРёСЃРё РЅР° РґРёСЃРєРµ, СЃС‚Р°СЂС‹Р№ РёСЃС‚РѕС‡РЅРёРє РјС‘СЂС‚РІ) вЂ” РєР°С‡Р°РµРј Р·Р°РЅРѕРІРѕ.
         platform = detect_platform(url) or (track.platform or "")
         if not platform:
             continue
@@ -566,7 +565,7 @@ async def import_library(
             url="soundtube://library-import",
             platform=platforms[0] if len(platforms) == 1 else "mixed",
             kind="sync",
-            title=f"Импорт библиотеки · {datetime.now().strftime('%d.%m %H:%M')}",
+            title=f"РРјРїРѕСЂС‚ Р±РёР±Р»РёРѕС‚РµРєРё В· {datetime.now().strftime('%d.%m %H:%M')}",
             audio_format=settings.audio_format,
             total=len(queued),
             status="pending",
@@ -589,8 +588,8 @@ async def import_library(
         await session.refresh(job)
         await runner.enqueue(job.id)
 
-    # Перечитываем sources после обновлений, чтобы плейлисты использовали
-    # актуальный маппинг URL → файл.
+    # РџРµСЂРµС‡РёС‚С‹РІР°РµРј sources РїРѕСЃР»Рµ РѕР±РЅРѕРІР»РµРЅРёР№, С‡С‚РѕР±С‹ РїР»РµР№Р»РёСЃС‚С‹ РёСЃРїРѕР»СЊР·РѕРІР°Р»Рё
+    # Р°РєС‚СѓР°Р»СЊРЅС‹Р№ РјР°РїРїРёРЅРі URL в†’ С„Р°Р№Р».
     sources = await sources_by_relative(session)
     url_to_relative.clear()
     for relative, source in sources.items():
@@ -612,8 +611,8 @@ async def import_library(
             await session.flush()
             by_name[name.lower()] = playlist
             created += 1
-            # У нового объекта коллекция items ещё не загружена — чтение
-            # спровоцировало бы ленивый SQL, потому считаем с нуля.
+            # РЈ РЅРѕРІРѕРіРѕ РѕР±СЉРµРєС‚Р° РєРѕР»Р»РµРєС†РёСЏ items РµС‰С‘ РЅРµ Р·Р°РіСЂСѓР¶РµРЅР° вЂ” С‡С‚РµРЅРёРµ
+            # СЃРїСЂРѕРІРѕС†РёСЂРѕРІР°Р»Рѕ Р±С‹ Р»РµРЅРёРІС‹Р№ SQL, РїРѕС‚РѕРјСѓ СЃС‡РёС‚Р°РµРј СЃ РЅСѓР»СЏ.
             existing: set[str] = set()
             position = 0
             is_new = True
@@ -628,9 +627,9 @@ async def import_library(
             if relative is None or relative in existing or resolve_track_path(relative) is None:
                 skipped += 1
                 continue
-            # Строки добавляем напрямую, а не через playlist.items.append:
-            # у нового плейлиста коллекция ещё не загружена, и append
-            # спровоцировал бы ленивый SQL в асинхронном контексте.
+            # РЎС‚СЂРѕРєРё РґРѕР±Р°РІР»СЏРµРј РЅР°РїСЂСЏРјСѓСЋ, Р° РЅРµ С‡РµСЂРµР· playlist.items.append:
+            # Сѓ РЅРѕРІРѕРіРѕ РїР»РµР№Р»РёСЃС‚Р° РєРѕР»Р»РµРєС†РёСЏ РµС‰С‘ РЅРµ Р·Р°РіСЂСѓР¶РµРЅР°, Рё append
+            # СЃРїСЂРѕРІРѕС†РёСЂРѕРІР°Р» Р±С‹ Р»РµРЅРёРІС‹Р№ SQL РІ Р°СЃРёРЅС…СЂРѕРЅРЅРѕРј РєРѕРЅС‚РµРєСЃС‚Рµ.
             new_rows.append(
                 PlaylistTrack(
                     playlist_id=playlist.id, relative_path=relative, position=position
@@ -657,7 +656,7 @@ async def import_library(
     )
 
 
-# ---------- настройки ----------
+# ---------- РЅР°СЃС‚СЂРѕР№РєРё ----------
 
 
 @router.get("/settings", response_model=SettingsOut)
@@ -672,7 +671,7 @@ async def read_settings() -> SettingsOut:
 
 @router.patch("/settings", response_model=SettingsOut)
 async def update_settings(payload: SettingsUpdate) -> SettingsOut:
-    """Меняет настройки. `music_dir: null` — сброс на значение по умолчанию."""
+    """РњРµРЅСЏРµС‚ РЅР°СЃС‚СЂРѕР№РєРё. `music_dir: null` вЂ” СЃР±СЂРѕСЃ РЅР° Р·РЅР°С‡РµРЅРёРµ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ."""
     if "music_dir" in payload.model_fields_set:
         try:
             if payload.music_dir is None:
@@ -689,7 +688,7 @@ async def update_settings(payload: SettingsUpdate) -> SettingsOut:
 async def stream(path: str) -> FileResponse:
     file = resolve_track_path(path)
     if file is None:
-        raise HTTPException(status_code=404, detail="Файл не найден")
+        raise HTTPException(status_code=404, detail="Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ")
     return FileResponse(file)
 
 
@@ -697,11 +696,11 @@ async def stream(path: str) -> FileResponse:
 async def artwork(path: str, request: Request) -> Response:
     file = resolve_track_path(path)
     if file is None:
-        raise HTTPException(status_code=404, detail="Файл не найден")
+        raise HTTPException(status_code=404, detail="Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ")
 
     cover = await asyncio.to_thread(extract_cover, file)
     if not cover:
-        raise HTTPException(status_code=404, detail="Обложка не найдена")
+        raise HTTPException(status_code=404, detail="РћР±Р»РѕР¶РєР° РЅРµ РЅР°Р№РґРµРЅР°")
 
     etag = f'"{hashlib.md5(cover).hexdigest()}"'
     if request.headers.get("if-none-match") == etag:
@@ -723,10 +722,10 @@ async def lyrics(
     refresh: bool = False,
     session: AsyncSession = Depends(get_session),
 ) -> LyricsResponse:
-    """Возвращает текст песни (синхронный `.lrc` или обычный) с диска либо из сети."""
+    """Р’РѕР·РІСЂР°С‰Р°РµС‚ С‚РµРєСЃС‚ РїРµСЃРЅРё (СЃРёРЅС…СЂРѕРЅРЅС‹Р№ `.lrc` РёР»Рё РѕР±С‹С‡РЅС‹Р№) СЃ РґРёСЃРєР° Р»РёР±Рѕ РёР· СЃРµС‚Рё."""
     file = resolve_track_path(path)
     if file is None:
-        raise HTTPException(status_code=404, detail="Файл не найден")
+        raise HTTPException(status_code=404, detail="Р¤Р°Р№Р» РЅРµ РЅР°Р№РґРµРЅ")
 
     source = await session.get(LibrarySource, path)
     result = await get_track_lyrics(
@@ -753,7 +752,7 @@ async def online_lyrics(
     return LyricsResponse.model_validate(result)
 
 
-# ---------- плейлисты ----------
+# ---------- РїР»РµР№Р»РёСЃС‚С‹ ----------
 
 
 def _playlist_summary(playlist: Playlist) -> PlaylistSummary:
@@ -766,7 +765,7 @@ def _playlist_summary(playlist: Playlist) -> PlaylistSummary:
 
 
 async def _playlist_detail(playlist: Playlist) -> PlaylistDetail:
-    """Сопоставляет записи плейлиста с файлами на диске."""
+    """РЎРѕРїРѕСЃС‚Р°РІР»СЏРµС‚ Р·Р°РїРёСЃРё РїР»РµР№Р»РёСЃС‚Р° СЃ С„Р°Р№Р»Р°РјРё РЅР° РґРёСЃРєРµ."""
     index = {track.relative_path: track for track in await asyncio.to_thread(scan_library)}
 
     entries: list[LibraryEntry] = []
@@ -794,7 +793,7 @@ async def _playlist_or_404(playlist_id: str, session: AsyncSession) -> Playlist:
         Playlist, playlist_id, options=[selectinload(Playlist.items)]
     )
     if playlist is None:
-        raise HTTPException(status_code=404, detail="Плейлист не найден")
+        raise HTTPException(status_code=404, detail="РџР»РµР№Р»РёСЃС‚ РЅРµ РЅР°Р№РґРµРЅ")
     return playlist
 
 
@@ -893,7 +892,7 @@ async def remove_playlist_track(
             await session.commit()
             return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-    raise HTTPException(status_code=404, detail="Трека нет в этом плейлисте")
+    raise HTTPException(status_code=404, detail="РўСЂРµРєР° РЅРµС‚ РІ СЌС‚РѕРј РїР»РµР№Р»РёСЃС‚Рµ")
 
 
 __all__ = ["router", "TrackOut"]

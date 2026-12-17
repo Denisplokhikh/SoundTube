@@ -14,13 +14,15 @@ from urllib.parse import parse_qs, urlsplit
 
 import anyio
 import httpx
-import yt_dlp
 from fastapi import HTTPException
 from starlette.responses import StreamingResponse
 
 from app.config import settings
 from app.core import text_match, innertube
+from app.core.lazy import LazyModule
 from app.core.ytdlp import RECOMMENDATION_NETWORK_OPTIONS, base_options
+
+yt_dlp = LazyModule("yt_dlp")
 
 Source = Literal["youtube", "soundcloud"]
 STREAM_CACHE_TTL = 120

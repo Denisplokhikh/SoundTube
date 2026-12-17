@@ -5,10 +5,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import yt_dlp
-
 from app.config import settings
 from app.core import youtube_session
+from app.core.lazy import LazyModule
+
+yt_dlp = LazyModule("yt_dlp")
 
 RECOMMENDATION_NETWORK_OPTIONS = {
     "socket_timeout": 10,

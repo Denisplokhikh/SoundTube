@@ -12,7 +12,12 @@ from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
-from PIL import Image, ImageOps
+
+
+def _pil():
+    from PIL import Image, ImageOps
+
+    return Image, ImageOps
 
 # Обложка в кэше уже пережата до 512 px, поэтому 3 МБ с запасом хватает
 # на исходник любого формата. Отдельный потолок нужен, чтобы не тянуть
@@ -138,6 +143,7 @@ def _prepare(data: bytes) -> bytes | None:
         return None
 
     try:
+        Image, ImageOps = _pil()
         with Image.open(io.BytesIO(data)) as image:
             if image.width * image.height > MAX_COVER_PIXELS:
                 return None
@@ -156,7 +162,7 @@ def _prepare(data: bytes) -> bytes | None:
         return None
 
 
-def _encode(image: Image.Image) -> bytes:
+def _encode(image) -> bytes:
     buffer = io.BytesIO()
     try:
         image.save(buffer, format="WEBP", quality=COVER_QUALITY, method=4)
