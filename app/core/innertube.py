@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -17,6 +18,10 @@ _lib = _root / "build/install/music/lib"
 _enabled = False
 _process = None
 _lock = asyncio.Lock()
+INNERTUBE_IDLE_SECONDS = 300
+_active_streams = 0
+_last_used = 0.0
+_idle_task = None
 
 
 def _session():
@@ -112,6 +117,57 @@ async def _terminate(proc):
     await proc.wait()
 
 
+def _touch():
+    global _last_used
+    _last_used = time.monotonic()
+
+
+def _start_idle_watchdog():
+    global _idle_task
+    if INNERTUBE_IDLE_SECONDS <= 0:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    if _idle_task is None or _idle_task.done() or _idle_task.get_loop() is not loop:
+        _idle_task = loop.create_task(_idle_watchdog())
+
+
+async def _shutdown_process(proc):
+    if not proc or proc.returncode is not None:
+        return
+    # Closing stdin asks the helper to finish its loop and stop its children
+    # (the PO token sidecar); fall back to a hard kill if it is busy.
+    try:
+        if proc.stdin:
+            proc.stdin.close()
+    except (OSError, ValueError):
+        pass
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=2.5)
+    except (asyncio.TimeoutError, TimeoutError):
+        await _terminate(proc)
+
+
+async def _idle_watchdog():
+    global _idle_task, _process
+    try:
+        while _process is not None:
+            if _active_streams > 0:
+                await asyncio.sleep(min(0.5, max(0.01, INNERTUBE_IDLE_SECONDS)))
+                continue
+            remaining = INNERTUBE_IDLE_SECONDS - (time.monotonic() - _last_used)
+            if remaining <= 0:
+                proc, _process = _process, None
+                await _shutdown_process(proc)
+                return
+            await asyncio.sleep(min(remaining, 5.0))
+    finally:
+        if _idle_task is asyncio.current_task():
+            _idle_task = None
+
+
 async def start():
     global _enabled
     # Keep the JVM off the local playback path until the first YouTube request.
@@ -124,6 +180,7 @@ async def restart():
 
 
 async def sabr(video, start: float = 0.0):
+    global _active_streams
     if not available():
         return None
     try:
@@ -132,9 +189,16 @@ async def sabr(video, start: float = 0.0):
         return None
     if not proc:
         return None
+    _active_streams += 1
+    _touch()
 
     async def close():
-        await _terminate(proc)
+        global _active_streams
+        try:
+            await _terminate(proc)
+        finally:
+            _active_streams = max(0, _active_streams - 1)
+            _touch()
 
     try:
         async with asyncio.timeout(25):
@@ -157,21 +221,14 @@ async def sabr(video, start: float = 0.0):
 
 
 async def stop():
-    global _process, _enabled
+    global _process, _enabled, _idle_task
     _enabled = False
+    task, _idle_task = _idle_task, None
+    if task is not None and not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     proc, _process = _process, None
-    if proc and proc.returncode is None:
-        # Closing stdin asks the helper to finish its loop and stop its children
-        # (the PO token sidecar); fall back to a hard kill if it is busy.
-        try:
-            if proc.stdin:
-                proc.stdin.close()
-        except (OSError, ValueError):
-            pass
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=2.5)
-        except (asyncio.TimeoutError, TimeoutError):
-            await _terminate(proc)
+    await _shutdown_process(proc)
 
 
 def available():
@@ -196,6 +253,8 @@ async def resolve(video):
                 await _terminate(proc)
                 return None
             _process = proc
+        _touch()
+        _start_idle_watchdog()
         try:
             async with asyncio.timeout(25):
                 await _send(_process, video)
@@ -203,6 +262,7 @@ async def resolve(video):
                 if line.strip() == b"READY":
                     line = await _process.stdout.readline()
                 result = json.loads(line)
+                _touch()
                 if isinstance(result, dict):
                     if isinstance(result.get("url"), str) and result["url"].startswith("https://"):
                         return result
