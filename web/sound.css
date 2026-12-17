@@ -91,14 +91,6 @@
   box-shadow: inset 0 1px 5px #ffffff18;
 }
 
-#home .sound-hero .sw-art::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(112deg, transparent 30%, #e0e5ff19, transparent 68%);
-  transform: translateX(-100%);
-}
-
 #home .sound-hero .sw-art svg {
   position: absolute;
   inset: 0 0 0 auto;
@@ -106,12 +98,9 @@
   height: 100%;
   stroke-width: 0.8;
   stroke: url(#sw-moon-light);
-  filter: drop-shadow(0 0 6px #9caaff88);
 }
 
 #home .sound-hero .sw-art g {
-  transform-origin: 70% 50%;
-  transition: opacity 0.6s ease;
   opacity: 0.7;
 }
 
@@ -376,42 +365,6 @@
 #home .sound-hero .sw-control:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-/* ---------- анимации волн (как в Android-приложении) ---------- */
-
-@media (prefers-reduced-motion: no-preference) {
-  #home .sound-hero .sw-card::before {
-    animation: sw-moon-rim 14s linear infinite;
-  }
-
-  #home .sound-hero .sw-art::after {
-    animation: sw-moon-glint 9s ease-in-out infinite;
-  }
-
-  #home .sound-hero .sw.is-live .sw-art g {
-    animation: sw-moon-wave 3.2s ease-in-out infinite alternate;
-  }
-
-  #home .sound-hero .sw.is-live .sw-art g:last-child {
-    animation-direction: alternate-reverse;
-    animation-duration: 2.4s;
-  }
-
-  @keyframes sw-moon-rim {
-    to { transform: translate(-50%, -50%) rotate(1turn); }
-  }
-
-  @keyframes sw-moon-glint {
-    0%, 40% { transform: translateX(-100%); }
-    85%, 100% { transform: translateX(100%); }
-  }
-
-  @keyframes sw-moon-wave {
-    0%, 100% { transform: none; }
-    45% { transform: translateY(-5%) rotate(7deg) scaleY(1.12); }
-    80% { transform: translateY(3%) rotate(-4deg) scaleY(0.8); }
-  }
 }
 
 /* ---------- индикатор загрузки ---------- */
