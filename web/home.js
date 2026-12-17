@@ -459,7 +459,7 @@ const music = (() => {
     if (user.connected) {
       profile.className = "yt-summary";
       const label = document.createElement("span");
-      label.textContent = profile.textContent + " · ♥ " + (user.likes_count ?? user.likes.length).toLocaleString(state.lang);
+      label.textContent = profile.textContent;
       profile.replaceChildren(avatar(user), label);
       profile.title = label.textContent;
     }
