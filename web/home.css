@@ -145,6 +145,25 @@
 }
 #view-tracks .library-action:disabled { opacity:.55; cursor:wait }
 
+/* Круглые кнопки «Скачать» и «Играть» в шапке понравившихся треков — как в Android. */
+#view-tracks .library-liked-actions { gap:8px; flex-wrap:nowrap }
+#view-tracks .library-action.is-round {
+  display:grid; place-items:center; flex:0 0 auto;
+  width:42px; height:42px; min-height:42px; padding:0; margin:0;
+  border:0; border-radius:50%;
+  background:color-mix(in srgb,var(--text) 9%,transparent);
+  color:var(--text);
+  transition:background .15s ease, transform .15s ease;
+}
+#view-tracks .library-action.is-round:hover:not(:disabled) {
+  background:color-mix(in srgb,var(--text) 17%,transparent);
+  border-color:transparent;
+}
+#view-tracks .library-action.is-round:active:not(:disabled) { transform:scale(.94) }
+#view-tracks .library-action.is-round:disabled { opacity:.5; cursor:default }
+#view-tracks .library-action.is-round svg { width:19px; height:19px; flex:none }
+#view-tracks .library-action.library-liked-play svg { width:22px; height:22px; margin-left:2px }
+
 .library-row {
   display:flex; flex-wrap:nowrap; gap:14px; align-items:stretch;
   min-width:0; max-width:100%; padding:2px 2px 10px;

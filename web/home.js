@@ -786,7 +786,11 @@ const music = (() => {
   let libraryLikesCount = 0;
   let libraryExpanded = false;
   let libraryLikesSection = null;
+  let queuingLikes = false;
   const LIBRARY_LIKES_CHUNK = 8;
+  const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
+  const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" class="filled"><path d="M7 4v16l13-8z"/></svg>';
+  const SAVED_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 6"/></svg>';
 
   function libraryArt(tag, className, src, fallback) {
     const box = document.createElement(tag);
@@ -873,16 +877,86 @@ const music = (() => {
       return;
     }
     const actions = document.createElement("div");
-    actions.className = "library-section-actions";
+    actions.className = "library-section-actions library-liked-actions";
+
+    const likedTracks = () => {
+      const seen = new Set();
+      return libraryLikes.filter((track) => {
+        if (!track || typeof track.source_url !== "string" || !track.source_url) return false;
+        if (seen.has(track.source_url)) return false;
+        seen.add(track.source_url);
+        return true;
+      });
+    };
+    const likedDownloadState = () => {
+      const tracks = likedTracks();
+      const downloaded = new Set(
+        (state.tracks || []).map((track) => track && track.source_url).filter(Boolean),
+      );
+      const saved = state.libraryLoaded && tracks.length > 0 &&
+        tracks.every((track) => downloaded.has(track.source_url));
+      return { tracks, saved, disabled: !tracks.length || queuingLikes || saved };
+    };
+
+    const downloadLiked = document.createElement("button");
+    downloadLiked.type = "button";
+    downloadLiked.className = "library-action is-round library-liked-download";
+    const syncDownloadLiked = () => {
+      const { saved, disabled } = likedDownloadState();
+      downloadLiked.disabled = disabled;
+      downloadLiked.innerHTML = saved ? SAVED_ICON : DOWNLOAD_ICON;
+      const label = saved
+        ? tr("Все понравившиеся треки скачаны", "All liked songs are downloaded")
+        : tr("Скачать понравившиеся треки", "Download liked songs");
+      downloadLiked.title = label;
+      downloadLiked.setAttribute("aria-label", label);
+    };
+    syncDownloadLiked();
+    downloadLiked.onclick = async () => {
+      if (downloadLiked.disabled || queuingLikes) return;
+      const { tracks } = likedDownloadState();
+      if (!tracks.length) return;
+      queuingLikes = true;
+      syncDownloadLiked();
+      try {
+        const result = await api("/api/sync/import", {
+          method: "POST",
+          body: JSON.stringify({
+            version: 1,
+            tracks: tracks.map((track) => ({
+              url: track.source_url,
+              title: track.title || "",
+              artist: track.artist || "",
+              platform: track.source === "soundcloud" ? "soundcloud" : "youtube",
+            })),
+            playlists: [],
+          }),
+        });
+        const queued = Number(result?.tracks_queued) || 0;
+        showToast(queued > 0
+          ? tr(`В очередь добавлено: ${queued}`, `Queued: ${queued}`)
+          : tr("Треки уже скачаны или в очереди", "Already downloaded or queued"));
+        if (result?.job_id && typeof loadJobs === "function") loadJobs(true).catch(() => {});
+      } catch (error) {
+        showToast(String(error?.message || error));
+      } finally {
+        queuingLikes = false;
+        if (downloadLiked.isConnected) syncDownloadLiked();
+      }
+    };
+
     const playAll = document.createElement("button");
     playAll.type = "button";
-    playAll.className = "library-action is-primary";
-    playAll.textContent = "▶ " + tr("Играть всё", "Play all");
+    playAll.className = "library-action is-round library-liked-play";
+    playAll.innerHTML = PLAY_ICON;
+    const playLabel = tr("Играть всё", "Play all");
+    playAll.title = playLabel;
+    playAll.setAttribute("aria-label", playLabel);
     playAll.onclick = () => {
       const list = libraryLikes;
       if (list.length) playFromList(list[0].id, list);
     };
-    actions.append(playAll);
+    actions.append(downloadLiked, playAll);
     if (libraryLikes.length > LIBRARY_LIKES_CHUNK) {
       const toggle = document.createElement("button");
       toggle.type = "button";
