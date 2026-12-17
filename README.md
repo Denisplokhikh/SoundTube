@@ -29,11 +29,11 @@
 
 ## About SoundTube
 
-SoundTube turns track and playlist links into a local music library with metadata and cover art. Search and play music online, save tracks for offline listening, and organize them into playlists.
+SoundTube is a music player and downloader for YouTube, YouTube Music and SoundCloud. Search and stream music, download tracks and playlists to a tagged local library with cover art, and get a personal mix in **My Sound** from your likes and listening history.
 
-The desktop app also has a full **YouTube Music mode**: sign in with Google in a built-in WebView window to stream with your account, keep several accounts saved, and load your likes, personal playlists and uploads through the same web session. Playback sign-in (a YouTube web session) is separate from the optional Google OAuth library sign-in, which remains available as a fallback.
+The desktop app includes **YouTube Music mode**: sign in with Google in a built-in window, switch between several saved accounts, and stream with your likes, personal playlists and uploads synced in the app.
 
-The Android app uses the same interface as the desktop app, with background playback and downloads handled on the phone. Copy your desktop library over Wi-Fi to listen offline, or open the desktop library in your phone's browser to play music stored on the computer. YouTube Music web-session sign-in and streaming are **desktop-only** and are not part of the Android app.
+The Android app keeps the same player and library on your phone with background playback and offline downloads. Copy your desktop library over Wi-Fi to listen offline, or open it in your phone's browser. YouTube Music streaming is **desktop-only**.
 
 ---
 
