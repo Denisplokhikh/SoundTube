@@ -86,23 +86,45 @@ def _ytmusic():
     return client
 
 
-@lru_cache(maxsize=80)
-def catalogue(kind, q, interval):
-    api = _ytmusic()(proxies={"https": settings.proxy} if settings.proxy else None)
-    if kind == "album":
-        rows = api.get_album(q)["tracks"]
-    elif kind == "artist":
-        rows = (api.get_artist(q).get("songs") or {}).get("results", [])
-    elif kind == "playlist":
-        rows = api.get_playlist(q, limit=100)["tracks"]
-    elif kind == "radio":
-        rows = api.get_watch_playlist(videoId=q, radio=True)["tracks"]
-    elif kind == "charts":
-        rows = api.get_playlist(api.get_charts()["videos"][0]["playlistId"], limit=20)["tracks"]
-    else:
-        rows = api.search(q, filter=kind, limit=15)
+def _channel_artists(api, query: str) -> list[dict]:
+    """Uploader channels have no artist-filtered entry; find their channel ids via general search."""
+    import unicodedata
+
+    wanted = unicodedata.normalize("NFKC", query or "").strip().casefold()
+    if not wanted:
+        return []
+    try:
+        rows = api.search(query, limit=15)
+    except Exception:
+        return []
+    found = []
+    seen = set()
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        for artist in row.get("artists") or []:
+            if not isinstance(artist, dict):
+                continue
+            browse = artist.get("id") or artist.get("browseId") or artist.get("channelId")
+            name = artist.get("name") or artist.get("title")
+            if not isinstance(browse, str) or not browse:
+                continue
+            if not isinstance(name, str) or not name:
+                continue
+            if unicodedata.normalize("NFKC", name).strip().casefold() != wanted:
+                continue
+            if browse in seen:
+                continue
+            seen.add(browse)
+            found.append({"browseId": browse, "title": name, "thumbnails": []})
+            if len(found) >= 5:
+                return found
+    return found
+
+
+def _catalog_entries(kind: str, rows, q: str) -> list[dict]:
     out = []
-    for item in rows:
+    for item in rows or []:
         try:
             if kind in ("artists", "albums", "playlists"):
                 if kind == "artists":
@@ -132,6 +154,27 @@ def catalogue(kind, q, interval):
                 out.append(song(item))
         except (ValueError, KeyError, IndexError, TypeError):
             continue
+    return out
+
+
+@lru_cache(maxsize=80)
+def catalogue(kind, q, interval):
+    api = _ytmusic()(proxies={"https": settings.proxy} if settings.proxy else None)
+    if kind == "album":
+        rows = api.get_album(q)["tracks"]
+    elif kind == "artist":
+        rows = (api.get_artist(q).get("songs") or {}).get("results", [])
+    elif kind == "playlist":
+        rows = api.get_playlist(q, limit=100)["tracks"]
+    elif kind == "radio":
+        rows = api.get_watch_playlist(videoId=q, radio=True)["tracks"]
+    elif kind == "charts":
+        rows = api.get_playlist(api.get_charts()["videos"][0]["playlistId"], limit=20)["tracks"]
+    else:
+        rows = api.search(q, filter=kind, limit=15)
+    out = _catalog_entries(kind, rows, q)
+    if kind == "artists" and not out:
+        out = _catalog_entries(kind, _channel_artists(api, q), q)
     return out
 
 

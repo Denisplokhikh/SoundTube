@@ -118,9 +118,46 @@ def _map_songs(section: object, session_key: str, fallback_artist: str) -> list[
     return songs
 
 
+def _build_channel_artist(api, browse_id: str, session_key: str) -> dict:
+    """Uploader channels without a YouTube Music artist page live under get_channel."""
+    raw = api.get_channel(browse_id)
+    if not isinstance(raw, dict):
+        raise ValueError("Некорректный ответ YouTube Music")
+    name = raw.get("title") if isinstance(raw.get("title"), str) else ""
+    thumbnails = _thumbnail_urls(raw)
+    videos = raw.get("videos") if isinstance(raw.get("videos"), dict) else {}
+    override = _subscription_overrides.get(f"{session_key}:{browse_id}")
+    if override is None:
+        override = raw.get("subscribed") is True
+    return {
+        "browse_id": browse_id,
+        "channel_id": browse_id,
+        "name": name,
+        "thumbnail": thumbnails[-1] if thumbnails else "",
+        "thumbnails": thumbnails,
+        "description": "",
+        "subscribers": "",
+        "monthly_listeners": "",
+        "views": "",
+        "subscribed": bool(override),
+        "songs": _map_songs(videos, session_key, name),
+        "albums": [],
+        "singles": [],
+        "playlists": [],
+        "related": [],
+    }
+
+
 def _build_artist(browse_id: str, session_key: str) -> dict:
     api = web_library.client()
-    raw = api.get_artist(browse_id)
+    try:
+        raw = api.get_artist(browse_id)
+    except KeyError as error:
+        # ytmusicapi raises this for uploader channels that only have a plain
+        # YouTube channel page (videos/playlists), not a YouTube Music artist page.
+        if error.args and error.args[0] == "musicImmersiveHeaderRenderer":
+            return _build_channel_artist(api, browse_id, session_key)
+        raise
     if not isinstance(raw, dict):
         raise ValueError("Некорректный ответ YouTube Music")
     name = raw.get("name") if isinstance(raw.get("name"), str) else ""

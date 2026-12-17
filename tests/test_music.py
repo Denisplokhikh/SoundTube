@@ -66,6 +66,36 @@ def test_catalog_filters_and_formats(monkeypatch):
     music.catalogue.cache_clear()
 
 
+def test_artist_catalog_falls_back_to_uploader_channels(monkeypatch):
+    class Catalog:
+        def search(self, q, filter=None, limit=15):
+            if filter == "artists":
+                return []
+            return [
+                {
+                    "videoId": "4C_16B9GsJA",
+                    "title": "RessyMusic- Late Summer Shore",
+                    "artists": [{"name": "RessyMusic", "id": "UCwjAB3YWd9pCzDAOv5mXxoA"}],
+                },
+                {
+                    "videoId": "other000001",
+                    "title": "Other",
+                    "artists": [{"name": "Someone Else", "id": "UCsomeone0000000000000"}],
+                },
+            ]
+
+    monkeypatch.setattr(music, "YTMusic", lambda **kwargs: Catalog())
+    music.catalogue.cache_clear()
+    rows = music.catalogue("artists", "RessyMusic", 0)
+    assert rows == [{
+        "browse": "UCwjAB3YWd9pCzDAOv5mXxoA",
+        "kind": "artist",
+        "title": "RessyMusic",
+        "thumbnail": "",
+    }]
+    music.catalogue.cache_clear()
+
+
 @pytest.mark.asyncio
 async def test_innertube_response_skips_delayed_backup(monkeypatch):
     async def resolve(video):

@@ -130,6 +130,28 @@ class FakeApi:
             raise self.rate_error
         return {"ok": True}
 
+    def get_channel(self, channel_id):
+        self.calls.append(("get_channel", channel_id))
+        if channel_id != "UCuploader123":
+            raise KeyError("musicImmersiveHeaderRenderer")
+        return {
+            "title": "RessyMusic",
+            "thumbnails": [
+                {"url": "https://example.org/res-small.jpg"},
+                {"url": "https://example.org/res.jpg"},
+            ],
+            "videos": {
+                "results": [
+                    {
+                        "title": "RessyMusic- Late Summer Shore",
+                        "videoId": "4C_16B9GsJA",
+                        "artists": [{"name": "RessyMusic"}],
+                        "thumbnails": [{"url": "https://example.org/song1.jpg"}],
+                    }
+                ]
+            },
+        }
+
 
 def write_session(tmp_path, **overrides):
     session = {
@@ -245,6 +267,25 @@ def test_artist_mapping_uses_map_track_and_handles_missing_sections(monkeypatch,
     assert minimal["thumbnail"] == ""
     assert minimal["songs"] == [] and minimal["albums"] == [] and minimal["playlists"] == []
     assert minimal["subscribed"] is False
+
+
+def test_channel_uploader_falls_back_to_channel_page(monkeypatch, tmp_path):
+    monkeypatch.setattr(youtube_session.settings, "data_dir", tmp_path)
+    write_session(tmp_path)
+    fake = FakeApi()
+    fake.artist_error = KeyError("musicImmersiveHeaderRenderer")
+    monkeypatch.setattr(web_library, "client", lambda: fake)
+
+    result = artists.get_artist("UCuploader123")
+    assert result["browse_id"] == "UCuploader123"
+    assert result["channel_id"] == "UCuploader123"
+    assert result["name"] == "RessyMusic"
+    assert result["thumbnail"] == "https://example.org/res.jpg"
+    assert result["subscribed"] is False
+    assert [song["source_id"] for song in result["songs"]] == ["4C_16B9GsJA"]
+    assert result["songs"][0]["title"] == "RessyMusic- Late Summer Shore"
+    assert result["songs"][0]["artist"] == "RessyMusic"
+    assert ("get_channel", "UCuploader123") in fake.calls
 
 
 def test_artist_cache_is_keyed_by_session_generation(monkeypatch, tmp_path):
