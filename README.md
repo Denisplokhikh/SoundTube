@@ -15,14 +15,17 @@
 [![Release](https://img.shields.io/github/v/release/Denisplokhikh/SoundTube?style=for-the-badge&color=ff6b35)](https://github.com/Denisplokhikh/SoundTube/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Denisplokhikh/SoundTube/total?style=for-the-badge&color=brightgreen)](https://github.com/Denisplokhikh/SoundTube/releases)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app)
-[![Kotlin](https://img.shields.io/badge/Kotlin-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 
-<sub>[**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Download**](#-download--install) • [**❤️ Donate**](#donate) • [**Tech Stack**](#-tech-stack) • [**Build from Source**](#-build-from-source)</sub>
+[![CI](https://github.com/Denisplokhikh/SoundTube/actions/workflows/ci.yml/badge.svg?branch=main-desktop)](https://github.com/Denisplokhikh/SoundTube/actions/workflows/ci.yml)
+[![Android CI](https://github.com/Denisplokhikh/SoundTube/actions/workflows/android-ci.yml/badge.svg?branch=android)](https://github.com/Denisplokhikh/SoundTube/actions/workflows/android-ci.yml)
+
+<sub>[**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Download**](#-download--install) • [**❤️ Donate**](#donate) • [**Tech Stack**](#-tech-stack) • [**Build from Source**](#-build-from-source) • [**Roadmap**](#-roadmap)</sub>
 
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/record.webp" alt="SoundTube in action: artist page, full-screen player and synced lyrics" width="100%" />
+  <img src="docs/screenshots/desktop-my-sound.jpg" alt="SoundTube desktop: My Sound page with Recently played tracks" width="100%" />
 </p>
 
 ---
@@ -39,6 +42,8 @@ The Android app brings the same interface to your phone with background playback
 
 ## ✨ Features
 
+### 🎧 Search, download & library
+
 - 🎧 **Three sources, one window** — YouTube, YouTube Music and SoundCloud in one search and one library.
 - 📦 **Whole playlists in one click** — A single track, a playlist or a SoundCloud set.
 - 🎲 **Mixes without the scroll** — A mix link imports its first 50 tracks, not an endless feed.
@@ -46,7 +51,7 @@ The Android app brings the same interface to your phone with background playback
 - 🎚️ **Formats on your terms** — Keep the original stream or convert to MP3, M4A, Opus or FLAC.
 - 🔁 **No duplicates** — Tracks are matched by their source URL, so nothing downloads twice.
 
-<br>
+### ▶️ YouTube Music & streaming
 
 - 🎵 **YouTube Music mode** — Sign in with Google to stream with your account on desktop and Android; desktop keeps several saved accounts and a separate optional OAuth fallback for the library.
 - 👥 **Multi-account** — Add and switch saved YouTube accounts; cookies rotate and refresh in the background without silently switching accounts.
@@ -54,9 +59,9 @@ The Android app brings the same interface to your phone with background playback
 - 🔐 **PoToken at runtime** — The GPL-3.0 `bgutil-ytdlp-pot-provider-rs` sidecar is downloaded on first use, SHA-256 verified, and runs locally on `127.0.0.1:4416`; a custom provider URL is supported.
 - 📡 **Resilient streaming** — InnerTubeX (JVM helper) with SABR, URL tail validation (last 256 bytes), a streaming proxy with range caching, and a yt-dlp fallback using the saved session.
 
-<br>
+### ✨ Player, Android & web
 
-- 🎵 **Android playback** — Stream online, listen offline, with lock-screen controls and crossfade.
+- 📱 **Android playback** — Stream online, listen offline, with lock-screen controls and crossfade.
 - ✨ **My Sound** — A personal mix from your likes and history: tune how familiar or fresh it is, and follow artists from their profiles.
 - 🌈 **Living artwork** — The full-screen player borrows the cover's palette and pulses with the beat.
 - 📝 **Lyrics that follow the song** — Synced lyrics from LRCLIB, cached next to the audio; click a line to jump to it.
@@ -72,9 +77,12 @@ The Android app brings the same interface to your phone with background playback
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/screenshots/android/my-sound.png" width="230" alt="SoundTube Android: My Sound home screen with Recently played and Made for you" /><br /><sub><b>My Sound</b> — personal mix, modes and fresh picks</sub></td>
-    <td align="center"><img src="docs/screenshots/android/player.png" width="230" alt="SoundTube Android: fullscreen player with Nothing Else Matters by Metallica" /><br /><sub><b>Player</b> — artwork, ratings and playback controls</sub></td>
-    <td align="center"><img src="docs/screenshots/android/artist.png" width="230" alt="SoundTube Android: Metallica artist page with popular songs" /><br /><sub><b>Artist</b> — popular songs, subscribe and My Sound</sub></td>
+    <td colspan="3" align="center"><img src="docs/screenshots/desktop-my-sound.jpg" width="760" alt="SoundTube desktop: My Sound page with Recently played tracks" /><br /><sub><b>Desktop</b> — My Sound, recently played and personal mixes</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/android/my-sound.png" width="230" alt="SoundTube Android: My Sound home screen with Recently played and Made for you" /><br /><sub><b>Android · My Sound</b> — personal mix, modes and fresh picks</sub></td>
+    <td align="center"><img src="docs/screenshots/android/player.png" width="230" alt="SoundTube Android: fullscreen player with Nothing Else Matters by Metallica" /><br /><sub><b>Android · Player</b> — artwork, ratings and playback controls</sub></td>
+    <td align="center"><img src="docs/screenshots/android/artist.png" width="230" alt="SoundTube Android: Metallica artist page with popular songs" /><br /><sub><b>Android · Artist</b> — popular songs, subscribe and My Sound</sub></td>
   </tr>
 </table>
 
@@ -123,7 +131,7 @@ New-NetFirewallRule -DisplayName "SoundTube LAN" -Direction Inbound -Protocol TC
 
 Download the [latest desktop release](https://github.com/Denisplokhikh/SoundTube/releases/latest) or choose a build from the [Android releases](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v). Desktop releases are distributed under **GPL-3.0** and include [third-party notices](THIRD_PARTY_NOTICES.md), license texts, and corresponding FFmpeg sources and build recipes.
 
-Signed Windows and Linux packages download new desktop releases in the background. Click **Update** once the package is ready to install it and restart SoundTube. Linux system packages may ask for administrator approval. Install the first build with updater support manually.
+Desktop packages carry updater signatures (`.sig` files) and download new desktop releases in the background. Click **Update** once the package is ready, then restart SoundTube. Linux system packages may ask for administrator approval. Install the first build with updater support manually.
 
 <details>
 <summary>Configure update signing for desktop releases</summary>
@@ -143,7 +151,7 @@ The desktop release workflow signs the installers and adds `latest.json` to the 
 | `SoundTube_<version>_x64-setup.exe` | NSIS installer — recommended |
 | `SoundTube_<version>_x64_en-US.msi` | MSI package for managed / silent installs |
 
-Download, run, done. Windows 10 and 11 already include WebView2.
+Download, run, done. Windows 10 and 11 already include WebView2. If SmartScreen shows a warning for a fresh release, choose **More info → Run anyway**.
 
 ### 🐧 Linux
 
@@ -335,7 +343,7 @@ The YouTube Music, session, account and web-library tests use mocked responses; 
 - [ ] Add more download sources
 - [ ] Android widgets
 
-Got an idea or found a bug? [Open an issue](https://github.com/Denisplokhikh/SoundTube/issues) — pull requests are welcome.
+Got an idea or found a bug? [Open an issue](https://github.com/Denisplokhikh/SoundTube/issues) — pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Found a security issue? Please report it privately as described in [SECURITY.md](SECURITY.md).
 
 ---
 
