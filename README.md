@@ -29,21 +29,19 @@
 
 ## About SoundTube
 
-SoundTube turns track and playlist links into a local music library with metadata and cover art. Search and play music online, save tracks for offline listening, and organize them into playlists.
+SoundTube is a music player and downloader for YouTube, YouTube Music and SoundCloud. Search and stream music, download tracks and playlists to a tagged local library with cover art, and get a personal mix in **My Sound** from your likes and listening history.
 
-The desktop app also has a full **YouTube Music mode**: sign in with Google in a built-in WebView window to stream with your account, keep several accounts saved, and load your likes, personal playlists and uploads through the same web session. Playback sign-in (a YouTube web session) is separate from the optional Google OAuth library sign-in, which remains available as a fallback.
+Sign in with YouTube Music to stream from your account and keep your likes, personal playlists and uploads in sync. On desktop, you can save and switch between several accounts.
 
-The Android app uses the same interface as the desktop app, with background playback and downloads handled on the phone. Copy your desktop library over Wi-Fi to listen offline, or open the desktop library in your phone's browser to play music stored on the computer. YouTube Music web-session sign-in and streaming are **desktop-only** and are not part of the Android app.
-
+The Android app brings the same interface to your phone with background playback, offline downloads and YouTube Music streaming. Copy your desktop library over Wi-Fi to listen offline, or open it in your phone's browser.
 ---
 
 ## ✨ Features
 
 - 🎧 **Three sources, one window** — YouTube, YouTube Music and SoundCloud in one search and one library.
-- 📦 **Whole playlists in one click** — A single track, a playlist or a SoundCloud set.
-- 🎲 **Mixes without the scroll** — A mix link imports its first 50 tracks, not an endless feed.
-- 🏷️ **Tagged on arrival** — ID3 / MP4 / Vorbis / FLAC tags and artwork, saved as `Artist/Album/Artist - Title`.
-- 🎚️ **Formats on your terms** — Keep the original stream or convert to MP3, M4A, Opus or FLAC.
+- 🛜**Streaming or downloads** — Play liked songs directly in the app or save them to your library whenever you want.
+- 📦 **Whole playlists in one click** — A single track, playlist or whole station/jam, based on source.
+- 🎵 **My Sound** — Endless tracks based on your music taste based on our algorithms. 
 - 🔁 **No duplicates** — Tracks are matched by their source URL, so nothing downloads twice.
 
 <br>
