@@ -105,7 +105,9 @@ def prepare(target: str, output: Path, cache: Path, *, deno_only: bool) -> None:
             archive_suffix, checksum = FFMPEG_ARCHIVES[target]
             ffmpeg_archive = _download(f"{FFMPEG_RELEASE}/{FFMPEG_BUILD}-{archive_suffix}", checksum, cache)
             directory = ffmpeg_archive.name.removesuffix(".zip").removesuffix(".tar.xz")
-            members = {f"{name}{suffix}": f"{directory}/bin/{name}{suffix}" for name in ("ffmpeg", "ffprobe")}
+            # ffprobe is not used: yt-dlp's audio extraction falls back to `ffmpeg -i`
+            # when ffprobe is missing, and the app never requests metadata probes.
+            members = {f"ffmpeg{suffix}": f"{directory}/bin/ffmpeg{suffix}"}
             _stage_ffmpeg(ffmpeg_archive, stage, members)
         for executable in stage.iterdir():
             if os.name != "nt":

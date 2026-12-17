@@ -35,7 +35,7 @@ datas += copy_metadata("yt-dlp-ejs")
 
 tools_dir = Path(os.environ["MELODOWN_BUILD_MEDIA_TOOLS"])
 suffix = ".exe" if os.name == "nt" else ""
-for name in ("deno", "ffmpeg", "ffprobe"):
+for name in ("deno", "ffmpeg"):
     executable = tools_dir / f"{name}{suffix}"
     if not executable.is_file():
         raise FileNotFoundError(f"Не найден встроенный инструмент: {executable}")
