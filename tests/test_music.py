@@ -247,3 +247,17 @@ async def test_failed_backup_does_not_cancel_playback(monkeypatch):
     monkeypatch.setattr(online, "resolve_audio", backup)
     result = await online._race(("youtube", online.track_url("youtube", "abcdefgh123")))
     assert result["innertube"] and result["url"].endswith("play")
+
+@pytest.mark.asyncio
+async def test_search_route_maps_base_yt_dlp_errors_to_502(monkeypatch):
+    from fastapi import HTTPException
+    from app.api import routes
+    from app.core import online as online_module
+
+    def fail(*_args, **_kwargs):
+        raise online_module.yt_dlp.utils.YoutubeDLError("expired")
+
+    monkeypatch.setattr(routes.online, "search", fail)
+    with pytest.raises(HTTPException) as exc:
+        await routes.search_tracks("youtube", "query")
+    assert exc.value.status_code == 502

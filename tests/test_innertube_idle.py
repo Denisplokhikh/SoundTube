@@ -217,3 +217,61 @@ async def test_concurrent_resolve_uses_single_process(monkeypatch):
         assert launch.await_count == 1
     finally:
         await innertube.stop()
+
+@pytest.mark.asyncio
+async def test_resolve_during_idle_shutdown_rearms_watchdog(monkeypatch):
+    monkeypatch.setattr(innertube, "INNERTUBE_IDLE_SECONDS", 0.05)
+    first = FakeProc([b'{"url":"https://one.example"}\n'])
+    second = FakeProc([b'{"url":"https://two.example"}\n'])
+    launch = AsyncMock(side_effect=[first, second])
+    monkeypatch.setattr(innertube, "_launch", launch)
+    monkeypatch.setattr(innertube, "_send", AsyncMock())
+    original_shutdown = innertube._shutdown_process
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_shutdown(proc):
+        if proc is first:
+            entered.set()
+            await release.wait()
+        await original_shutdown(proc)
+
+    monkeypatch.setattr(innertube, "_shutdown_process", slow_shutdown)
+    await innertube.start()
+    try:
+        assert await innertube.resolve("a") == {"url": "https://one.example"}
+        await asyncio.wait_for(entered.wait(), 1)
+        assert innertube._process is None
+        assert await innertube.resolve("b") == {"url": "https://two.example"}
+        assert innertube._process is second
+        release.set()
+        await asyncio.sleep(0.3)
+        assert second.returncode is not None
+        assert innertube._process is None
+    finally:
+        release.set()
+        await innertube.stop()
+
+
+@pytest.mark.asyncio
+async def test_stop_during_idle_shutdown_terminates_detached_process(monkeypatch):
+    monkeypatch.setattr(innertube, "INNERTUBE_IDLE_SECONDS", 0.05)
+    proc = FakeProc([b'{"url":"https://one.example"}\n'])
+    monkeypatch.setattr(innertube, "_launch", AsyncMock(return_value=proc))
+    monkeypatch.setattr(innertube, "_send", AsyncMock())
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def stuck_shutdown(_proc):
+        entered.set()
+        await release.wait()
+        raise AssertionError("shutdown should have been cancelled")
+
+    monkeypatch.setattr(innertube, "_shutdown_process", stuck_shutdown)
+    await innertube.start()
+    assert await innertube.resolve("a") == {"url": "https://one.example"}
+    await asyncio.wait_for(entered.wait(), 1)
+    assert innertube._process is None
+    await asyncio.wait_for(innertube.stop(), 1)
+    assert proc.returncode is not None
+    release.set()

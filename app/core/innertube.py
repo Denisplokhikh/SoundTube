@@ -165,6 +165,7 @@ async def _shutdown_process(proc):
 
 async def _idle_watchdog():
     global _idle_task, _process
+    proc = None
     try:
         while _process is not None:
             if _active_streams > 0:
@@ -174,11 +175,19 @@ async def _idle_watchdog():
             if remaining <= 0:
                 proc, _process = _process, None
                 await _shutdown_process(proc)
+                proc = None
                 return
             await asyncio.sleep(min(remaining, 5.0))
     finally:
+        # Cancellation in the middle of a detached shutdown must still kill the
+        # process; otherwise stop() can leave an orphaned helper behind.
+        if proc is not None and proc.returncode is None:
+            await _terminate(proc)
         if _idle_task is asyncio.current_task():
             _idle_task = None
+            # A new helper may have been launched while the old one was closing.
+            if _process is not None and INNERTUBE_IDLE_SECONDS > 0:
+                _start_idle_watchdog()
 
 
 async def start():
@@ -236,12 +245,13 @@ async def sabr(video, start: float = 0.0):
 async def stop():
     global _process, _enabled, _idle_task
     _enabled = False
+    proc, _process = _process, None
     task, _idle_task = _idle_task, None
     if task is not None and not task.done():
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-    proc, _process = _process, None
-    await _shutdown_process(proc)
+    if proc is not None:
+        await _shutdown_process(proc)
 
 
 def available():

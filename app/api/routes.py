@@ -77,7 +77,7 @@ async def search_tracks(source: online.Source, q: str = Query(min_length=1, max_
         raise HTTPException(422, "Введите название трека")
     try:
         return await asyncio.to_thread(online.search, source, query)
-    except (online.yt_dlp.utils.DownloadError, OSError) as exc:
+    except (online.yt_dlp.utils.YoutubeDLError, OSError) as exc:
         raise HTTPException(502, f"{source}: поиск временно недоступен") from exc
 
 
@@ -94,7 +94,7 @@ async def online_stream(
 ):
     try:
         return await online.stream_audio(source, identifier, request.headers.get("range"), start=start)
-    except (online.yt_dlp.utils.DownloadError, OSError, HTTPError) as exc:
+    except (online.yt_dlp.utils.YoutubeDLError, OSError, HTTPError) as exc:
         raise HTTPException(502, f"{source}: не удалось открыть аудиопоток") from exc
 
 
@@ -131,7 +131,7 @@ async def similar_tracks(
             preview=preview,
             poll=poll,
         )
-    except (online.yt_dlp.utils.DownloadError, OSError) as exc:
+    except (online.yt_dlp.utils.YoutubeDLError, OSError) as exc:
         raise HTTPException(502, "Не удалось получить рекомендации") from exc
 
     items = [SimilarTrack(**row) for row in rows]
