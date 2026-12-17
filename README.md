@@ -31,9 +31,9 @@
 
 SoundTube is a music player and downloader for YouTube, YouTube Music and SoundCloud. Search and stream music, download tracks and playlists to a tagged local library with cover art, and get a personal mix in **My Sound** from your likes and listening history.
 
-The desktop app includes **YouTube Music mode**: sign in with Google in a built-in window, switch between several saved accounts, and stream with your likes, personal playlists and uploads synced in the app.
+Sign in with YouTube Music to stream from your account and keep your likes, personal playlists and uploads in sync. On desktop, you can save and switch between several accounts.
 
-The Android app keeps the same player and library on your phone with background playback and offline downloads. Copy your desktop library over Wi-Fi to listen offline, or open it in your phone's browser. YouTube Music streaming is **desktop-only**.
+The Android app brings the same interface to your phone with background playback, offline downloads and YouTube Music streaming. Copy your desktop library over Wi-Fi to listen offline, or open it in your phone's browser.
 
 ---
 
@@ -48,7 +48,7 @@ The Android app keeps the same player and library on your phone with background 
 
 <br>
 
-- 🎵 **YouTube Music mode (desktop only)** — Sign in with Google in a WebView window to stream with your account; playback uses a YouTube web session separate from the optional OAuth library sign-in.
+- 🎵 **YouTube Music mode** — Sign in with Google to stream with your account on desktop and Android; desktop keeps several saved accounts and a separate optional OAuth fallback for the library.
 - 👥 **Multi-account** — Add and switch saved YouTube accounts; cookies rotate and refresh in the background without silently switching accounts.
 - 📚 **Unified library** — With the web session connected, likes, personal playlists and uploads (including a virtual *Uploaded tracks* playlist) load through it, with Google OAuth (`youtube.readonly`) as fallback.
 - 🔐 **PoToken at runtime** — The GPL-3.0 `bgutil-ytdlp-pot-provider-rs` sidecar is downloaded on first use, SHA-256 verified, and runs locally on `127.0.0.1:4416`; a custom provider URL is supported.
