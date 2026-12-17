@@ -1,0 +1,72 @@
+name: Bug report
+description: Report a problem with SoundTube
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please do not include cookies, tokens or other personal data.
+  - type: input
+    id: version
+    attributes:
+      label: SoundTube version
+      placeholder: "e.g. 2.0.0 (desktop) or 1.7.1 (Android)"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux
+        - Android
+        - Web / phone browser
+        - Docker / server
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Music source
+      multiple: true
+      options:
+        - YouTube
+        - YouTube Music
+        - SoundCloud
+        - Local library
+        - Not source-specific
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or screen recordings
+      description: Paste relevant log lines or attach files. Remove cookies, tokens and personal paths first.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this has not been reported yet.
+          required: true
+        - label: I am not reporting a security vulnerability (those go through SECURITY.md).
+          required: true

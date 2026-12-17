@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest an idea or improvement for SoundTube
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the use case or frustration behind your idea.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any other ways to solve this?
+    validations:
+      required: false
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - Windows
+        - Linux
+        - Android
+        - Web / phone browser
+        - Docker / server
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Mockups, links or anything else that helps explain the idea.
+    validations:
+      required: false
