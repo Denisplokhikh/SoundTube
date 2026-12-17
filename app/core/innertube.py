@@ -63,6 +63,25 @@ async def _send(proc, video, start=None):
     await proc.stdin.drain()
 
 
+def _jvm_command(java: str, *args: str) -> list[str]:
+    return [
+        java,
+        "-Xmx128m",
+        "-XX:+UseSerialGC",
+        "-XX:ActiveProcessorCount=2",
+        "-XX:MaxMetaspaceSize=96m",
+        "-XX:ReservedCodeCacheSize=48m",
+        "-XX:TieredStopAtLevel=1",
+        "-Xss512k",
+        f"-Dmusic.data.dir={settings.data_dir}",
+        f"-Dmusic.sidecar.port={settings.port}",
+        "-cp",
+        str(_lib / "*"),
+        "MainKt",
+        *args,
+    ]
+
+
 async def _launch(*args):
     if not _lib.is_dir():
         return
@@ -82,15 +101,9 @@ async def _launch(*args):
         # Own session/process group so stop()/SABR close can reap the JVM and the
         # bgutil PO-token sidecar it spawns even if the helper has to be SIGKILLed.
         options["start_new_session"] = True
+    command = _jvm_command(str(java) if java.exists() else "java", *args)
     return await asyncio.create_subprocess_exec(
-        str(java) if java.exists() else "java",
-        "-Xmx128m",
-        f"-Dmusic.data.dir={settings.data_dir}",
-        f"-Dmusic.sidecar.port={settings.port}",
-        "-cp",
-        str(_lib / "*"),
-        "MainKt",
-        *args,
+        *command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
