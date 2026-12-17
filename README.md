@@ -17,7 +17,7 @@ Open the latest [Android release](https://github.com/Denisplokhikh/SoundTube/rel
 
 To update, install the APK over your existing official build. If you're switching from the universal APK on an x86_64 device, install the x86_64 APK manually once. SoundTube will then select the right build for future updates.
 
-## Screenshots from SoundTube 1.6.0
+## Screenshots
 
 | My Sound | Player | Artist |
 | :---: | :---: | :---: |
