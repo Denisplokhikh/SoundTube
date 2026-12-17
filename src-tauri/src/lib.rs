@@ -21,6 +21,7 @@ use tauri_plugin_shell::{
     ShellExt,
 };
 
+mod memory;
 mod single_instance;
 mod updates;
 mod youtube_auth;
@@ -517,6 +518,7 @@ async fn youtube_session(
 fn show_main_window(app: &AppHandle) {
     match app.get_webview_window("main") {
         Some(window) => {
+            memory::set_low_memory(&window, false);
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
@@ -579,6 +581,7 @@ fn open_window(app: &AppHandle, port: u16) {
         .min_inner_size(520.0, 560.0)
         .decorations(false)
         .center()
+        .additional_browser_args(memory::MAIN_BROWSER_ARGS)
         .on_navigation(move |url| {
             // Only the exact local sidecar origin may stay in the privileged main window.
             if url.scheme() == "http" && url.host_str() == Some(HOST) && url.port() == Some(port) {
@@ -760,6 +763,9 @@ pub fn run() {
                 {
                     api.prevent_close();
                     let _ = window.hide();
+                    if let Some(webview) = window.app_handle().get_webview_window("main") {
+                        memory::set_low_memory(&webview, true);
+                    }
                 }
             }
         })

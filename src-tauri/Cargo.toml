@@ -25,6 +25,10 @@ tauri-plugin-updater = "2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
 # Tauri's `additional_browser_args` is Windows-only; on Linux we reach the
 # WebKitGTK settings through `with_webview` to disable WebGL in login windows.
 [target.'cfg(target_os = "linux")'.dependencies]
