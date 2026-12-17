@@ -1567,6 +1567,11 @@ svg.filled {
   border-top: 1px solid var(--line);
 }
 
+/* Пока трек не выбран/очередь пуста, нижняя панель плеера не занимает место. */
+html:not(.has-track) .player {
+  display: none;
+}
+
 .now {
   display: flex;
   align-items: center;
