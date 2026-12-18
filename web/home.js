@@ -65,8 +65,7 @@ const music = (() => {
       const img = new Image();
       img.loading = "lazy";
       img.alt = "";
-      img.src = artworkUrl(x);
-      img.onerror = () => { img.onerror = null; img.src = "/icons/icon-192.png"; };
+      setArtworkImage(img, x, { placeholder: "/icons/icon-192.png" });
       play.append(img);
       for (const label of [x.title, x.artist || x.subscribers]) {
         const span = document.createElement("span");
@@ -185,13 +184,12 @@ const music = (() => {
     const avatarBox = document.createElement("div");
     avatarBox.className = "artist-avatar";
     avatarBox.textContent = String(info.name || "?").slice(0, 1).toUpperCase();
-    if (typeof info.thumbnail === "string" && info.thumbnail.startsWith("https://")) {
+    if (artworkUrls(info).length) {
       const img = new Image();
       img.alt = "";
       img.loading = "lazy";
       img.referrerPolicy = "no-referrer";
-      img.onerror = () => img.remove();
-      img.src = info.thumbnail;
+      setArtworkImage(img, info);
       avatarBox.append(img);
     }
     const meta = document.createElement("div");
@@ -258,38 +256,21 @@ const music = (() => {
       section.append(heading);
       const table = document.createElement("div");
       table.className = "track-table";
-      const likedTitle = () => tr("Убрать из любимых", "Remove from liked");
-      const unlikedTitle = () => tr("Нравится", "Like");
-      const rows = songs.map((track, index) => {
-        const liked = Boolean(track.liked);
-        const label = liked ? likedTitle() : unlikedTitle();
-        const action = `<button type="button" class="row-action track-like${liked ? " is-liked" : ""}" aria-pressed="${liked}" title="${esc(label)}" aria-label="${esc(label)}">${liked ? "♥" : "♡"}</button>`;
-        return trackRowMarkup(track, index, {
-          attrs: `data-id="${esc(track.id)}"`,
-          duration: formatTime(track.duration),
-          artist: track.artist || info.name || "",
-          actions: action,
-        });
-      }).join("");
+      const rows = songs.map((track, index) => trackRowMarkup(track, index, {
+        attrs: `data-id="${esc(track.id)}"`,
+        duration: formatTime(track.duration),
+        artist: track.artist || info.name || "",
+      })).join("");
       table.innerHTML = trackTableHead() + `<div class="${trackListClass()}">${rows}</div>`;
       const items = [...table.querySelectorAll(".track-row")];
       items.forEach((item, index) => {
         const track = songs[index];
         if (!track) return;
+        item.menuTrack = track;
         const start = () => {
           if (typeof playFromList === "function") playFromList(track.id, songs);
           else startTrack(track);
         };
-        const like = item.querySelector(".track-like");
-        let liked = Boolean(track.liked);
-        const syncLike = () => {
-          like.textContent = liked ? "♥" : "♡";
-          like.classList.toggle("is-liked", liked);
-          like.setAttribute("aria-pressed", String(liked));
-          like.title = liked ? likedTitle() : unlikedTitle();
-          like.setAttribute("aria-label", like.title);
-        };
-        syncLike();
         item.onclick = event => {
           if (event.target.closest("button")) return;
           start();
@@ -299,29 +280,6 @@ const music = (() => {
           event.preventDefault();
           event.stopPropagation();
           start();
-        };
-        like.onclick = async event => {
-          event.stopPropagation();
-          if (like.disabled) return;
-          const previous = liked;
-          const next = !previous;
-          liked = next;
-          track.liked = next;
-          syncLike();
-          like.disabled = true;
-          try {
-            const result = await setTrackLiked(track.source_id, next);
-            liked = Boolean(result.liked);
-            track.liked = liked;
-            syncLike();
-          } catch (e) {
-            liked = previous;
-            track.liked = previous;
-            syncLike();
-            showToast(String(e?.message || e));
-          } finally {
-            like.disabled = false;
-          }
         };
       });
       section.append(table);
@@ -362,33 +320,80 @@ const music = (() => {
   }
 
   async function recommend(parent, user, recent, popular, getRadio) {
-    const sources = [];
+    const sources = [], sourceArtists = new Set();
+    const artistKey = item => {
+      const parts = String(item?.artist || "").toLowerCase()
+        .split(/\s*(?:,|;|\/|&|\+|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b)\s*|\s+x\s+/i);
+      const main = parts.find(part => part.trim());
+      return main ? main.trim() : "";
+    };
     function add(rows, weight) {
-      const seed = rows?.find(x => x.source === "youtube" && x.source_id);
-      if (seed) sources.push([seed.source_id, weight]);
+      if (!Array.isArray(rows)) return;
+      const eligible = rows.filter(x => !skips.has(x?.id) && youtubeSeedId(x));
+      if (!eligible.length) return;
+      const fresh = eligible.find(x => {
+        const artist = artistKey(x);
+        return artist && !sourceArtists.has(artist);
+      });
+      const pick = fresh || eligible[0];
+      const id = youtubeSeedId(pick);
+      if (!id) return;
+      const artist = artistKey(pick);
+      if (artist) sourceArtists.add(artist);
+      sources.push([id, weight]);
     }
-    add(user.likes,35);
-    add(recent,30);
-    add(popular,15);
+    add(user.likes, 35);
+    add(recent, 30);
+    add(popular, 15);
     if (user.playlists?.length) {
-      const tracks = await catalog("saved",user.playlists[0].browse).catch(() => []);
-      add(tracks,20);
+      const tracks = await catalog("saved", user.playlists[0].browse).catch(() => []);
+      add(tracks, 20);
     }
     if (!parent.isConnected) return;
     const scores = new Map();
     const seeds = new Map();
-    for (const [id,w] of sources) seeds.set(id,(seeds.get(id)||0)+w);
-    await Promise.all(Array.from(seeds,async ([id,w]) => {
+    const hits = new Map();
+    for (const [id, w] of sources) {
+      if (skips.has(id) || skips.has("youtube:" + id)) continue;
+      seeds.set(id, (seeds.get(id) || 0) + w);
+    }
+    await Promise.all(Array.from(seeds, async ([id, w]) => {
       const list = await getRadio(id);
-      list.forEach((x,i) => {
-        if (seeds.has(x.source_id) || skips.has(x.id)) return;
-        const score = (scores.get(x.id)?.score||0)+w/(i+2);
-        scores.set(x.id,{...x,score});
+      if (!Array.isArray(list)) return;
+      list.forEach((x, i) => {
+        if (!x || seeds.has(x.source_id) || skips.has(x.id)) return;
+        const prior = scores.get(x.id);
+        const overlap = hits.get(x.id) || 0;
+        const gain = w / (i + 2) + (overlap ? 6 : 0);
+        scores.set(x.id, {...x, score: (prior?.score || 0) + gain});
+        hits.set(x.id, overlap + 1);
       });
     }));
-    const picks = [];
-    for (const item of [...scores.values()].sort((a,b) => b.score-a.score)) {
-      if (picks.slice(-9).filter(x => x.artist === item.artist).length < 2) picks.push(item);
+    if (!parent.isConnected) return;
+    const ranked = [...scores.values()].sort((a, b) => b.score - a.score);
+    const picks = [], deferred = [], counts = new Map(), recentArtists = [];
+    for (const item of ranked) {
+      const artist = artistKey(item);
+      const count = counts.get(artist) || 0;
+      if (artist && (count >= 2 || recentArtists.slice(-3).includes(artist))) {
+        deferred.push(item);
+        continue;
+      }
+      picks.push(item);
+      if (artist) {
+        counts.set(artist, count + 1);
+        recentArtists.push(artist);
+      }
+    }
+    const target = Math.min(ranked.length, 20);
+    if (picks.length < target) {
+      for (const item of deferred) {
+        const artist = artistKey(item);
+        if (artist && recentArtists.slice(-1).includes(artist)) continue;
+        picks.push(item);
+        if (artist) recentArtists.push(artist);
+        if (picks.length >= target) break;
+      }
     }
     if (!parent.isConnected) return;
     const items = picks.length ? picks : await catalog("charts","").catch(() => []);
@@ -422,7 +427,7 @@ const music = (() => {
     const recent = document.createElement("div"), picks = document.createElement("div");
     const saved = document.createElement("div"), discover = document.createElement("div");
     content.append(recent,picks,saved,discover);
-    const account = call("account").catch(() => ({connected:false}));
+    const account = loadAccountWithLikes();
     const history = await call("history").catch(() => []);
     if (!content.isConnected) return;
     const top = unique(history);
@@ -436,12 +441,12 @@ const music = (() => {
       if (!radios.has(id)) radios.set(id,catalog("radio",id).catch(() => []));
       return radios.get(id);
     }
-    const seed = top.find(x => x.source === "youtube" && x.source_id);
-    if (seed) getRadio(seed.source_id);
+    const seed = top.map(youtubeSeedId).find(Boolean);
+    if (seed) getRadio(seed);
     const load = (target,title,kind,q) => catalog(kind,q).then(items => {
       if (content.isConnected) row(target,title,items);
     }).catch(() => {});
-    const user = await account;
+    const {user, likes} = await account;
     if (!content.isConnected) return;
     const profile = button(actions, user.connected ? (user.name || "YouTube Music") : tr("Войти в YouTube", "Sign in to YouTube"), async () => {
       if (user.connected) { switchView("settings"); return; }
@@ -463,11 +468,12 @@ const music = (() => {
       profile.replaceChildren(avatar(user), label);
       profile.title = label.textContent;
     }
-    recommend(picks,user,top,popular,getRadio);
+    recommend(picks,{...user, likes},top,popular,getRadio);
+    if (likes.length) row(saved,tr("Избранное","Liked songs"),likes);
     if (user.connected) {
-      row(saved,tr("Избранное","Liked songs"),user.likes);
       row(saved,tr("Ваши плейлисты","Your playlists"),user.playlists);
-      if (user.likes.length) getRadio(user.likes[0].source_id).then(items => {
+      const likeSeed = likes.map(youtubeSeedId).find(Boolean);
+      if (likeSeed) getRadio(likeSeed).then(items => {
         if (content.isConnected) row(saved,tr("На основе лайков","Based on your likes"),items);
       });
     }
@@ -784,25 +790,70 @@ const music = (() => {
   let libraryToken = 0;
   let libraryLikes = [];
   let libraryLikesCount = 0;
-  let libraryExpanded = false;
   let libraryLikesSection = null;
   let queuingLikes = false;
-  const LIBRARY_LIKES_CHUNK = 8;
   const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
   const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" class="filled"><path d="M7 4v16l13-8z"/></svg>';
   const SAVED_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 6"/></svg>';
+
+  const youtubeSeedId = track =>
+    track && track.source === "youtube" && typeof track.source_id === "string" && track.source_id
+      ? track.source_id
+      : "";
+
+  function likeKey(track) {
+    return track?.source && track.source_id ? track.source + ":" + track.source_id : track?.id;
+  }
+
+  async function loadAccountWithLikes() {
+    const [local, account] = await Promise.allSettled([call("sound/likes"), call("account")]);
+    const user = account.value || {connected: false};
+    const remote = user.connected && Array.isArray(user.likes) ? user.likes : [];
+    const saved = Array.isArray(local.value?.tracks) ? local.value.tracks : [];
+    const seen = new Set();
+    const likes = [];
+    for (const track of [...saved, ...remote]) {
+      const key = likeKey(track);
+      if (!key || seen.has(key) || seen.has(track.id)) continue;
+      seen.add(key);
+      if (track.id) seen.add(track.id);
+      likes.push({...track, liked: true, rating: 1});
+    }
+    // YouTube can count unavailable tracks that are absent from its response.
+    const unavailable = Number.isFinite(user.likes_count) ? Math.max(0, user.likes_count - remote.length) : 0;
+    return {user, likes, likesCount: likes.length + unavailable, error: account.reason ?? null};
+  }
+
+  function syncLibraryLike(track, rating) {
+    const key = likeKey(track);
+    if (!key) return;
+    const index = libraryLikes.findIndex(item => likeKey(item) === key || item.id === track.id);
+    if (rating === 1 && index < 0) {
+      libraryLikes.unshift({...track, liked: true, rating: 1});
+      libraryLikesCount++;
+    } else if (rating !== 1 && index >= 0) {
+      libraryLikes.splice(index, 1);
+      libraryLikesCount = Math.max(libraryLikes.length, libraryLikesCount - 1);
+    } else return;
+    const box = $("#library-sections");
+    if (libraryLikesSection?.isConnected) paintLikesSection(libraryLikesSection);
+    else if (box && !box.hidden && libraryLikes.length) renderLibraryLikesSection(box);
+    if (state.view === "likes") {
+      updateStats();
+      renderTracks();
+    }
+  }
 
   function libraryArt(tag, className, src, fallback) {
     const box = document.createElement(tag);
     box.className = className;
     box.textContent = fallback || "";
-    if (typeof src === "string" && (src.startsWith("https://") || src.startsWith("/"))) {
+    if (artworkUrls(src).length) {
       const img = new Image();
       img.alt = "";
       img.loading = "lazy";
       img.referrerPolicy = "no-referrer";
-      img.onerror = () => { img.onerror = null; img.remove(); };
-      img.src = src;
+      setArtworkImage(img, src);
       box.append(img);
     }
     return box;
@@ -842,7 +893,7 @@ const music = (() => {
       card.className = "library-artist-card";
       card.title = name;
       const letter = String(name).trim().slice(0, 1).toUpperCase() || "?";
-      card.append(libraryArt("span", "library-artist-avatar", artist.thumbnail, letter));
+      card.append(libraryArt("span", "library-artist-avatar", artist, letter));
       const title = document.createElement("span");
       title.className = "library-artist-name";
       title.textContent = name;
@@ -864,16 +915,16 @@ const music = (() => {
     head.className = "library-section-head";
     const heading = document.createElement("h2");
     heading.className = "library-section-title";
-    const label = document.createElement("span");
-    label.textContent = tr("Понравившиеся треки", "Liked songs");
+    const label = button(heading, t("views.likes"), () => switchView("likes"));
+    label.className = "library-likes-link";
     const count = document.createElement("span");
     count.className = "library-section-count";
     count.textContent = Math.max(0, libraryLikesCount).toLocaleString(state.lang);
-    heading.append(label, count);
+    heading.append(count);
     head.append(heading);
     section.append(head);
     if (!libraryLikes.length) {
-      libraryHint(section, tr("Нравится треки — они появятся здесь", "Like songs and they will appear here"));
+      libraryHint(section, t("empty.likesHint"));
       return;
     }
     const actions = document.createElement("div");
@@ -957,90 +1008,9 @@ const music = (() => {
       if (list.length) playFromList(list[0].id, list);
     };
     actions.append(downloadLiked, playAll);
-    if (libraryLikes.length > LIBRARY_LIKES_CHUNK) {
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "library-action library-likes-toggle";
-      toggle.textContent = libraryExpanded
-        ? tr("Свернуть", "Collapse")
-        : tr("Показать все", "Show all") + " (" + libraryLikes.length + ")";
-      toggle.setAttribute("aria-expanded", String(libraryExpanded));
-      toggle.onclick = () => {
-        libraryExpanded = !libraryExpanded;
-        paintLikesSection(section);
-        section.querySelector(".library-likes-toggle")?.focus();
-      };
-      actions.append(toggle);
-    }
+    const open = button(actions, tr("Открыть →", "Open →"), () => switchView("likes"));
+    open.className = "library-action library-likes-open";
     head.append(actions);
-
-    const list = libraryLikes;
-    const visible = libraryExpanded ? list : list.slice(0, LIBRARY_LIKES_CHUNK);
-    const likedTitle = () => tr("Убрать из любимых", "Remove from liked");
-    const unlikedTitle = () => tr("Нравится", "Like");
-    const table = document.createElement("div");
-    table.className = "track-table";
-    const rows = visible.map((track, index) => {
-      const action = `<button type="button" class="row-action track-like is-liked" aria-pressed="true" title="${esc(likedTitle())}" aria-label="${esc(likedTitle())}">♥</button>`;
-      return trackRowMarkup(track, index, {
-        attrs: `data-id="${esc(track.id)}"`,
-        duration: formatTime(track.duration),
-        actions: action,
-      });
-    }).join("");
-    table.innerHTML = trackTableHead() + `<div class="${trackListClass()}">${rows}</div>`;
-    const items = [...table.querySelectorAll(".track-row")];
-    items.forEach((item, index) => {
-      const track = visible[index];
-      if (!track) return;
-      const start = () => playFromList(track.id, list);
-      const like = item.querySelector(".track-like");
-      let liked = true;
-      const syncLike = () => {
-        like.textContent = liked ? "♥" : "♡";
-        like.classList.toggle("is-liked", liked);
-        like.setAttribute("aria-pressed", String(liked));
-        like.title = liked ? likedTitle() : unlikedTitle();
-        like.setAttribute("aria-label", like.title);
-      };
-      syncLike();
-      item.onclick = event => { if (!event.target.closest("button")) start(); };
-      item.onkeydown = event => {
-        if (event.target !== item || !isActivationKey(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        start();
-      };
-      like.onclick = async event => {
-        event.stopPropagation();
-        if (like.disabled) return;
-        const previous = liked;
-        liked = !previous;
-        syncLike();
-        like.disabled = true;
-        try {
-          const result = await setTrackLiked(track.source_id, liked);
-          const confirmed = Boolean(result && result.liked);
-          if (!liked && !confirmed) {
-            const removed = libraryLikes.some(x => x.id === track.id);
-            libraryLikes = libraryLikes.filter(x => x.id !== track.id);
-            if (removed) libraryLikesCount = Math.max(0, libraryLikesCount - 1);
-            if (libraryLikes.length <= LIBRARY_LIKES_CHUNK) libraryExpanded = false;
-            if (libraryLikesSection?.isConnected) paintLikesSection(libraryLikesSection);
-            return;
-          }
-          liked = previous;
-          syncLike();
-          like.disabled = false;
-        } catch (e) {
-          liked = previous;
-          syncLike();
-          like.disabled = false;
-          showToast(String(e?.message || e));
-        }
-      };
-    });
-    section.append(table);
   }
 
   function renderLibraryPlaylists(box, playlists) {
@@ -1060,7 +1030,7 @@ const music = (() => {
       card.type = "button";
       card.className = "library-playlist-card";
       card.title = title;
-      card.append(libraryArt("span", "library-playlist-cover", playlist.thumbnail, "♫"));
+      card.append(libraryArt("span", "library-playlist-cover", playlist, "♫"));
       const caption = document.createElement("span");
       caption.className = "library-playlist-title";
       caption.textContent = title;
@@ -1075,18 +1045,27 @@ const music = (() => {
     box.append(section);
   }
 
-  function renderLibraryConnected(box, user, artists) {
-    box.replaceChildren();
-    libraryLikes = Array.isArray(user.likes) ? user.likes.slice() : [];
-    libraryLikesCount = typeof user.likes_count === "number" && Number.isFinite(user.likes_count)
-      ? user.likes_count
+  function setLibraryLikes(likes, likesCount) {
+    libraryLikes = Array.isArray(likes) ? likes.slice() : [];
+    libraryLikesCount = typeof likesCount === "number" && Number.isFinite(likesCount) && likesCount >= 0
+      ? Math.floor(likesCount)
       : libraryLikes.length;
-    renderLibraryArtists(box, Array.isArray(artists) ? artists : []);
+    libraryLikesSection = null;
+  }
+
+  function renderLibraryLikesSection(box) {
     const likes = document.createElement("section");
     likes.className = "library-section";
     libraryLikesSection = likes;
     paintLikesSection(likes);
     box.append(likes);
+  }
+
+  function renderLibraryConnected(box, user, artists, likes, likesCount) {
+    box.replaceChildren();
+    setLibraryLikes(likes ?? user.likes, likesCount ?? user.likes_count);
+    renderLibraryArtists(box, Array.isArray(artists) ? artists : []);
+    renderLibraryLikesSection(box);
     renderLibraryPlaylists(box, user.playlists);
   }
 
@@ -1099,8 +1078,9 @@ const music = (() => {
     box.append(status);
   }
 
-  function renderLibraryError(box) {
+  function renderLibraryError(box, likes = [], likesCount = 0) {
     box.replaceChildren();
+    setLibraryLikes(likes, likesCount);
     const wrap = document.createElement("div");
     wrap.className = "library-signin";
     const text = document.createElement("p");
@@ -1113,10 +1093,12 @@ const music = (() => {
     retry.onclick = () => { retry.disabled = true; library(); };
     wrap.append(text, retry);
     box.append(wrap);
+    if (libraryLikes.length) renderLibraryLikesSection(box);
   }
 
-  function renderLibraryDisconnected(box) {
+  function renderLibraryDisconnected(box, likes = [], likesCount = 0) {
     box.replaceChildren();
+    setLibraryLikes(likes, likesCount);
     const wrap = document.createElement("div");
     wrap.className = "library-signin";
     const text = document.createElement("p");
@@ -1151,6 +1133,7 @@ const music = (() => {
     };
     wrap.append(text, signIn);
     box.append(wrap);
+    if (libraryLikes.length) renderLibraryLikesSection(box);
   }
 
   async function library() {
@@ -1159,23 +1142,21 @@ const music = (() => {
     if (!box) return;
     const token = ++libraryToken;
     renderLibraryLoading(box);
-    let user;
-    try {
-      user = await call("account");
-    } catch (e) {
-      if (token !== libraryToken || !box.isConnected) return;
-      renderLibraryError(box);
+    const data = await loadAccountWithLikes();
+    if (token !== libraryToken || !box.isConnected) return;
+    if (data.error !== null) {
+      renderLibraryError(box, data.likes, data.likesCount);
       return;
     }
-    if (token !== libraryToken || !box.isConnected) return;
+    const {user, likes, likesCount} = data;
     if (!user || !user.connected) {
-      renderLibraryDisconnected(box);
+      renderLibraryDisconnected(box, likes, likesCount);
       return;
     }
     const subscriptions = await call("subscriptions").catch(() => ({artists: []}));
     if (token !== libraryToken || !box.isConnected) return;
     const artists = subscriptions && Array.isArray(subscriptions.artists) ? subscriptions.artists : [];
-    renderLibraryConnected(box, user, artists);
+    renderLibraryConnected(box, user, artists, likes, likesCount);
   }
 
   function init() {
@@ -1188,5 +1169,7 @@ const music = (() => {
     nav.querySelector("span").textContent = tr("Главная","Home");
     library.before(nav);
   }
-  return {enabled,init,home,search,catalog,tick,radio,enqueue,settings,resetPlayback,playbackError,library,openArtist,openArtistByName,lookupArtist};
+  return {enabled,init,home,search,catalog,tick,radio,enqueue,settings,resetPlayback,playbackError,library,syncLibraryLike,openArtist,openArtistByName,lookupArtist,
+    get likes() { return libraryLikes; },
+  };
 })();

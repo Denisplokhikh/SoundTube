@@ -918,17 +918,13 @@ svg.filled {
 .track-head,
 .track-row {
   display: grid;
-  grid-template-columns: 26px 38px minmax(0, 1fr) minmax(110px, 0.5fr) 52px var(--track-actions, 30px);
+  grid-template-columns: 26px 38px minmax(0, 1fr) minmax(110px, 0.5fr) 52px 30px;
   gap: 12px;
   align-items: center;
 }
 
 .track-table {
   min-width: 0;
-}
-
-.wide-actions {
-  --track-actions: 88px;
 }
 
 .track-head {
@@ -954,17 +950,25 @@ svg.filled {
 }
 
 .track-row {
-  padding: 6px 10px;
+  /* Высота совпадает с ROW_HEIGHT в app.js (50px на десктопе),
+     иначе виртуализированные строки разъедутся. */
+  height: 50px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background 0.1s ease;
   /* строки за пределами вьюпорта не раскладываются и не красятся */
   content-visibility: auto;
-  contain-intrinsic-size: auto 38px;
+  contain-intrinsic-size: auto 50px;
 }
 
 .track-row:hover {
   background: var(--panel);
+}
+
+.track-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .track-row.current {
@@ -1055,9 +1059,14 @@ svg.filled {
 .thumb {
   width: 38px;
   height: 38px;
+  border-radius: 6px;
 }
 
 .t-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
   min-width: 0;
 }
 
@@ -1074,6 +1083,7 @@ svg.filled {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  line-height: 1.3;
 }
 
 .t-title-text {
@@ -1109,17 +1119,23 @@ svg.filled {
   font-size: 11.5px;
 }
 
+.t-artist {
+  line-height: 1.3;
+}
+
 .t-album {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--faint);
   font-size: 12px;
+  line-height: 1.3;
 }
 
 .t-duration {
   color: var(--faint);
   font-size: 11.5px;
+  line-height: 1.3;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -1129,6 +1145,7 @@ svg.filled {
   justify-content: flex-end;
   align-items: center;
   gap: 2px;
+  min-width: 0;
 }
 
 .row-action {
@@ -1140,67 +1157,34 @@ svg.filled {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--faint);
+  color: var(--dim);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .row-action svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
-.track-row:hover .row-action,
-.track-row:focus-within .row-action,
+.row-action:hover,
 .row-action:focus-visible {
-  opacity: 1;
-}
-
-.row-action:hover {
   background: var(--panel-2);
   color: var(--text);
 }
 
-.row-action.danger:hover {
-  background: var(--bad-soft);
-  color: var(--bad);
-}
-
-.row-action.track-like {
-  opacity: 1;
-  font-size: 15px;
-  line-height: 1;
-}
-
-.row-action.track-like.is-liked,
-.row-action.track-like:hover {
-  color: var(--bad);
-}
-
-.row-action.track-like:hover {
-  background: var(--bad-soft);
-}
-
-.row-action:disabled {
-  cursor: default;
-}
-
-.row-action.track-like:disabled {
-  opacity: 0.55;
-}
-
-.track-row:hover .row-action:disabled {
-  opacity: 0.5;
-}
-
-@media (hover: none) {
-  .row-action {
-    opacity: 1;
-  }
-}
-
 /* ---------- всплывающее меню трека ---------- */
+
+.track-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 89;
+  background: transparent;
+}
+
+.track-menu-backdrop[hidden] {
+  display: none !important;
+}
 
 .menu {
   position: fixed;
@@ -1217,11 +1201,57 @@ svg.filled {
   animation: menu-in 0.12s ease;
 }
 
+.menu[hidden] {
+  display: none !important;
+}
+
 @keyframes menu-in {
   from {
     opacity: 0;
     transform: translateY(-4px);
   }
+}
+
+/* Меню трека: компактный popup на десктопе. top/left задаёт JS. */
+.menu.track-menu {
+  width: min(300px, calc(100vw - 16px));
+  min-width: 0;
+  max-height: min(72vh, 520px);
+  max-height: min(72dvh, 520px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.menu.track-menu .track-menu-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 6px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.menu.track-menu .track-menu-header .cover.thumb {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+}
+
+.menu.track-menu .track-menu-header .t-main {
+  flex: 1 1 auto;
+  gap: 2px;
+}
+
+.menu.track-menu .track-menu-header .t-title {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.menu.track-menu .track-menu-header .t-artist {
+  font-size: 12px;
 }
 
 .menu-label {
@@ -1255,6 +1285,11 @@ svg.filled {
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
+.menu-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .menu-item .pl-count {
   margin-left: auto;
   padding-left: 10px;
@@ -1272,6 +1307,73 @@ svg.filled {
   height: 1px;
   margin: 5px 4px;
   background: var(--line);
+}
+
+/* Пункты меню трека с иконками. Размеры и отступы плотнее стандартных .menu-item. */
+.menu.track-menu .menu-item {
+  gap: 11px;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  line-height: 1.25;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.menu.track-menu .menu-item > svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  opacity: 0.82;
+}
+
+.menu.track-menu .menu-item:active:not(.danger) {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.menu.track-menu .menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* .menu-item получает и общий .primary, поэтому нейтрализуем его акцентную заливку. */
+.menu.track-menu .menu-item.primary {
+  height: auto;
+  min-height: 44px;
+  margin: 2px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+  filter: none;
+}
+
+.menu.track-menu .menu-item.primary > svg {
+  width: 19px;
+  height: 19px;
+  opacity: 1;
+}
+
+.menu.track-menu .menu-item.primary:hover {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
+}
+
+.menu.track-menu .menu-item.primary:active {
+  background: color-mix(in srgb, var(--text) 19%, transparent);
+}
+
+.menu.track-menu .menu-sep {
+  margin: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu,
+  .track-menu-backdrop {
+    animation: none;
+  }
+
+  .menu.track-menu .menu-item {
+    transition: none;
+  }
 }
 
 .empty {
@@ -3066,22 +3168,6 @@ button.fs-artist-chip:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .track-head,
-  .track-row {
-    grid-template-columns: 22px 36px minmax(0, 1fr) 46px var(--track-actions, 28px);
-    gap: 9px;
-  }
-
-  .track-head .col-album,
-  .track-row .t-album {
-    display: none;
-  }
-
-  .track-head .col-dur,
-  .track-row .t-duration {
-    grid-column: 4;
-  }
-
   .view-title h1 {
     font-size: 19px;
   }

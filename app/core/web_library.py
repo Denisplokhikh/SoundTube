@@ -14,6 +14,7 @@ from functools import lru_cache
 
 from app.config import settings
 from app.core import youtube_session
+from app.core.thumbnails import thumbnail_fields
 
 UPLOADS_BROWSE_ID = "__uploads__"
 
@@ -70,7 +71,7 @@ def client():
     )
 
 
-def map_track(item: dict) -> dict | None:
+def map_track(item: dict, fallback: object = None) -> dict | None:
     if not isinstance(item, dict):
         return None
     video = item.get("videoId") or item.get("video_id")
@@ -86,13 +87,7 @@ def map_track(item: dict) -> dict | None:
             names.append(artist)
     if not names and isinstance(item.get("album"), dict):
         names = [str(item["album"].get("name") or "")]
-    images = item.get("thumbnails") or []
-    thumbnail = ""
-    if isinstance(images, list):
-        for image in reversed(images):
-            if isinstance(image, dict) and isinstance(image.get("url"), str):
-                thumbnail = image["url"]
-                break
+    thumbnail, thumbnails = thumbnail_fields(item, fallback)
     duration = item.get("duration_seconds")
     if duration is None and isinstance(item.get("duration"), str) and ":" in item["duration"]:
         try:
@@ -100,7 +95,7 @@ def map_track(item: dict) -> dict | None:
             duration = sum(value * (60 ** index) for index, value in enumerate(reversed(parts)))
         except ValueError:
             duration = None
-    return {
+    track = {
         "id": "youtube:" + video,
         "source": "youtube",
         "source_id": video,
@@ -110,10 +105,17 @@ def map_track(item: dict) -> dict | None:
         "duration": duration,
         "thumbnail": thumbnail,
     }
+    if len(thumbnails) > 1:
+        track["thumbnails"] = thumbnails
+    return track
 
 
-def _map_tracks(rows) -> list[dict]:
-    return [track for track in (map_track(row) for row in rows or []) if track]
+def _map_tracks(rows, fallback: object = None) -> list[dict]:
+    return [
+        track
+        for track in (map_track(row, fallback) for row in rows or [])
+        if track
+    ]
 
 
 @lru_cache(maxsize=2)
@@ -127,21 +129,16 @@ def library(interval: int) -> dict:
     for row in playlist_rows:
         if not isinstance(row, dict) or not row.get("playlistId"):
             continue
-        images = row.get("thumbnails") or []
-        thumb = ""
-        if isinstance(images, list):
-            for image in reversed(images):
-                if isinstance(image, dict) and isinstance(image.get("url"), str):
-                    thumb = image["url"]
-                    break
-        playlists.append(
-            {
-                "title": row.get("title") or "",
-                "browse": row["playlistId"],
-                "kind": "saved",
-                "thumbnail": thumb,
-            }
-        )
+        thumb, thumbnails = thumbnail_fields(row)
+        entry = {
+            "title": row.get("title") or "",
+            "browse": row["playlistId"],
+            "kind": "saved",
+            "thumbnail": thumb,
+        }
+        if len(thumbnails) > 1:
+            entry["thumbnails"] = thumbnails
+        playlists.append(entry)
     playlists.append(
         {
             "title": "Загруженные треки",
@@ -150,8 +147,11 @@ def library(interval: int) -> dict:
             "thumbnail": "",
         }
     )
-    liked = api.get_liked_songs(limit=100) or {}
-    likes = _map_tracks(liked.get("tracks") or [])
+    liked = api.get_liked_songs(limit=None) or {}
+    likes = _map_tracks(
+        liked.get("tracks") or [],
+        liked.get("thumbnails") if isinstance(liked, dict) else None,
+    )
     likes_count = liked.get("trackCount")
     try:
         likes_count = int(likes_count) if likes_count is not None else len(likes)
@@ -177,4 +177,6 @@ def saved(playlist: str) -> list[dict]:
     if playlist == UPLOADS_BROWSE_ID:
         return _map_tracks(api.get_library_upload_songs(limit=None) or [])
     result = api.get_playlist(playlist, limit=500) or {}
-    return _map_tracks(result.get("tracks") or [])
+    if not isinstance(result, dict):
+        return []
+    return _map_tracks(result.get("tracks") or [], result.get("thumbnails"))

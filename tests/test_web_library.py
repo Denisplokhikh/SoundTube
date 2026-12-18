@@ -59,6 +59,7 @@ def test_web_library_maps_playlists_likes_and_uploads(monkeypatch, tmp_path):
             ]
 
         def get_liked_songs(self, limit=100):
+            assert limit is None
             return {
                 "trackCount": 1234,
                 "tracks": [

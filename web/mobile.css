@@ -493,12 +493,8 @@ html.mobile .fs-lyrics-viewport {
 
 html.mobile .track-head,
 html.mobile .track-row {
-  grid-template-columns: 20px 46px minmax(0, 1fr) 46px var(--track-actions, 34px);
+  grid-template-columns: 22px 46px minmax(0, 1fr) 44px 40px;
   gap: 8px;
-}
-
-html.mobile .wide-actions {
-  --track-actions: 100px;
 }
 
 html.mobile .track-head .col-album,
@@ -511,13 +507,20 @@ html.mobile .track-row .t-duration {
   grid-column: 4;
 }
 
+html.mobile .track-head .col-actions,
+html.mobile .track-row .t-actions {
+  grid-column: 5;
+}
+
 html.mobile .track-head {
   padding: 0 6px 6px;
 }
 
 html.mobile .track-row {
+  /* Совпадает с ROW_HEIGHT = 60 в mobile.js/app.js: строки виртуальные. */
   height: var(--row-height);
   padding: 0 6px;
+  contain-intrinsic-size: auto var(--row-height);
 }
 
 html.mobile .t-index {
@@ -527,33 +530,35 @@ html.mobile .t-index {
 html.mobile .thumb {
   width: 46px;
   height: 46px;
+  border-radius: 6px;
+}
+
+html.mobile .t-main {
+  gap: 1px;
 }
 
 html.mobile .t-title {
-  font-size: 13.5px;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 6px;
 }
 
 html.mobile .t-artist {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 html.mobile .t-duration {
-  font-size: 11.5px;
-}
-
-html.mobile .t-actions button {
-  width: 34px;
-  height: 34px;
-}
-
-html.mobile .wide-actions .t-actions button {
-  width: 32px;
-  height: 32px;
+  font-size: 12px;
 }
 
 html.mobile .row-action {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
+}
+
+html.mobile .row-action svg {
+  width: 19px;
+  height: 19px;
 }
 
 html.mobile .track-list {
@@ -708,6 +713,133 @@ html.mobile .lan-qr img {
   padding: 8px;
   border-radius: 10px;
   background: #fff;
+}
+
+/* ---------- меню трека: нижний лист ---------- */
+
+@keyframes track-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes track-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+html.mobile .track-menu-backdrop {
+  background: var(--backdrop);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: track-backdrop-in 0.18s ease;
+}
+
+/* Inline top/left от JS для десктопного popup на листе перебиваем. */
+html.mobile body > .menu.track-menu {
+  top: auto !important;
+  left: 0 !important;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-width: none;
+  max-height: calc(100vh - env(safe-area-inset-top) - 16px);
+  max-height: calc(100dvh - env(safe-area-inset-top) - 16px);
+  margin: 0;
+  padding: 6px calc(12px + env(safe-area-inset-right))
+    calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  border-radius: 22px 22px 0 0;
+  background: var(--panel-2);
+  background: color-mix(in srgb, var(--panel-2) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.15);
+  backdrop-filter: blur(24px) saturate(1.15);
+  box-shadow: 0 -20px 52px rgba(0, 0, 0, 0.45);
+  -webkit-overflow-scrolling: touch;
+  animation: track-sheet-in 0.26s cubic-bezier(0.22, 0.75, 0.24, 1);
+}
+
+html.mobile body > .menu.track-menu::before {
+  content: "";
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: 4px auto 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+html.mobile body > .menu.track-menu .track-menu-header {
+  gap: 14px;
+  padding: 4px 4px 16px;
+  margin-bottom: 10px;
+}
+
+html.mobile body > .menu.track-menu .track-menu-header .cover.thumb {
+  width: 48px;
+  height: 48px;
+  flex-basis: 48px;
+  border-radius: 7px;
+}
+
+html.mobile body > .menu.track-menu .track-menu-header .t-title {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+html.mobile body > .menu.track-menu .track-menu-header .t-artist {
+  font-size: 13.5px;
+}
+
+html.mobile body > .menu.track-menu .menu-label {
+  padding: 8px 6px 4px;
+}
+
+html.mobile body > .menu.track-menu .menu-item {
+  gap: 14px;
+  min-height: 50px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 14.5px;
+}
+
+html.mobile body > .menu.track-menu .menu-item > svg {
+  width: 21px;
+  height: 21px;
+}
+
+html.mobile body > .menu.track-menu .menu-item.primary {
+  min-height: 52px;
+  margin: 2px 0 6px;
+  padding: 13px 16px;
+  border-radius: 14px;
+}
+
+html.mobile body > .menu.track-menu .menu-item.primary > svg {
+  width: 22px;
+  height: 22px;
+}
+
+html.mobile body > .menu.track-menu .menu-sep {
+  margin: 8px 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.mobile .track-menu-backdrop,
+  html.mobile body > .menu.track-menu {
+    animation: none;
+  }
+
+  html.mobile body > .menu.track-menu .menu-item {
+    transition: none;
+  }
 }
 
 /* ---------- диалоги, тосты, офлайн ---------- */

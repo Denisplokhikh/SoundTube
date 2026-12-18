@@ -20,6 +20,7 @@ from starlette.responses import StreamingResponse
 from app.config import settings
 from app.core import text_match, innertube
 from app.core.lazy import LazyModule
+from app.core.thumbnails import thumbnail_fields
 from app.core.ytdlp import RECOMMENDATION_NETWORK_OPTIONS, base_options
 
 yt_dlp = LazyModule("yt_dlp")
@@ -70,10 +71,8 @@ def _search(source: Source, query: str, interval: int, quick: bool = False) -> l
         page = entry.get("webpage_url") or ""
         if source == "soundcloud" and urlsplit(page).hostname == "soundcloud.com":
             url = page
-        pictures = entry.get("thumbnails") or []
-        picture = entry.get("thumbnail") or next(
-            (p["url"] for p in reversed(pictures) if p.get("url")), "")
-        results.append({
+        picture, pictures = thumbnail_fields(entry)
+        result = {
             "id": f"{source}:{identifier}",
             "source": source,
             "source_id": identifier,
@@ -81,8 +80,11 @@ def _search(source: Source, query: str, interval: int, quick: bool = False) -> l
             "title": entry["title"],
             "duration": entry.get("duration"),
             "artist": entry.get("artist") or entry.get("uploader") or entry.get("channel") or "",
-            "thumbnail": picture if picture.startswith("https://") else "",
-        })
+            "thumbnail": picture,
+        }
+        if len(pictures) > 1:
+            result["thumbnails"] = pictures
+        results.append(result)
     return results
 
 

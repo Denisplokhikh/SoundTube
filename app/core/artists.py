@@ -12,6 +12,7 @@ import re
 from functools import lru_cache
 
 from app.core import web_library, youtube_session
+from app.core.thumbnails import https_url, thumbnail_urls
 
 BROWSE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{2,128}$")
 VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -54,10 +55,10 @@ def _thumbnail_urls(item: object) -> list[str]:
         return []
     urls: list[str] = []
     for image in images:
-        if isinstance(image, dict):
-            url = image.get("url")
-            if isinstance(url, str) and url:
-                urls.append(url)
+        raw = image.get("url") if isinstance(image, dict) else image
+        url = https_url(raw)
+        if url and url not in urls:
+            urls.append(url)
     return urls
 
 
@@ -70,13 +71,15 @@ def _map_collection(item: object, kind: str) -> dict | None:
         return None
     if not isinstance(title, str) or not title:
         return None
-    thumbnails = _thumbnail_urls(item)
+    thumbnails = thumbnail_urls(item)
     entry: dict = {
         "browse": browse,
         "kind": kind,
         "title": title,
-        "thumbnail": thumbnails[-1] if thumbnails else "",
+        "thumbnail": thumbnails[0] if thumbnails else "",
     }
+    if len(thumbnails) > 1:
+        entry["thumbnails"] = thumbnails
     for key in ("year", "type", "subscribers"):
         value = item.get(key)
         if isinstance(value, str) and value:

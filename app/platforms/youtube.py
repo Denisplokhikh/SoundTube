@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 from app.config import settings
 from app.core import ytdlp
+from app.core.thumbnails import thumbnail_for
 from app.platforms.base import Collection, ResolveError, TrackSpec, clean_text
 
 NAME = "youtube"
@@ -125,8 +126,4 @@ def resolve(url: str) -> Collection:
 
 
 def _thumbnail(info: dict) -> str | None:
-    thumbnails = info.get("thumbnails") or []
-    if thumbnails:
-        best = max(thumbnails, key=lambda item: item.get("width") or 0)
-        return best.get("url")
-    return info.get("thumbnail")
+    return thumbnail_for(info) or None

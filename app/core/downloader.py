@@ -14,6 +14,7 @@ from app.config import settings
 from app.core.lazy import LazyModule
 from app.core.naming import build_relative_path, unique_path
 from app.core.tagging import Tags, embed_tags
+from app.core.thumbnails import thumbnail_for
 from app.core.ytdlp import base_options
 from app.platforms.base import TrackSpec, clean_text
 
@@ -134,15 +135,7 @@ def _metadata(info: dict, spec: TrackSpec) -> tuple[str, str | None, str | None,
 
 
 def _cover_url(info: dict) -> str | None:
-    thumbnails = info.get("thumbnails") or []
-    if thumbnails:
-        best = max(
-            thumbnails,
-            key=lambda item: (item.get("width") or 0) * (item.get("height") or 0),
-        )
-        if best.get("url"):
-            return best["url"]
-    return info.get("thumbnail")
+    return thumbnail_for(info) or None
 
 
 def _fetch_cover(info: dict) -> bytes | None:

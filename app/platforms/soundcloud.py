@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlparse
 
 from app.core import ytdlp
+from app.core.thumbnails import thumbnail_for
 from app.platforms.base import Collection, ResolveError, TrackSpec, clean_text
 
 NAME = "soundcloud"
@@ -128,7 +129,7 @@ def resolve(url: str) -> Collection:
             platform=NAME,
             kind="set",
             title=clean_text(info.get("title")) or "SoundCloud set",
-            thumbnail=info.get("thumbnail"),
+            thumbnail=thumbnail_for(info) or None,
             tracks=tracks,
         )
 
@@ -139,6 +140,6 @@ def resolve(url: str) -> Collection:
         platform=NAME,
         kind="track",
         title=track.title,
-        thumbnail=info.get("thumbnail"),
+        thumbnail=thumbnail_for(info) or None,
         tracks=[track],
     )

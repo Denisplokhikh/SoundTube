@@ -19,9 +19,14 @@ from urllib.parse import parse_qs, urlsplit, urlunsplit
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.core import external_cache, online, text_match
+from app.core import external_cache, online, text_match, ytdlp
 from app.core.lazy import LazyModule
 from app.core.library import LibraryTrack
+from app.core.thumbnails import (
+    soundcloud_artwork_urls,
+    thumbnail_fields,
+    thumbnail_urls,
+)
 from app.core.ytdlp import RECOMMENDATION_NETWORK_OPTIONS, base_options
 
 yt_dlp = LazyModule("yt_dlp")
@@ -76,11 +81,17 @@ def provider_for(source_url: str | None, platform: str = "") -> str | None:
 
 
 def _thumbnail(entry: dict) -> str:
-    pictures = entry.get("thumbnails") or []
-    picture = entry.get("thumbnail") or next(
-        (item["url"] for item in reversed(pictures) if item.get("url")), ""
-    )
-    return picture if picture.startswith("https://") else ""
+    return thumbnail_fields(entry)[0]
+
+
+def _with_thumbnail(track: dict, entry: dict) -> dict:
+    picture, pictures = thumbnail_fields(entry)
+    track["thumbnail"] = picture
+    if len(pictures) > 1:
+        track["thumbnails"] = pictures
+    else:
+        track.pop("thumbnails", None)
+    return track
 
 
 def _youtube_track(entry: dict) -> dict | None:
@@ -89,7 +100,7 @@ def _youtube_track(entry: dict) -> dict | None:
     if not _YOUTUBE_ID.fullmatch(identifier) or not title or entry.get("is_live"):
         return None
     page = entry.get("webpage_url") or ""
-    return {
+    track = {
         "id": f"youtube:{identifier}",
         "source": "youtube",
         "source_id": identifier,
@@ -97,8 +108,9 @@ def _youtube_track(entry: dict) -> dict | None:
         "title": str(title),
         "duration": entry.get("duration"),
         "artist": entry.get("artist") or entry.get("uploader") or entry.get("channel") or "",
-        "thumbnail": _thumbnail(entry),
+        "thumbnail": "",
     }
+    return _with_thumbnail(track, entry)
 
 
 def _soundcloud_track(entry: dict) -> dict | None:
@@ -108,7 +120,7 @@ def _soundcloud_track(entry: dict) -> dict | None:
         return None
     identifier = match.group(1)
     page = entry.get("webpage_url") or entry.get("url") or ""
-    return {
+    track = {
         "id": f"soundcloud:{identifier}",
         "source": "soundcloud",
         "source_id": identifier,
@@ -116,8 +128,9 @@ def _soundcloud_track(entry: dict) -> dict | None:
         "title": str(title),
         "duration": entry.get("duration"),
         "artist": entry.get("artist") or entry.get("uploader") or entry.get("channel") or "",
-        "thumbnail": _thumbnail(entry),
+        "thumbnail": "",
     }
+    return _with_thumbnail(track, entry)
 
 
 def _extract(url: str, source: str, limit: int) -> list[dict]:
@@ -168,6 +181,34 @@ def soundcloud_related(source_url: str, limit: int) -> list[dict]:
         tracks.append(track)
         if len(tracks) >= limit:
             break
+
+    # yt-dlp's flat SoundCloud related list only contains URLs and titles.
+    # Batch-fetch the missing metadata once (up to 50 tracks per API call)
+    # instead of resolving every track separately.
+    missing = [track for track in tracks if not track.get("thumbnail")]
+    if missing:
+        try:
+            metadata = ytdlp.soundcloud_track_meta(
+                list(dict.fromkeys(track["source_id"] for track in missing))
+            )
+        except Exception as exc:  # recommendations must still work without covers
+            logger.debug("similar: soundcloud metadata lookup failed: %s", exc)
+            metadata = {}
+        for track in missing:
+            item = metadata.get(track["source_id"]) if isinstance(metadata, dict) else None
+            if not isinstance(item, dict):
+                continue
+            user = item.get("user") if isinstance(item.get("user"), dict) else {}
+            urls = soundcloud_artwork_urls(item.get("artwork_url"))
+            if not urls:
+                urls = soundcloud_artwork_urls(user.get("avatar_url"))
+            if not urls:
+                urls = thumbnail_urls(item)
+            if not urls:
+                continue
+            track["thumbnail"] = urls[0]
+            if len(urls) > 1:
+                track["thumbnails"] = urls
     return tracks
 
 
@@ -341,6 +382,26 @@ async def _fetch_platform_tracks(
     return [], "failed" if failures else "complete"
 
 
+def _spread_artists(rows: list[dict], recent=(), window: int = 2) -> list[dict]:
+    """Keep recommendation order but avoid runs of one artist when alternatives exist."""
+    remaining = list(rows)
+    ordered: list[dict] = []
+    artists = [text_match.normalize(name) for name in recent if name][-window:]
+    while remaining:
+        pick = 0
+        for index, row in enumerate(remaining):
+            artist = text_match.normalize(row.get("artist"))
+            if not artist or artists.count(artist) < window:
+                pick = index
+                break
+        row = remaining.pop(pick)
+        ordered.append(row)
+        artists.append(text_match.normalize(row.get("artist")))
+        if len(artists) > window:
+            artists.pop(0)
+    return ordered
+
+
 async def local_tracks(
     session: AsyncSession,
     *,
@@ -448,6 +509,7 @@ async def for_track(
         if entry.source_url:
             by_source.setdefault(entry.source_url, entry.relative_path)
 
+    online_tracks = _spread_artists(online_tracks, [item["artist"] for item in items[-2:]])
     for track in online_tracks:
         key = text_match.key(track.get("artist", ""), track.get("title", ""))
         if key in seen:

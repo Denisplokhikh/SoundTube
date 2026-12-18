@@ -151,17 +151,24 @@ const soundWave = (() => {
     return true;
   }
 
-  async function rate(rating) {
-    const track = currentTrack();
-    if (!track) return;
+  async function rate(rating, track = currentTrack()) {
+    if (!track) return null;
     try {
       const result = await call("rate", {track, rating});
-      if (currentTrack() !== track) return;
       track.rating = result.rating;
-      if (typeof syncPlayerRating === "function") syncPlayerRating(track);
+      track.liked = result.rating === 1;
+      music.syncLibraryLike?.(track, result.rating);
+      const current = currentTrack();
+      if (!current || current.id !== track.id) {
+        if (!wave) soundUI.sync();
+        return result;
+      }
+      current.rating = track.rating;
+      current.liked = track.liked;
+      if (typeof syncPlayerRating === "function") syncPlayerRating(current);
       if (!wave) {
         soundUI.sync();
-        return;
+        return result;
       }
       if (rating === -1) {
         wave.failed.add(result.key);
@@ -170,7 +177,11 @@ const soundWave = (() => {
         wave.waiting = true;
       }
       fill();
-    } catch (e) { showToast(e.message); }
+      return result;
+    } catch (e) {
+      showToast(e.message);
+      return null;
+    }
   }
 
   window.addEventListener("offline", () => {

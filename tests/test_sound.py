@@ -813,3 +813,225 @@ def test_account_syncs_youtube_likes_into_mirror_and_music_api_rate(app_client, 
     )
     assert rated.status_code == 200
     assert sound._youtube_likes_map() == {"youtube:abcdefghijk": "abcdefghijk"}
+
+
+def test_likes_returns_old_soundcloud_ratings_with_history_metadata(app_client):
+    client, _ = app_client
+    db_path = sound.settings.data_dir / "history.db"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "CREATE TABLE sound_ratings ("
+            "key TEXT PRIMARY KEY, rating INTEGER NOT NULL, "
+            "title TEXT NOT NULL, artist TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+        )
+        db.executemany(
+            "INSERT INTO sound_ratings VALUES (?, ?, ?, ?, ?)",
+            [
+                ("soundcloud:999", 1, "Bare Cloud", "Bare Artist", 20),
+                ("soundcloud:123", 1, "History Cloud", "History Artist", 30),
+                (text_match.key("History Artist", "History Cloud"), 1, "Ignored", "Ignored", 10),
+            ],
+        )
+        db.execute("CREATE TABLE plays (at INTEGER, track TEXT)")
+        db.execute(
+            "INSERT INTO plays VALUES (?, ?)",
+            (
+                30,
+                json.dumps(
+                    {
+                        "id": "soundcloud:123",
+                        "source": "soundcloud",
+                        "source_id": "123",
+                        "title": "History Cloud",
+                        "artist": "History Artist",
+                        "duration": 187.5,
+                        "thumbnail": "https://i1.sndcdn.com/artwork.jpg",
+                        "source_url": "http://evil.example/track",
+                        "relative_path": "../../secret.mp3",
+                    }
+                ),
+            ),
+        )
+
+    response = client.get("/api/music/sound/likes", headers=HEADERS)
+    assert response.status_code == 200
+    rows = {row["key"]: row for row in response.json()["tracks"]}
+
+    bare = rows["soundcloud:999"]
+    assert bare["id"] == "soundcloud:999"
+    assert bare["title"] == "Bare Cloud" and bare["artist"] == "Bare Artist"
+    assert bare["source"] == "soundcloud" and bare["source_id"] == "999"
+    assert bare["source_url"] == "https://api.soundcloud.com/tracks/999"
+    assert bare["rating"] == 1 and bare["liked"] is True
+    assert bare["relative_path"] is None
+
+    enriched = rows["soundcloud:123"]
+    assert enriched["source"] == "soundcloud" and enriched["source_id"] == "123"
+    assert enriched["source_url"] == "https://api.soundcloud.com/tracks/123"
+    assert enriched["duration"] == 187.5
+    assert enriched["thumbnail"] == "https://i1.sndcdn.com/artwork.jpg"
+    assert enriched["rating"] == 1 and enriched["liked"] is True
+    assert enriched["relative_path"] is None
+    assert "evil.example" not in repr(response.json())
+    assert "secret.mp3" not in repr(response.json())
+
+
+def test_new_like_saves_metadata_and_disappears_after_unlike(app_client):
+    client, _ = app_client
+    payload = play(
+        title="Cloud Song",
+        artist="Cloud Artist",
+        id="soundcloud:456",
+        source="soundcloud",
+        source_id="456",
+        source_url="https://soundcloud.com/cloud/song?si=tracking",
+        thumbnail="https://i1.sndcdn.com/cover.jpg",
+        duration=142.5,
+        relative_path="../../secret.mp3",
+    )
+    rated = client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": payload, "rating": 1},
+    )
+    assert rated.status_code == 200
+
+    response = client.get("/api/music/sound/likes", headers=HEADERS)
+    assert response.status_code == 200
+    rows = response.json()["tracks"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["title"] == "Cloud Song" and row["artist"] == "Cloud Artist"
+    assert row["source"] == "soundcloud" and row["source_id"] == "456"
+    assert row["source_url"] == "https://soundcloud.com/cloud/song"
+    assert row["thumbnail"] == "https://i1.sndcdn.com/cover.jpg"
+    assert row["duration"] == 142.5
+    assert row["rating"] == 1 and row["liked"] is True
+    assert "relative_path" not in row or row["relative_path"] is None
+    assert "secret.mp3" not in repr(response.json())
+
+    with sqlite3.connect(sound.settings.data_dir / "history.db") as db:
+        saved = db.execute(
+            "SELECT thumbnail, duration, source_url FROM sound_ratings WHERE key = ?",
+            (row["key"],),
+        ).fetchone()
+        assert saved == (
+            "https://i1.sndcdn.com/cover.jpg",
+            142.5,
+            "https://soundcloud.com/cloud/song",
+        )
+
+        # A mirror like from another account is neither returned nor modified.
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS sound_youtube_likes ("
+            "key TEXT PRIMARY KEY, video_id TEXT NOT NULL, "
+            "title TEXT NOT NULL, artist TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO sound_youtube_likes VALUES (?, ?, ?, ?, ?)",
+            ("youtube:zzzzzzzzzzz", "zzzzzzzzzzz", "Mirror", "Account", 1),
+        )
+
+    response = client.get("/api/music/sound/likes", headers=HEADERS)
+    assert [item["source"] for item in response.json()["tracks"]] == ["soundcloud"]
+    with sqlite3.connect(sound.settings.data_dir / "history.db") as db:
+        assert db.execute("SELECT count(*) FROM sound_youtube_likes").fetchone()[0] == 1
+
+    assert client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": payload, "rating": 0},
+    ).status_code == 200
+    assert client.get("/api/music/sound/likes", headers=HEADERS).json() == {"tracks": []}
+
+    assert client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": payload, "rating": 1},
+    ).status_code == 200
+    assert len(client.get("/api/music/sound/likes", headers=HEADERS).json()["tracks"]) == 1
+    assert client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": payload, "rating": -1},
+    ).status_code == 200
+    assert client.get("/api/music/sound/likes", headers=HEADERS).json() == {"tracks": []}
+
+
+def test_likes_match_library_for_local_and_downloaded_files(app_client, monkeypatch):
+    from app.core import mix as real_mix
+
+    client, _ = app_client
+    monkeypatch.setattr(sound, "mix", real_mix)
+    local = make_track(
+        "lib1", title="Local Song", artist="Local Artist",
+        relative="Local Artist/Album/Local Song.mp3",
+    )
+    downloaded = make_track(
+        "lib2", title="Cloud Copy", artist="Cloud Artist",
+        relative="Cloud Artist/Album/Cloud Copy.mp3",
+    )
+    monkeypatch.setattr(sound, "scan_library", lambda force=False: [local, downloaded])
+
+    async def snapshot():
+        return {
+            downloaded.relative_path: {
+                "source_url": "https://soundcloud.com/cloud/copy",
+                "platform": "soundcloud",
+            }
+        }, set()
+
+    monkeypatch.setattr(sound, "_db_snapshot", snapshot)
+
+    local_payload = play(
+        title="Local Song",
+        artist="Local Artist",
+        id=local.id,
+        source=None,
+        source_id=None,
+        source_url="http://evil.example/not-allowed",
+        relative_path="../../secret/live.mp3",
+    )
+    assert client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": local_payload, "rating": 1},
+    ).status_code == 200
+
+    downloaded_payload = play(
+        title="Cloud Copy",
+        artist="Cloud Artist",
+        id=downloaded.id,
+        source=None,
+        source_id=None,
+        source_url="https://soundcloud.com/cloud/copy",
+        relative_path="../../secret/cloud.mp3",
+    )
+    assert client.post(
+        "/api/music/sound/rate",
+        headers=HEADERS,
+        json={"track": downloaded_payload, "rating": 1},
+    ).status_code == 200
+
+    response = client.get("/api/music/sound/likes", headers=HEADERS)
+    assert response.status_code == 200
+    rows = {row["key"]: row for row in response.json()["tracks"]}
+    row_keys = set(rows)
+    assert row_keys
+
+    local_row = rows[local.id]
+    assert local_row["relative_path"] == local.relative_path
+    assert local_row["source"] == "local" and local_row["source_id"] == local.id
+    assert local_row["rating"] == 1 and local_row["liked"] is True
+
+    slug_key = "soundcloud:soundcloud.com/cloud/copy"
+    assert slug_key in row_keys
+    cloud_row = rows[slug_key]
+    assert cloud_row["relative_path"] == downloaded.relative_path
+    assert cloud_row["source"] == "soundcloud"
+    assert cloud_row["source_id"] == "soundcloud.com/cloud/copy"
+    assert cloud_row["source_url"] == "https://soundcloud.com/cloud/copy"
+    assert cloud_row["rating"] == 1 and cloud_row["liked"] is True
+    assert "evil.example" not in repr(response.json())
+    assert "secret/" not in repr(response.json())

@@ -3,6 +3,7 @@ import json
 import re
 import sqlite3
 import time
+from contextlib import closing
 from functools import lru_cache
 from urllib.parse import urlsplit
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.core import online, similar, innertube, web_library, artists
 from app.core import youtube_session as yt_session
+from app.core.thumbnails import thumbnail_fields, thumbnail_urls
 from app.api import sound
 
 
@@ -54,7 +56,7 @@ def record(track: Play):
 
 @router.get("/history")
 def history():
-    with history_db() as db:
+    with closing(history_db()) as db:
         return [dict(json.loads(track), at=at) for at, track in
                 db.execute("SELECT at,track FROM plays ORDER BY rowid DESC")]
 
@@ -66,13 +68,16 @@ def clear():
     sound.clear_events()
 
 
-def song(item):
+def song(item, fallback=None):
     video = item.get("videoId")
     url = online.track_url("youtube", video or "")
-    images = item.get("thumbnails") or item.get("thumbnail") or []
-    return dict(id="youtube:" + video, source="youtube", source_id=video, source_url=url,
-                title=item["title"], artist=", ".join(a["name"] for a in item.get("artists") or []),
-                duration=item.get("duration_seconds"), thumbnail=images[-1]["url"] if images else "")
+    thumbnail, thumbnails = thumbnail_fields(item, fallback)
+    track = dict(id="youtube:" + video, source="youtube", source_id=video, source_url=url,
+                 title=item["title"], artist=", ".join(a["name"] for a in item.get("artists") or []),
+                 duration=item.get("duration_seconds"), thumbnail=thumbnail)
+    if len(thumbnails) > 1:
+        track["thumbnails"] = thumbnails
+    return track
 
 
 YTMusic = None
@@ -122,7 +127,7 @@ def _channel_artists(api, query: str) -> list[dict]:
     return found
 
 
-def _catalog_entries(kind: str, rows, q: str) -> list[dict]:
+def _catalog_entries(kind: str, rows, q: str, fallback=None) -> list[dict]:
     out = []
     for item in rows or []:
         try:
@@ -138,20 +143,21 @@ def _catalog_entries(kind: str, rows, q: str) -> list[dict]:
                     continue
                 if not isinstance(title, str) or not title:
                     continue
-                images = item.get("thumbnails") or []
-                thumbnail = ""
-                if isinstance(images, list):
-                    for image in reversed(images):
-                        if isinstance(image, dict) and isinstance(image.get("url"), str):
-                            thumbnail = image["url"]
-                            break
-                entry = dict(browse=browse, kind=kind[:-1], title=title, thumbnail=thumbnail)
+                thumbnails = thumbnail_urls(item)
+                entry = dict(
+                    browse=browse,
+                    kind=kind[:-1],
+                    title=title,
+                    thumbnail=thumbnails[0] if thumbnails else "",
+                )
+                if len(thumbnails) > 1:
+                    entry["thumbnails"] = thumbnails
                 subscribers = item.get("subscribers")
                 if kind == "artists" and isinstance(subscribers, str) and subscribers:
                     entry["subscribers"] = subscribers
                 out.append(entry)
             elif item.get("videoId") != q or kind != "radio":
-                out.append(song(item))
+                out.append(song(item, fallback))
         except (ValueError, KeyError, IndexError, TypeError):
             continue
     return out
@@ -160,19 +166,26 @@ def _catalog_entries(kind: str, rows, q: str) -> list[dict]:
 @lru_cache(maxsize=80)
 def catalogue(kind, q, interval):
     api = _ytmusic()(proxies={"https": settings.proxy} if settings.proxy else None)
+    fallback = None
     if kind == "album":
-        rows = api.get_album(q)["tracks"]
+        album = api.get_album(q) or {}
+        rows = album.get("tracks") or []
+        fallback = album.get("thumbnails")
     elif kind == "artist":
         rows = (api.get_artist(q).get("songs") or {}).get("results", [])
     elif kind == "playlist":
-        rows = api.get_playlist(q, limit=100)["tracks"]
+        playlist = api.get_playlist(q, limit=100) or {}
+        rows = playlist.get("tracks") or []
+        fallback = playlist.get("thumbnails")
     elif kind == "radio":
         rows = api.get_watch_playlist(videoId=q, radio=True)["tracks"]
     elif kind == "charts":
-        rows = api.get_playlist(api.get_charts()["videos"][0]["playlistId"], limit=20)["tracks"]
+        playlist = api.get_playlist(api.get_charts()["videos"][0]["playlistId"], limit=20) or {}
+        rows = playlist.get("tracks") or []
+        fallback = playlist.get("thumbnails")
     else:
         rows = api.search(q, filter=kind, limit=15)
-    out = _catalog_entries(kind, rows, q)
+    out = _catalog_entries(kind, rows, q, fallback)
     if kind == "artists" and not out:
         out = _catalog_entries(kind, _channel_artists(api, q), q)
     return out

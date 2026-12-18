@@ -99,6 +99,7 @@ def test_soundcloud_related_builds_url_and_maps(monkeypatch, permalink_field):
         ]
 
     monkeypatch.setattr(similar, "_extract", fake_extract)
+    monkeypatch.setattr(similar.ytdlp, "soundcloud_track_meta", lambda ids: {})
     rows = similar.soundcloud_related("https://soundcloud.com/artist/track?si=abc", 10)
     assert rows[0]["source_id"] == "123456"
     assert rows[0]["source_url"] == "https://soundcloud.com/someone/next"

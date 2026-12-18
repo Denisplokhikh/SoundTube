@@ -26,6 +26,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.core import artists, online, similar, text_match, web_library, youtube_session
 from app.core.library import scan_library
+from app.core.thumbnails import https_url, thumbnail_fields
 from app.core.sources import sources_by_relative
 from app.db import SessionLocal
 from app.models import PlaylistTrack
@@ -50,6 +51,10 @@ CACHE_MAX = 128
 _YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _SOUNDCLOUD_ID = re.compile(r"^[0-9]{1,20}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_COLLAB_SPLIT = re.compile(
+    r"\s*(?:,|;|/|&|\+|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b)\s*|\s+x\s+",
+    re.IGNORECASE,
+)
 
 _cache: "OrderedDict[tuple, tuple[float, object]]" = OrderedDict()
 _cache_lock = threading.Lock()
@@ -190,7 +195,12 @@ CREATE TABLE IF NOT EXISTS sound_ratings (
     rating INTEGER NOT NULL,
     title TEXT NOT NULL,
     artist TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    thumbnail TEXT NOT NULL DEFAULT '',
+    duration REAL,
+    source_url TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    source_id TEXT NOT NULL DEFAULT ''
 )
 """
 _HIDDEN_DDL = """
@@ -219,9 +229,32 @@ def _db() -> sqlite3.Connection:
     return db
 
 
+_RATING_METADATA_COLUMNS = (
+    ("thumbnail", "TEXT NOT NULL DEFAULT ''"),
+    ("duration", "REAL"),
+    ("source_url", "TEXT NOT NULL DEFAULT ''"),
+    ("source", "TEXT NOT NULL DEFAULT ''"),
+    ("source_id", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _ensure_rating_columns(db: sqlite3.Connection) -> None:
+    columns = {row[1] for row in db.execute("PRAGMA table_info(sound_ratings)")}
+    if all(name in columns for name, _ in _RATING_METADATA_COLUMNS):
+        return
+    # Library and player requests can open the old database concurrently.
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(sound_ratings)")}
+    for name, definition in _RATING_METADATA_COLUMNS:
+        if name not in columns:
+            db.execute(f"ALTER TABLE sound_ratings ADD COLUMN {name} {definition}")
+
+
 def _ensure_sound_tables(db: sqlite3.Connection) -> None:
     db.execute(_EVENTS_DDL)
     db.execute(_RATINGS_DDL)
+    _ensure_rating_columns(db)
     db.execute(_HIDDEN_DDL)
     db.execute(_YOUTUBE_LIKES_DDL)
 
@@ -290,22 +323,101 @@ def _store_event(
             )
 
 
-def _store_rating(key: str, rating: int, title: str, artist: str) -> None:
+def _rating_metadata(track: dict) -> dict:
+    source_url = _canonical_source_url(track.get("source_url"))
+    source = str(track.get("source") or "").lower()
+    source_id = str(track.get("source_id") or "")
+    track_id = str(track.get("id") or "")
+    if source == "soundcloud" and _SOUNDCLOUD_ID.fullmatch(source_id):
+        pass
+    elif source == "youtube" and _YOUTUBE_ID.fullmatch(source_id):
+        pass
+    elif track_id.startswith("soundcloud:") and _SOUNDCLOUD_ID.fullmatch(
+        track_id[len("soundcloud:"):]
+    ):
+        source, source_id = "soundcloud", track_id[len("soundcloud:"):]
+    elif track_id.startswith("youtube:") and _YOUTUBE_ID.fullmatch(
+        track_id[len("youtube:"):]
+    ):
+        source, source_id = "youtube", track_id[len("youtube:"):]
+    else:
+        source, source_id = "", ""
+    if not source_id and source_url:
+        soundcloud_id = _soundcloud_id_from_url(source_url)
+        youtube_id = _youtube_id_from_url(source_url)
+        if soundcloud_id:
+            source, source_id = "soundcloud", soundcloud_id
+        elif youtube_id:
+            source, source_id = "youtube", youtube_id
+    if not source_url:
+        if source == "soundcloud" and source_id:
+            source_url = online.track_url("soundcloud", source_id)
+        elif source == "youtube" and source_id:
+            source_url = online.track_url("youtube", source_id)
+    return {
+        "thumbnail": https_url(track.get("thumbnail")),
+        "duration": _safe_duration(track.get("duration")),
+        "source_url": source_url or "",
+        "source": source,
+        "source_id": source_id,
+    }
+
+
+def _store_rating(
+    key: str,
+    rating: int,
+    title: str,
+    artist: str,
+    *,
+    thumbnail: str = "",
+    duration: float | None = None,
+    source_url: str = "",
+    source: str = "",
+    source_id: str = "",
+) -> None:
     now = int(time.time())
     with closing(_db()) as db:
         with db:
             _ensure_sound_tables(db)
             db.execute(
                 """
-                INSERT INTO sound_ratings (key, rating, title, artist, updated_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO sound_ratings
+                    (key, rating, title, artist, updated_at, thumbnail, duration,
+                     source_url, source, source_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(key) DO UPDATE SET
                     rating=excluded.rating,
                     title=excluded.title,
                     artist=excluded.artist,
-                    updated_at=excluded.updated_at
+                    updated_at=excluded.updated_at,
+                    thumbnail=CASE
+                        WHEN excluded.rating = 1 AND excluded.thumbnail != ''
+                        THEN excluded.thumbnail ELSE sound_ratings.thumbnail END,
+                    duration=CASE
+                        WHEN excluded.rating = 1 AND excluded.duration IS NOT NULL
+                        THEN excluded.duration ELSE sound_ratings.duration END,
+                    source_url=CASE
+                        WHEN excluded.rating = 1 AND excluded.source_url != ''
+                        THEN excluded.source_url ELSE sound_ratings.source_url END,
+                    source=CASE
+                        WHEN excluded.rating = 1 AND excluded.source != ''
+                        THEN excluded.source ELSE sound_ratings.source END,
+                    source_id=CASE
+                        WHEN excluded.rating = 1 AND excluded.source_id != ''
+                        THEN excluded.source_id ELSE sound_ratings.source_id END
                 """,
-                (key, rating, title, artist, now),
+                (
+                    key,
+                    rating,
+                    title,
+                    artist,
+                    now,
+                    thumbnail or "",
+                    duration,
+                    source_url or "",
+                    source or "",
+                    source_id or "",
+                ),
             )
             if rating == -1:
                 db.execute(
@@ -661,7 +773,7 @@ def _verified_soundcloud_url(value: str | None) -> str | None:
         parts = urlsplit(value)
     except ValueError:
         return None
-    if parts.scheme != "https" or parts.username or parts.password or parts.port:
+    if parts.scheme != "https" or parts.username or parts.password or ":" in parts.netloc:
         return None
     host = (parts.hostname or "").lower()
     if host == "api.soundcloud.com" or host.startswith("api."):
@@ -742,9 +854,7 @@ def _external_track(track: dict | None, *, related: str | None = None) -> dict |
         track_id = f"soundcloud:{source_id}"
     else:
         return None
-    thumbnail = track.get("thumbnail")
-    if not isinstance(thumbnail, str) or not thumbnail.startswith("https://"):
-        thumbnail = ""
+    thumbnail, thumbnails = thumbnail_fields(track)
     result = {
         "id": track_id,
         "title": title,
@@ -757,6 +867,8 @@ def _external_track(track: dict | None, *, related: str | None = None) -> dict |
     }
     if thumbnail:
         result["thumbnail"] = thumbnail
+    if len(thumbnails) > 1:
+        result["thumbnails"] = thumbnails
     if related:
         result["related"] = [related]
     return result
@@ -799,7 +911,7 @@ def _library_track(item, source) -> dict:
 
 
 def _history_track(row: dict) -> dict | None:
-    """Трек из старой истории: путь/URL из записи не используются."""
+    """Пути из истории игнорируются, для SoundCloud сохраняем проверенную страницу."""
     track_id = str(row.get("id") or "")
     source = str(row.get("source") or "").lower()
     source_id = str(row.get("source_id") or "")
@@ -814,12 +926,10 @@ def _history_track(row: dict) -> dict | None:
         "duration": row.get("duration"),
         "source": source,
         "source_id": source_id,
-        "source_url": "",
+        "source_url": _verified_soundcloud_url(row.get("source_url")) if source == "soundcloud" else "",
         "thumbnail": row.get("thumbnail"),
     }
-    # Не берём source_url из старой истории: строим канонический URL из id.
-    result = _external_track(candidate)
-    return result
+    return _external_track(candidate)
 
 
 def _merge_into(candidates: dict[str, dict], key: str, track: dict, *, flags: dict | None = None) -> None:
@@ -832,6 +942,13 @@ def _merge_into(candidates: dict[str, dict], key: str, track: dict, *, flags: di
                     row[name] = value
         candidates[key] = row
         return
+    if track.get("related"):
+        related = list(existing.get("related") or [])
+        for item in track["related"]:
+            if item not in related:
+                related.append(item)
+        if related:
+            existing["related"] = related
     if flags:
         for name, value in flags.items():
             if not value:
@@ -856,14 +973,30 @@ def _add_track(candidates: dict[str, dict], track: dict, *, flags: dict | None =
     return key
 
 
+def _artist_names(artist: str) -> set[str]:
+    if not artist:
+        return set()
+    names = {text_match.normalize(part) for part in _COLLAB_SPLIT.split(artist)}
+    full = text_match.normalize(artist)
+    if full:
+        names.add(full)
+    return {name for name in names if name}
+
+
+def _artist_group(artist: str) -> str:
+    if not artist:
+        return ""
+    for part in _COLLAB_SPLIT.split(artist):
+        normalized = text_match.normalize(part)
+        if normalized:
+            return normalized
+    return text_match.normalize(artist)
+
+
 def _artist_followed(artist: str, followed: set[str]) -> bool:
     if not followed or not artist:
         return False
-    full = text_match.normalize(artist)
-    if full in followed:
-        return True
-    parts = {text_match.normalize(part) for part in artist.split(",")}
-    return any(part and part in followed for part in parts)
+    return bool(_artist_names(artist) & followed)
 
 
 # ---------------------------------------------------------------------------
@@ -965,57 +1098,50 @@ def _pick_seeds(
     payload: NextRequest,
     events: list[dict],
     local_keys: list[str],
+    *,
+    liked=(),
+    hidden=(),
 ) -> list[tuple[str, str, str]]:
-    order: list[str] = []
-    if payload.seed:
-        order.append(payload.seed)
-    order.extend(reversed(payload.previous))
-    order.extend(event["key"] for event in events)
-    order.extend(local_keys)
-    available: list[tuple[str, str, str, str]] = []
-    seen: set[str] = set()
-    seen_values: set[tuple[str, str]] = set()
-    for key in order:
-        if not key or key in seen:
+    excluded = set(payload.exclude) | set(hidden)
+    # Events are newest first. A recent skip overrides an older completed play.
+    latest = {}
+    for event in events:
+        if event.get("key"):
+            latest.setdefault(event["key"], event)
+    excluded.update(k for k, e in latest.items() if e["weight"] < 0)
+    finished = [k for k, e in latest.items() if e["weight"] >= 3]
+    positive = [k for k, e in latest.items() if e["weight"] > 0]
+    order = [payload.seed, *reversed(payload.previous), *finished, *liked, *positive, *local_keys]
+    available = {}
+    for key in dict.fromkeys(order):
+        if not key or key in excluded:
             continue
-        seen.add(key)
-        track = candidates.get(key)
-        video = _youtube_video_id(track) if track is not None else None
-        sc_url = _verified_soundcloud_url(track.get("source_url")) if track is not None else None
-        # Канонический ключ уже может содержать внешний идентификатор.
-        if not video and key.startswith("youtube:"):
-            candidate = key[len("youtube:"):]
-            if _YOUTUBE_ID.fullmatch(candidate):
-                video = candidate
-        if not sc_url and key.startswith("soundcloud:"):
-            candidate = key[len("soundcloud:"):]
-            if candidate.lower().startswith(("soundcloud.com/", "www.soundcloud.com/")):
-                sc_url = _verified_soundcloud_url("https://" + candidate)
-        if video:
-            marker = ("radio", video)
-            if marker not in seen_values:
-                seen_values.add(marker)
-                available.append((key, "radio", video, marker[1]))
-        elif sc_url:
-            marker = ("sc", sc_url)
-            if marker not in seen_values:
-                seen_values.add(marker)
-                available.append((key, "sc", sc_url, marker[1]))
-    if len(available) <= MAX_NETWORK_SEEDS:
-        return [(key, kind, value) for key, kind, value, _ in available]
-    selected: list[tuple[str, str, str]] = []
-    # По возможности берём и радио, и SoundCloud, затем добираем по порядку.
-    for kind in ("radio", "sc"):
-        for key, candidate_kind, value, _ in available:
-            if candidate_kind == kind:
-                selected.append((key, kind, value))
-                break
-    for key, kind, value, _ in available:
-        if len(selected) >= MAX_NETWORK_SEEDS:
-            break
-        if all(existing_key != key for existing_key, _, _ in selected):
-            selected.append((key, kind, value))
-    return selected[:MAX_NETWORK_SEEDS]
+        track = candidates.get(key, {})
+        if track.get("hidden"):
+            continue
+        artist = track.get("artist") or latest.get(key, {}).get("artist") or ""
+        video = _youtube_video_id(track) or _youtube_video_id({"id": key})
+        page = _verified_soundcloud_url(track.get("source_url"))
+        if not page and key.startswith("soundcloud:"):
+            page = _verified_soundcloud_url("https://" + key.removeprefix("soundcloud:"))
+        if video or page:
+            marker = ("radio", video) if video else ("sc", page)
+            available.setdefault(marker, (key, _artist_group(artist)))
+
+    selected = []
+    used_artists, used_kinds = set(), set()
+    while available and len(selected) < MAX_NETWORK_SEEDS:
+        def priority(marker):
+            artist = available[marker][1]
+            return artist in used_artists, marker[0] in used_kinds
+
+        kind, value = min(available, key=priority)
+        key, artist = available.pop((kind, value))
+        selected.append((key, kind, value))
+        if artist:
+            used_artists.add(artist)
+        used_kinds.add(kind)
+    return selected
 
 
 async def _fetch_youtube_library(account: str):
@@ -1118,6 +1244,17 @@ async def _safe(coro):
 async def _network_enrich(seeds: list[tuple[str, str, str]], account: str):
     loop = asyncio.get_running_loop()
     deadline = loop.time() + NETWORK_BUDGET
+    unique_seeds: list[tuple[str, str, str]] = []
+    seen_seeds: set[tuple[str, str]] = set()
+    for seed_key, kind, value in seeds or ():
+        marker = (kind, value)
+        if not value or marker in seen_seeds:
+            continue
+        seen_seeds.add(marker)
+        unique_seeds.append((seed_key, kind, value))
+        if len(unique_seeds) >= MAX_NETWORK_SEEDS:
+            break
+    seeds = unique_seeds
     result = {
         "tracks": [],
         "likes": [],
@@ -1238,25 +1375,47 @@ async def next_tracks(payload: NextRequest):
         if track is not None:
             _add_track(candidates, track)
 
+    hidden_keys = {row["key"] for row in hidden}
+    hidden_keys.update(key for key, value in ratings.items() if value < 0)
+    liked_keys = [key for key, value in ratings.items() if value > 0]
     if payload.discover and not payload.local_only:
-        seeds = _pick_seeds(candidates, payload, events, local_keys)
+        # A track liked from the menu may never have entered playback history.
+        if any(key not in candidates for key in liked_keys):
+            for row in await asyncio.to_thread(_liked_rating_rows):
+                if row["key"] not in candidates:
+                    track = _external_track({**row, "id": row["key"]})
+                    if track:
+                        _add_track(candidates, track)
+        seeds = _pick_seeds(
+            candidates, payload, events, local_keys,
+            liked=liked_keys, hidden=hidden_keys,
+        )
         network = await _network_enrich(seeds, account)
+        avoid = hidden_keys | set(payload.exclude)
+
+        def add_network(track: dict, flags: dict | None = None) -> None:
+            try:
+                key = _key(track)
+            except HTTPException:
+                return
+            if key and key not in avoid:
+                _merge_into(candidates, key, track, flags=flags)
+
         for track in network["tracks"]:
-            _add_track(candidates, track)
+            add_network(track)
         for raw in network["likes"]:
             normalized = _external_track(raw)
             if normalized:
-                _add_track(candidates, normalized, flags={"liked": True})
+                add_network(normalized, {"liked": True})
         for raw in network["playlist_tracks"]:
             normalized = _external_track(raw)
             if normalized:
-                _add_track(candidates, normalized, flags={"playlist": True})
+                add_network(normalized, {"playlist": True})
         followed = network["followed"]
     else:
         followed = set()
 
     # Локальные оценки/лайки, скрытые треки, подписки.
-    hidden_keys = {row["key"] for row in hidden}
     for key, rating in ratings.items():
         track = candidates.get(key)
         if rating == 1:
@@ -1350,6 +1509,11 @@ def rate_track(payload: RateRequest):
     video_id = _youtube_video_id(safe)
     title = track.title[:512]
     artist = (track.artist or "")[:512]
+    metadata = (
+        _rating_metadata({**safe, "thumbnail": track.thumbnail})
+        if rating == 1
+        else {}
+    )
 
     linked = False
     if video_id and rating in (0, 1):
@@ -1373,8 +1537,160 @@ def rate_track(payload: RateRequest):
         clear_cache()
         return {"key": key, "rating": rating}
 
-    _store_rating(key, rating, title, artist)
+    _store_rating(key, rating, title, artist, **metadata)
     return {"key": key, "rating": rating}
+
+
+@router.get("/likes")
+async def liked_tracks():
+    return {"tracks": await _liked_tracks()}
+
+
+def _liked_rating_rows() -> list[dict]:
+    with closing(_db()) as db:
+        with db:
+            _ensure_sound_tables(db)
+        rows = db.execute(
+            """
+            SELECT key, title, artist, thumbnail, duration, source_url,
+                   source, source_id
+            FROM sound_ratings
+            WHERE rating = 1
+            ORDER BY updated_at DESC, rowid DESC
+            """
+        ).fetchall()
+        result = []
+        for row in rows:
+            source = str(row["source"] or "").lower()
+            source_id = str(row["source_id"] or "")
+            if not (
+                (source == "soundcloud" and _SOUNDCLOUD_ID.fullmatch(source_id))
+                or (source == "youtube" and _YOUTUBE_ID.fullmatch(source_id))
+            ):
+                source, source_id = "", ""
+            result.append(
+                {
+                    "key": str(row["key"]),
+                    "title": str(row["title"]),
+                    "artist": str(row["artist"]),
+                    "thumbnail": https_url(row["thumbnail"]),
+                    "duration": _safe_duration(row["duration"]),
+                    "source_url": _canonical_source_url(row["source_url"]) or "",
+                    "source": source,
+                    "source_id": source_id,
+                }
+            )
+        return result
+
+
+def _history_like_metadata() -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for row in _legacy_history():
+        if not isinstance(row, dict):
+            continue
+        track = _history_track(row)
+        if track is None:
+            continue
+        try:
+            key = _key(track)
+        except HTTPException:
+            continue
+        meta = {
+            "thumbnail": https_url(track.get("thumbnail")),
+            "duration": _safe_duration(track.get("duration")),
+            "source_url": _canonical_source_url(track.get("source_url")) or "",
+        }
+        for name in (key, str(track.get("id") or "")):
+            if name and name not in out:
+                out[name] = meta
+    return out
+
+
+def _merge_like_metadata(base: dict, extra: dict | None) -> None:
+    if not extra:
+        return
+    if not base.get("thumbnail") and extra.get("thumbnail"):
+        base["thumbnail"] = extra["thumbnail"]
+    if base.get("duration") is None and extra.get("duration") is not None:
+        base["duration"] = extra["duration"]
+    if not base.get("source_url") and extra.get("source_url"):
+        base["source_url"] = extra["source_url"]
+
+
+async def _liked_tracks() -> list[dict]:
+    rows = await asyncio.to_thread(_liked_rating_rows)
+    if not rows:
+        return []
+    library = await asyncio.to_thread(scan_library, False)
+    sources, _ = await _db_snapshot()
+    library_by_key: dict[str, dict] = {}
+    for item in library:
+        relative_path = str(_get(item, "relative_path", "") or "")
+        source = sources.get(relative_path) if isinstance(sources, dict) else None
+        track = _library_track(item, source)
+        try:
+            key = _key(track)
+        except HTTPException:
+            continue
+        if key and key not in library_by_key:
+            library_by_key[key] = track
+
+    history = await asyncio.to_thread(_history_like_metadata)
+    tracks: list[dict] = []
+    for row in rows:
+        key = row["key"]
+        meta = {
+            "thumbnail": row["thumbnail"],
+            "duration": row["duration"],
+            "source_url": row["source_url"],
+        }
+        _merge_like_metadata(meta, history.get(key))
+
+        if key in library_by_key:
+            track = dict(library_by_key[key])
+            if not track.get("duration") and meta["duration"] is not None:
+                track["duration"] = meta["duration"]
+            if not track.get("thumbnail") and meta["thumbnail"]:
+                track["thumbnail"] = meta["thumbnail"]
+            if not track.get("source_url") and meta["source_url"]:
+                track["source_url"] = meta["source_url"]
+        else:
+            if row["source"] and row["source_id"]:
+                source, source_id = row["source"], row["source_id"]
+            elif key.startswith("soundcloud:"):
+                source, source_id = "soundcloud", key[len("soundcloud:"):]
+            elif key.startswith("youtube:"):
+                source, source_id = "youtube", key[len("youtube:"):]
+            elif meta["source_url"]:
+                soundcloud_id = _soundcloud_id_from_url(meta["source_url"])
+                youtube_id = _youtube_id_from_url(meta["source_url"])
+                source, source_id = (
+                    ("soundcloud", soundcloud_id)
+                    if soundcloud_id
+                    else ("youtube", youtube_id or "")
+                )
+            else:
+                continue
+            track = _external_track(
+                {
+                    "id": key,
+                    "title": row["title"],
+                    "artist": row["artist"],
+                    "source": source,
+                    "source_id": source_id,
+                    "duration": meta["duration"],
+                    "thumbnail": meta["thumbnail"],
+                    "source_url": meta["source_url"],
+                }
+            )
+            if track is None:
+                continue
+
+        track["key"] = key
+        track["rating"] = 1
+        track["liked"] = True
+        tracks.append(track)
+    return tracks
 
 
 @router.post("/unhide")
