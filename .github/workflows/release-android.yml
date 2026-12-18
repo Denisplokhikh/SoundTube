@@ -7,6 +7,11 @@ on:
     tags:
       - 'android-v*'
 
+# Релизы идут по одному, чтобы android-latest всегда указывал на самый новый APK.
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -23,7 +28,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#android-}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_NAME=SoundTube-${VERSION#v}-android.apk" >> "$GITHUB_ENV"
-          echo "X86_APK_NAME=SoundTube-${VERSION#v}-android-x86_64.apk" >> "$GITHUB_ENV"
+          echo "LATEST_APK_NAME=SoundTube-android.apk" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -53,7 +58,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build release APKs
+      - name: Build release APK
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -61,21 +66,19 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          build_apk() {
-            ./gradlew :app:assembleRelease "-PtargetAbi=$1" --no-daemon
-            local apk=app/build/outputs/apk/release/app-release.apk
-            test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = "$1"
-            cp "$apk" "../$2"
-          }
-          build_apk arm64-v8a "$APK_NAME"
-          build_apk x86_64 "$X86_APK_NAME"
+          # Публикуем только ARM64: x86_64-сборка остаётся доступной для эмулятора
+          # локально через ./gradlew :app:assembleRelease -PtargetAbi=x86_64
+          ./gradlew :app:assembleRelease -PtargetAbi=arm64-v8a --no-daemon
+          apk=app/build/outputs/apk/release/app-release.apk
+          test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = "arm64-v8a"
+          cp "$apk" "../$APK_NAME"
 
       - name: Publish APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$APK_NAME" "$X86_APK_NAME" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$APK_NAME" --clobber
           else
             # --latest=false обязателен: десктоп ищет обновления через /releases/latest
             # и не должен получить андроидный релиз вместо своей сборки.
@@ -83,10 +86,37 @@ jobs:
             if [[ -f "$notes" ]]; then
               description=(--notes-file "$notes")
             else
-              description=(--notes "Для телефонов ARM64 скачайте $APK_NAME. Для x86_64 используйте $X86_APK_NAME. При переходе с универсальной версии на x86_64 установите обновление вручную поверх приложения.")
+              description=(--notes "APK для телефонов и планшетов (ARM64, Android 8.0+).")
             fi
-            gh release create "$GITHUB_REF_NAME" "$APK_NAME" "$X86_APK_NAME" \
+            gh release create "$GITHUB_REF_NAME" "$APK_NAME" \
               --title "SoundTube ${VERSION#v} (Android)" \
               "${description[@]}" \
+              --latest=false
+          fi
+
+      # Постоянная ссылка для README и постов:
+      # https://github.com/Denisplokhikh/SoundTube/releases/download/android-latest/SoundTube-android.apk
+      # Это pre-release, поэтому /releases/latest и десктопный апдейтер его не видят,
+      # а Android-апдейтер смотрит только релизы с тегом android-v*.
+      - name: Update android-latest alias
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp "$APK_NAME" "$LATEST_APK_NAME"
+          notes="Always points to the newest Android build (ARM64, Android 8.0+).
+
+          SoundTube updates itself from inside the app. Versioned release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest "$LATEST_APK_NAME" --clobber
+            gh release edit android-latest \
+              --title "SoundTube ${VERSION#v} (Android, latest)" \
+              --notes "$notes" \
+              --prerelease
+          else
+            gh release create android-latest "$LATEST_APK_NAME" \
+              --target "$GITHUB_SHA" \
+              --title "SoundTube ${VERSION#v} (Android, latest)" \
+              --notes "$notes" \
+              --prerelease \
               --latest=false
           fi
