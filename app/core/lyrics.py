@@ -6,21 +6,17 @@ import asyncio
 import logging
 import re
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
 import httpx
-import mutagen
-from mutagen.flac import FLAC
-from mutagen.mp3 import MP3
-from mutagen.mp4 import MP4
-from mutagen.oggopus import OggOpus
-from mutagen.oggvorbis import OggVorbis
 
 from app import __version__
 from app.config import settings
 from app.core.library import read_track_meta
+from app.core.synced_lyrics import fetch_synced
 from app.core.ytdlp import probe as ytdlp_probe
 from app.platforms import detect_platform
 
@@ -80,7 +76,15 @@ _PROMO_LINE_RE = re.compile(
 _WORD_RE = re.compile(r"[0-9a-zа-яё]+", re.IGNORECASE)
 
 # Кэш неудачных сетевых запросов по пути файла, чтобы не дёргать API повторно.
-_miss_cache: dict[str, tuple[float, bool]] = {}
+MISS_CACHE_LIMIT = 512
+_miss_cache: OrderedDict[str, tuple[float, bool]] = OrderedDict()
+
+
+def _remember_miss(relative_path: str, instrumental: bool) -> None:
+    _miss_cache[relative_path] = (time.monotonic(), instrumental)
+    _miss_cache.move_to_end(relative_path)
+    while len(_miss_cache) > MISS_CACHE_LIMIT:
+        _miss_cache.popitem(last=False)
 
 
 @dataclass(slots=True)
@@ -155,6 +159,10 @@ def _build_result(relative_path: str, raw: str, source: str) -> LyricsResult:
     if not text:
         return LyricsResult(path=relative_path, found=False)
 
+    for provider in ("BetterLyrics", "lrc.red"):
+        if text.startswith(f"[by:{provider}]\n"):
+            source = provider
+            break
     lines, plain = parse_lrc(text)
     if lines:
         return LyricsResult(
@@ -199,6 +207,13 @@ def read_local_lyrics(audio_path: Path, relative_path: str) -> LyricsResult | No
 def extract_embedded_lyrics(path: Path) -> str | None:
     """Извлекает текст песни из тегов аудиофайла, если он там есть."""
     try:
+        import mutagen
+        from mutagen.flac import FLAC
+        from mutagen.mp3 import MP3
+        from mutagen.mp4 import MP4
+        from mutagen.oggopus import OggOpus
+        from mutagen.oggvorbis import OggVorbis
+
         audio = mutagen.File(path)
     except Exception:
         return None
@@ -703,19 +718,22 @@ async def get_track_lyrics(
     refresh: bool = False,
     source_url: str | None = None,
 ) -> LyricsResult:
-    """Возвращает текст для трека: с диска, затем LRCLIB, описание загрузки, lyrics.ovh."""
+    """Ищет текст на диске, затем в сетевых источниках и описании трека."""
     if not refresh:
         local = read_local_lyrics(audio_path, relative_path)
         if local is not None:
             return local
 
         cached_miss = _miss_cache.get(relative_path)
-        if cached_miss is not None and time.monotonic() - cached_miss[0] < NEGATIVE_CACHE_TTL:
-            return LyricsResult(
-                path=relative_path,
-                found=False,
-                instrumental=cached_miss[1],
-            )
+        if cached_miss is not None:
+            if time.monotonic() - cached_miss[0] < NEGATIVE_CACHE_TTL:
+                _miss_cache.move_to_end(relative_path)
+                return LyricsResult(
+                    path=relative_path,
+                    found=False,
+                    instrumental=cached_miss[1],
+                )
+            _miss_cache.pop(relative_path, None)
 
     title, artist, album, duration = read_track_meta(audio_path)
     result = await lookup_track_lyrics(
@@ -726,7 +744,7 @@ async def get_track_lyrics(
         _miss_cache.pop(relative_path, None)
         save_lrc_file(audio_path, result.lrc or result.plain or "")
     else:
-        _miss_cache[relative_path] = (time.monotonic(), result.instrumental)
+        _remember_miss(relative_path, result.instrumental)
         if refresh and not result.instrumental:
             return read_local_lyrics(audio_path, relative_path) or result
     return result
@@ -754,6 +772,11 @@ async def lookup_track_lyrics(
             instrumental = True
         else:
             raw_lyrics = (payload.get("syncedLyrics") or payload.get("plainLyrics") or "").strip()
+
+    if not any(line.text for line in parse_lrc(raw_lyrics)[0]):
+        synced = await fetch_synced(*clean_query_metadata(title, artist), duration)
+        if synced:
+            return _build_result(key, synced, source="lrc")
 
     if not raw_lyrics and not instrumental:
         described = await fetch_description_lyrics(source_url)

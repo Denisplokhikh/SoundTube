@@ -42,7 +42,7 @@ The Android app brings the same interface to your phone with background playback
 - 📦 **Tidy downloads** — tracks and playlists saved with tags and cover art as `Artist/Album/Artist - Title`; MP3, M4A, Opus, FLAC or the original stream; no duplicates.
 - ▶️ **YouTube Music account** — stream with your account and sync likes, playlists and uploads; desktop supports several saved accounts.
 - ✨ **My Sound** — a personal mix from your likes and history: tune how familiar or fresh it is and follow artists you like.
-- 🌈 **Player** — living artwork that pulses with the beat, synced lyrics from LRCLIB, crossfade and similar-track picks.
+- 🌈 **Player** — living artwork that pulses with the beat, synced lyrics from LRCLIB, BetterLyrics and [lrc.red](https://lrc.red/), crossfade and similar-track picks.
 - 📱 **Android** — online and offline playback with lock-screen controls, plus Wi-Fi library transfer from desktop.
 - 🌐 **Anywhere at home** — open your library in a phone browser with a PIN lock, or run it on a home server with Docker.
 - 🗣️ **Two languages** — English and Russian.
@@ -139,6 +139,10 @@ New-NetFirewallRule -DisplayName "SoundTube LAN" -Direction Inbound -Protocol TC
 > The phone UI lives in `web/mobile.css`, `web/mobile.js` and `web/auth.js` and only activates below 820 px, so the desktop layout is untouched. It is a plain HTTP page on purpose — a service worker would not work without HTTPS, so there is no offline cache.
 
 ---
+
+## Synced lyrics
+
+Desktop and Android read local lyrics first. If LRCLIB has no timed lines, SoundTube tries BetterLyrics and [lrc.red](https://lrc.red/) in order. These services receive the track title, artist and duration when available. Timed lyrics are cached as a line-synced .lrc beside local audio. Refresh lyrics to search again for a track with an existing file.
 
 ## 🛠 Tech Stack
 

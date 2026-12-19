@@ -3,20 +3,23 @@ from __future__ import annotations
 import hashlib
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-
-import mutagen
 
 from app.config import settings
 
 AUDIO_SUFFIXES = {".mp3", ".m4a", ".flac", ".opus", ".ogg", ".aac", ".wav", ".webm"}
 
-CACHE_TTL_SECONDS = 15.0
+CACHE_TTL_SECONDS = 30.0
+META_CACHE_LIMIT = 20_000
 
 _lock = threading.Lock()
 _cache: tuple[float, list["LibraryTrack"]] | None = None
+# Metadata cache keyed by absolute path and validated by (mtime_ns, size).
+# Re-scanning an unchanged library only needs directory/stat calls.
+_meta_cache: "OrderedDict[str, tuple[int, int, tuple[str, str, str | None, float | None]]]" = OrderedDict()
 
 
 @dataclass(slots=True)
@@ -68,7 +71,7 @@ def _scan() -> list[LibraryTrack]:
         except OSError:
             continue
 
-        title, artist, album, duration = read_track_meta(path, relative)
+        title, artist, album, duration = _cached_track_meta(path, relative, stat)
 
         tracks.append(
             LibraryTrack(
@@ -86,6 +89,28 @@ def _scan() -> list[LibraryTrack]:
 
     tracks.sort(key=lambda item: (item.artist.lower(), (item.album or "").lower(), item.title.lower()))
     return tracks
+
+
+def _cached_track_meta(
+    path: Path,
+    relative: Path,
+    stat: object,
+) -> tuple[str, str, str | None, float | None]:
+    key = str(path)
+    mtime_ns = getattr(stat, "st_mtime_ns", int(getattr(stat, "st_mtime", 0) * 1_000_000_000))
+    size = int(getattr(stat, "st_size", 0))
+    with _lock:
+        cached = _meta_cache.get(key)
+        if cached is not None and cached[0] == mtime_ns and cached[1] == size:
+            _meta_cache.move_to_end(key)
+            return cached[2]
+    meta = read_track_meta(path, relative)
+    with _lock:
+        _meta_cache[key] = (mtime_ns, size, meta)
+        _meta_cache.move_to_end(key)
+        while len(_meta_cache) > META_CACHE_LIMIT:
+            _meta_cache.popitem(last=False)
+    return meta
 
 
 def read_track_meta(
@@ -130,6 +155,8 @@ def _title_from_filename(path: Path, artist: str) -> str:
 
 def _read_tags(path: Path) -> tuple[str | None, str | None, str | None, float | None]:
     try:
+        import mutagen
+
         audio = mutagen.File(path, easy=True)
     except Exception:
         return None, None, None, None

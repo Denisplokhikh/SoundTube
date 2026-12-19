@@ -30,7 +30,7 @@ function json(route, body, status = 200) {
   return route.fulfill({ status, contentType: "application/json; charset=utf-8", body: JSON.stringify(body) });
 }
 function isFailImage(url) {
-  return /fail\.example|broken|t200x200\.jpg|artworks-other-large\.jpg/.test(url.href);
+  return /fail\.example|broken|t200x200\.jpg/.test(url.href);
 }
 function serveFile(route, url) {
   const relative = decodeURIComponent(url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, ""));
@@ -104,15 +104,15 @@ test("обложки: резервные варианты, приоритет л
   try {
     await setupRoute(page, external, { api: standardApi });
     await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
-    await waitLoaded(page, '.track-row[data-track-id="local-good"] img', "/api/artwork?path=Local%20Artist%2FGood.mp3&v=2");
+    await waitLoaded(page, '.track-row[data-track-id="local-good"] img', "/api/artwork?path=Local%20Artist%2FGood.mp3&v=2&size=96");
 
     await page.locator("#search").fill("sun");
-    await waitLoaded(page, '#search-youtube .track-row[data-track-id="youtube:Zx8Kp2LmQa1"] img', "https://i.ytimg.com/vi/Zx8Kp2LmQa1/hqdefault.jpg");
+    await waitLoaded(page, '#search-youtube .track-row[data-track-id="youtube:Zx8Kp2LmQa1"] img', "https://i.ytimg.com/vi/Zx8Kp2LmQa1/default.jpg");
     await waitLoaded(page, '#search-youtube .track-row[data-track-id="youtube:M7lc1UVf-VE"] img', "https://good.example/thumbs-cover.jpg");
     await waitLoaded(page, '#search-youtube .track-row[data-track-id="youtube:AAAAAAAAAAA"] img', "https://good.example/first-working.jpg");
-    await waitLoaded(page, '#search-youtube .track-row[data-track-id="youtube:BBBBBBBBBBB"] img', "https://i.ytimg.com/vi/BBBBBBBBBBB/hqdefault.jpg");
-    await waitLoaded(page, '#search-soundcloud .track-row[data-track-id="soundcloud:111"] img', "https://i1.sndcdn.com/artworks-sunny-large.jpg");
-    await waitLoaded(page, '#search-soundcloud .track-row[data-track-id="soundcloud:333"] img', "https://i1.sndcdn.com/artworks-other-t500x500.jpg");
+    await waitLoaded(page, '#search-youtube .track-row[data-track-id="youtube:BBBBBBBBBBB"] img', "https://i.ytimg.com/vi/BBBBBBBBBBB/default.jpg");
+    await waitLoaded(page, '#search-soundcloud .track-row[data-track-id="soundcloud:111"] img', "https://i1.sndcdn.com/artworks-sunny-t300x300.jpg");
+    await waitLoaded(page, '#search-soundcloud .track-row[data-track-id="soundcloud:333"] img', "https://i1.sndcdn.com/artworks-other-t300x300.jpg");
     await page.waitForFunction(() => !document.querySelector('#search-soundcloud .track-row[data-track-id="soundcloud:222"] img'), null, { timeout: 6000 });
 
     assert.ok(!external.some((url) => url.includes("third.example/local-remote.jpg")), "локальная обложка не должна уходить в сеть");

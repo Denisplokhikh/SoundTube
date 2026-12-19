@@ -124,6 +124,23 @@ def playback_url(source: Source, identifier: str) -> str:
         raise HTTPException(422, "Некорректный идентификатор трека") from exc
 
 
+def trim_caches() -> None:
+    """Drop expired stream metadata and temporary seek blocks.
+
+    Called when the desktop window is hidden and playback is paused. Active
+    playback is unaffected because expired entries are simply dropped and the
+    seek-block LRU refills on the next range request.
+    """
+    now = time.monotonic()
+    for key, (expires, _stream) in list(_streams.items()):
+        if expires <= now:
+            _streams.pop(key, None)
+    for key, (expires, _problem) in list(_failures.items()):
+        if expires <= now:
+            _failures.pop(key, None)
+    _blocks.clear()
+
+
 def clear_streams() -> None:
     """Drop every cached URL after a session change."""
     global _preparing, _generation

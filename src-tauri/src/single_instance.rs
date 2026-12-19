@@ -79,10 +79,32 @@ mod platform {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    /// Test/dev instances can opt out of the shared lock with `SOUNDTUBE_MULTI=1`,
+    /// so a second isolated profile can run next to the normal app.
+    fn multi_instance() -> bool {
+        std::env::var_os("SOUNDTUBE_MULTI").is_some()
+    }
+
+    fn mutex_name() -> &'static str {
+        if multi_instance() {
+            "Local\\app.melodown.desktop.single-instance-test"
+        } else {
+            super::MUTEX_NAME
+        }
+    }
+
+    fn show_event_name() -> &'static str {
+        if multi_instance() {
+            "Local\\app.melodown.desktop.show-window-test"
+        } else {
+            super::SHOW_EVENT_NAME
+        }
+    }
+
     /// `true` — блокировка получена, запускаться можно. `false` — приложение
     /// уже работает, вызывающий должен показать его окно и выйти.
     pub fn acquire() -> bool {
-        let name = wide(super::MUTEX_NAME);
+        let name = wide(mutex_name());
 
         // SAFETY: указатель на валидную null-terminated строку UTF-16;
         // атрибуты и владелец по умолчанию.
@@ -154,7 +176,7 @@ mod platform {
 
     /// Сообщает первому экземпляру, что пора показать окно.
     fn signal_show() -> bool {
-        let name = wide(super::SHOW_EVENT_NAME);
+        let name = wide(show_event_name());
         // SAFETY: имя — валидная null-terminated UTF-16.
         let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
         if event.is_null() {
@@ -172,7 +194,7 @@ mod platform {
     where
         F: Fn() + Send + 'static,
     {
-        let name = wide(super::SHOW_EVENT_NAME);
+        let name = wide(show_event_name());
         // SAFETY: имя — валидная null-terminated UTF-16; атрибуты по умолчанию,
         // событие автосброса создаётся в несигнальном состоянии.
         let event = unsafe { CreateEventW(ptr::null_mut(), 0, 0, name.as_ptr()) };

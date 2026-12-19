@@ -20,14 +20,6 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Поиск текстов песен на устройстве: LRCLIB с запасным источником lyrics.ovh.
- *
- * Порядок поиска повторяет десктопный `app/core/lyrics.py`: сначала соседний `.lrc`
- * файл рядом с аудио, затем LRCLIB (точный запрос `/api/get`, потом `/api/search` по
- * вариантам названия), затем lyrics.ovh. Найденный текст сохраняется в `.lrc` рядом
- * с аудиофайлом, чтобы второй раз не ходить в сеть.
- */
 @Singleton
 class LyricsRepository @Inject constructor() {
 
@@ -51,6 +43,7 @@ class LyricsRepository @Inject constructor() {
         .readTimeout(REQUEST_TIMEOUT_SEC, TimeUnit.SECONDS)
         .build()
 
+    private val syncedLyrics = SyncedLyrics(client)
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Кеш неудачных запросов «trackId -> (когда, инструментал)», чтобы не дёргать API повторно. */
@@ -87,6 +80,13 @@ class LyricsRepository @Inject constructor() {
                     instrumental = true
                 } else {
                     raw = (payload.syncedLyrics ?: payload.plainLyrics ?: "").trim()
+                }
+            }
+
+            if (LrcParser.parse(raw).lines.none { it.text.isNotBlank() }) {
+                syncedLyrics.find(track)?.let {
+                    raw = it
+                    instrumental = false
                 }
             }
 
@@ -276,7 +276,9 @@ class LyricsRepository @Inject constructor() {
             Lyrics(
                 found = true,
                 synced = true,
-                source = source,
+                source = listOf("BetterLyrics", "lrc.red").firstOrNull {
+                    raw.startsWith("[by:$it]\n")
+                } ?: source,
                 plain = parsed.plain.ifEmpty { null },
                 lines = parsed.lines,
             )

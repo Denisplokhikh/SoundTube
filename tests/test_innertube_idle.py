@@ -75,6 +75,10 @@ def _clean_innertube(monkeypatch, tmp_path):
     yield
 
 
+def test_default_idle_timeout_is_short_enough():
+    assert 30 <= innertube.INNERTUBE_IDLE_SECONDS <= 60
+
+
 @pytest.mark.asyncio
 async def test_idle_watchdog_stops_jvm_after_timeout(monkeypatch):
     monkeypatch.setattr(innertube, "INNERTUBE_IDLE_SECONDS", 0.05)

@@ -117,14 +117,26 @@
     });
   }
 
-  if (fsPlayer) {
-    new MutationObserver(() => {
+  let layoutRaf = 0;
+  function scheduleLayoutSync() {
+    if (layoutRaf) return;
+    layoutRaf = requestAnimationFrame(() => {
+      layoutRaf = 0;
       syncLyricsLayout();
       updateCoverBox();
+    });
+  }
+
+  if (fsPlayer) {
+    new MutationObserver(() => {
+      scheduleLayoutSync();
     }).observe(fsPlayer, {
       attributes: true,
       attributeFilter: ["class"],
     });
+  }
+  if (fsCover && typeof ResizeObserver === "function") {
+    new ResizeObserver(() => scheduleLayoutSync()).observe(fsCover);
   }
 
   if (lyricsContent) {
@@ -154,8 +166,8 @@
   if (mq.addEventListener) mq.addEventListener("change", applyLayout);
   else if (mq.addListener) mq.addListener(applyLayout);
 
-  // Размер обложки меняется при повороте и ресайзе — коробку пересчитываем.
-  window.addEventListener("resize", updateCoverBox);
+  // Размер обложки меняется при повороте и ресайзе — пересчитываем через rAF.
+  window.addEventListener("resize", scheduleLayoutSync, { passive: true });
 
   /* ---------- полноэкранный плеер ---------- */
 
@@ -255,11 +267,36 @@
 
   /* ---------- старт ---------- */
 
+  let serverTimer = null;
+  function scheduleServerCheck() {
+    if (serverTimer) {
+      clearTimeout(serverTimer);
+      serverTimer = null;
+    }
+    if (document.hidden) return;
+    serverTimer = setTimeout(async () => {
+      serverTimer = null;
+      if (document.hidden) return;
+      await checkServer();
+      scheduleServerCheck();
+    }, 30000);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (serverTimer) {
+        clearTimeout(serverTimer);
+        serverTimer = null;
+      }
+    } else if (isMobile()) {
+      scheduleServerCheck();
+    }
+  });
+
   applyLayout();
   syncPlayer();
   if (isMobile()) {
     // Первый ответ сервера покажет баннер, если ПК выключен.
     checkServer();
-    setInterval(checkServer, 30000);
+    scheduleServerCheck();
   }
 })();

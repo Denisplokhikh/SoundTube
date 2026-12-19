@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from httpx import HTTPError
 from fastapi.responses import FileResponse
 from sqlalchemy import select
@@ -17,14 +17,20 @@ from app import __version__
 from app.api import sound
 from app.config import settings
 from app.core import lan_auth, online, similar
-from app.core.artwork import extract_cover
+from app.core.artwork import (
+    DEFAULT_COVER_SIZE,
+    extract_cover,
+    normalize_cover_size,
+    trim_cover_caches,
+)
 from app.core.library import (
     invalidate_cache,
     read_track_meta,
     resolve_track_path,
     scan_library,
 )
-from app.core.lyrics import get_track_lyrics, lookup_track_lyrics, lrc_path_for
+from app.core.lyrics import clear_lyrics_cache, get_track_lyrics, lookup_track_lyrics, lrc_path_for
+from app.core.memory import release_unused_memory
 from app.core.runner import runner
 from app.core.sync_export import build_export, export_target
 from app.core.tagging import guess_image_mime
@@ -152,6 +158,20 @@ async def health(request: Request) -> dict:
         payload["music_dir"] = str(settings.music_dir)
         payload["data_dir"] = str(settings.data_dir)
     return payload
+
+
+@router.post("/maintenance/trim")
+async def maintenance_trim(request: Request, background: BackgroundTasks) -> dict:
+    """Drop optional runtime caches after the window has been hidden and idle."""
+    if not lan_auth.is_local_request(request):
+        raise HTTPException(status_code=403, detail="Local requests only")
+    await asyncio.to_thread(trim_cover_caches)
+    online.trim_caches()
+    clear_lyrics_cache()
+    # Trim after the response has been sent, so the idle Python process pages
+    # out its working set without the JSON reply pulling it back in.
+    background.add_task(release_unused_memory)
+    return {"ok": True}
 
 
 @router.get("/auth/status", response_model=AuthStatus)
@@ -693,12 +713,21 @@ async def stream(path: str) -> FileResponse:
 
 
 @router.get("/artwork")
-async def artwork(path: str, request: Request) -> Response:
+async def artwork(
+    path: str,
+    request: Request,
+    size: int | None = Query(default=None, ge=32, le=1024),
+) -> Response:
     file = resolve_track_path(path)
     if file is None:
         raise HTTPException(status_code=404, detail="Файл не найден")
 
-    cover = await asyncio.to_thread(extract_cover, file)
+    target = normalize_cover_size(size)
+    if target == DEFAULT_COVER_SIZE:
+        # Call with one argument for backward compatibility with existing monkeypatches.
+        cover = await asyncio.to_thread(extract_cover, file)
+    else:
+        cover = await asyncio.to_thread(extract_cover, file, target)
     if not cover:
         raise HTTPException(status_code=404, detail="Обложка не найдена")
 

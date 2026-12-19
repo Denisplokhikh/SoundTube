@@ -1972,8 +1972,7 @@ input[type="range"]::-moz-range-thumb {
   visibility: hidden;
   transition:
     transform 0.36s cubic-bezier(0.22, 0.75, 0.24, 1),
-    visibility 0s linear 0.36s,
-    padding-top 0.45s cubic-bezier(0.22, 0.75, 0.24, 1);
+    visibility 0s linear 0.36s;
   overflow: hidden;
 }
 
@@ -1981,6 +1980,12 @@ input[type="range"]::-moz-range-thumb {
   transform: translateY(0);
   visibility: visible;
   transition: transform 0.36s cubic-bezier(0.22, 0.75, 0.24, 1), visibility 0s;
+}
+
+/* After the slide-out finishes, take the whole panel out of the rendering
+   tree so its compositor layers, cover texture and lyrics stop costing GPU/RAM. */
+.fullscreen.is-dormant {
+  display: none;
 }
 
 /* ---------- визуализация: четыре живых пятна из палитры обложки ---------- */
@@ -2000,19 +2005,17 @@ input[type="range"]::-moz-range-thumb {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: var(--size, 64vmax);
-  height: var(--size, 64vmax);
-  margin: calc(var(--size, 64vmax) / -2) 0 0 calc(var(--size, 64vmax) / -2);
+  /* Rasterise the soft gradient at 1/4 size; app.js scales it back up by 4
+     in the compositor (same on-screen size, ~16x less layer texture). */
+  width: calc(var(--size, 64vmax) / 4);
+  height: calc(var(--size, 64vmax) / 4);
+  margin: calc(var(--size, 64vmax) / -8) 0 0 calc(var(--size, 64vmax) / -8);
   border-radius: 50%;
   background: radial-gradient(closest-side, currentColor, transparent 82%);
   color: var(--accent);
   opacity: 0.24;
-  transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0) scale(4);
   transition: color 0.6s ease;
-}
-
-.fullscreen.is-open.playing .fs-blob {
-  will-change: transform, opacity;
 }
 
 .fs-blob[data-tone="1"] {
@@ -3522,4 +3525,13 @@ input#crossfade-duration {
 @keyframes similar-pulse {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 0.9; }
+}
+
+/* Hidden/minimized window: pause decorative CSS animations while the JS
+   visualizer and optional polls are stopped. */
+html.window-hidden .lyrics-skeleton span,
+html.window-hidden .sw-spinner,
+html.window-hidden .bars i,
+html.window-hidden .similar-cover {
+  animation-play-state: paused !important;
 }

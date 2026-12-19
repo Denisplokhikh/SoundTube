@@ -18,7 +18,9 @@ _lib = _root / "build/install/music/lib"
 _enabled = False
 _process = None
 _lock = asyncio.Lock()
-INNERTUBE_IDLE_SECONDS = 300
+# The helper is only needed to resolve a track (or stream SABR). Keep it for a
+# few skipped tracks, then stop the JVM so it does not hold ~160-190 MB idle.
+INNERTUBE_IDLE_SECONDS = 45
 _active_streams = 0
 _last_used = 0.0
 _idle_task = None

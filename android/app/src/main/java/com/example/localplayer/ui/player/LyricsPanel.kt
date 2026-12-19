@@ -1,6 +1,7 @@
 package com.example.localplayer.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -152,10 +153,13 @@ private fun LyricsMeta(lyrics: Lyrics) {
             Lyrics.SOURCE_LRC -> stringResource(R.string.lyrics_source_lrc)
             Lyrics.SOURCE_LRCLIB -> "LRCLIB"
             Lyrics.SOURCE_OVH -> "lyrics.ovh"
+            "BetterLyrics", "lrc.red" -> lyrics.source
             else -> null
         }
         if (source != null) {
+            val uri = LocalUriHandler.current
             Text(
+                modifier = if (source == "lrc.red") Modifier.clickable { uri.openUri("https://lrc.red/") } else Modifier,
                 text = source,
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.textSecondary,

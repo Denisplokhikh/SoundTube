@@ -12,7 +12,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -94,6 +94,12 @@ fn health_ok(port: u16) -> bool {
 }
 
 fn expected_data_dir(app: &AppHandle) -> Option<String> {
+    if let Ok(dir) = std::env::var("MELODOWN_DATA_DIR") {
+        let dir = dir.trim();
+        if !dir.is_empty() {
+            return Some(dir.to_string());
+        }
+    }
     app.path()
         .app_local_data_dir()
         .ok()
@@ -228,8 +234,8 @@ fn spawn_sidecar(app: &AppHandle, port: u16, host: &str) -> Result<ServerProcess
         .env("MELODOWN_PORT", port.to_string())
         .env("MELODOWN_LOG_FILE", log.to_string_lossy().to_string());
 
-    if let Ok(directory) = app.path().app_local_data_dir() {
-        let data_dir = directory.join("data");
+    if let Some(data_dir) = expected_data_dir(app) {
+        let data_dir = PathBuf::from(&data_dir);
         let _ = create_dir_all(&data_dir);
         command = command.env("MELODOWN_DATA_DIR", data_dir.to_string_lossy().to_string());
     }
@@ -522,6 +528,7 @@ fn show_main_window(app: &AppHandle) {
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
+            let _ = window.emit("soundtube-visibility", serde_json::json!({ "hidden": false }));
         }
         None => open_window(app, active_port(app)),
     }
@@ -575,7 +582,7 @@ fn open_window(app: &AppHandle, port: u16) {
     // открываем в системном браузере, а не внутри окна приложения.
     let handle = app.clone();
 
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title(WINDOW_TITLE)
         .inner_size(1180.0, 820.0)
         .min_inner_size(520.0, 560.0)
@@ -591,8 +598,16 @@ fn open_window(app: &AppHandle, port: u16) {
                 let _ = handle.opener().open_url(url.as_str(), None::<&str>);
             }
             false
-        })
-        .build();
+        });
+    // Isolated test profile: never share WebView2's user-data folder with a
+    // running normal instance (Chromium locks it per profile).
+    if let Ok(dir) = std::env::var("SOUNDTUBE_WEBVIEW_DATA_DIR") {
+        let dir = dir.trim();
+        if !dir.is_empty() {
+            builder = builder.data_directory(PathBuf::from(dir));
+        }
+    }
+    let _ = builder.build();
 }
 
 fn fail(app: &AppHandle, message: &str) {    append_log(&log_path(app), &format!("[fatal] {message}\n"));
@@ -752,21 +767,42 @@ pub fn run() {
             // Крестик скрывает окно в трей на Windows/macOS. На Linux иконка
             // в трее часто недоступна (GNOME без расширения), поэтому закрытие
             // окна завершает приложение целиком.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                #[cfg(target_os = "linux")]
-                {
-                    let _ = api;
-                    window.app_handle().exit(0);
-                }
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    #[cfg(target_os = "linux")]
+                    {
+                        let _ = api;
+                        window.app_handle().exit(0);
+                    }
 
-                #[cfg(not(target_os = "linux"))]
-                {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    if let Some(webview) = window.app_handle().get_webview_window("main") {
-                        memory::set_low_memory(&webview, true);
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        if let Some(webview) = window.app_handle().get_webview_window("main") {
+                            memory::set_low_memory(&webview, true);
+                        }
+                        let _ = window.emit(
+                            "soundtube-visibility",
+                            serde_json::json!({ "hidden": true }),
+                        );
                     }
                 }
+                tauri::WindowEvent::Resized(_) => {
+                    // Minimizing the window is a low-power state too: stop the
+                    // visualizer in the page and ask WebView2 to trim its heap.
+                    // Restoring the window reverses both.
+                    let hidden = window.is_minimized().unwrap_or(false)
+                        || !window.is_visible().unwrap_or(true);
+                    if let Some(webview) = window.app_handle().get_webview_window("main") {
+                        memory::set_low_memory(&webview, hidden);
+                    }
+                    let _ = window.emit(
+                        "soundtube-visibility",
+                        serde_json::json!({ "hidden": hidden }),
+                    );
+                }
+                _ => {}
             }
         })
         .setup(|app| {

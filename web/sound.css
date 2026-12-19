@@ -507,8 +507,6 @@
 
 .sw-dialog::backdrop {
   background: var(--backdrop);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
 }
 
 .sw-dialog [hidden] {

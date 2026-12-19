@@ -461,7 +461,17 @@ pub fn spawn_keepalive(app: AppHandle, port: u16) {
                 .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
                 .and_then(|value| value.get("connected").and_then(|value| value.as_bool()))
                 .unwrap_or(false);
+            // Optional background work: skip creating the hidden webview while
+            // the main window is hidden in the tray or minimized.
+            let main_visible = app
+                .get_webview_window("main")
+                .map(|window| {
+                    window.is_visible().unwrap_or(true)
+                        && !window.is_minimized().unwrap_or(false)
+                })
+                .unwrap_or(false);
             if connected
+                && main_visible
                 && app.get_webview_window(LOGIN_LABEL).is_none()
                 && app.get_webview_window(REFRESH_LABEL).is_none()
             {

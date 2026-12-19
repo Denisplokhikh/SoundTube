@@ -27,7 +27,10 @@ const music = (() => {
 
   function enqueue(x) {
     if (!state.queue.length) playFromList(x.id,[x]);
-    else state.queue.push(x);
+    else {
+      state.queue.push(x);
+      renderQueue();
+    }
     showToast(tr("Добавлено в очередь","Added to queue"));
   }
   async function radio(id) {
@@ -63,9 +66,7 @@ const music = (() => {
         } else playFromList(x.id, items);
       });
       const img = new Image();
-      img.loading = "lazy";
-      img.alt = "";
-      setArtworkImage(img, x, { placeholder: "/icons/icon-192.png" });
+      setArtworkImage(img, x, { placeholder: "/icons/icon-192.png", size: 320 });
       play.append(img);
       for (const label of [x.title, x.artist || x.subscribers]) {
         const span = document.createElement("span");
@@ -187,9 +188,7 @@ const music = (() => {
     if (artworkUrls(info).length) {
       const img = new Image();
       img.alt = "";
-      img.loading = "lazy";
-      img.referrerPolicy = "no-referrer";
-      setArtworkImage(img, info);
+      setArtworkImage(img, info, { size: 128 });
       avatarBox.append(img);
     }
     const meta = document.createElement("div");
@@ -480,7 +479,7 @@ const music = (() => {
     const artists = new Map();
     for (const x of popular) {
       if (!x.artist) continue;
-      const item = artists.get(x.artist) || {kind:"artist",title:x.artist,thumbnail:artworkUrl(x),count:0};
+      const item = artists.get(x.artist) || {kind:"artist",title:x.artist,thumbnail:artworkUrl(x, 128),count:0};
       item.count += freq.get(x.id);
       artists.set(x.artist,item);
     }
@@ -848,12 +847,10 @@ const music = (() => {
     const box = document.createElement(tag);
     box.className = className;
     box.textContent = fallback || "";
-    if (artworkUrls(src).length) {
+    if (artworkUrls(src, 128).length) {
       const img = new Image();
       img.alt = "";
-      img.loading = "lazy";
-      img.referrerPolicy = "no-referrer";
-      setArtworkImage(img, src);
+      setArtworkImage(img, src, { size: 128 });
       box.append(img);
     }
     return box;

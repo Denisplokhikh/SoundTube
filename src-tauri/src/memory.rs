@@ -3,6 +3,13 @@ pub const MAIN_BROWSER_ARGS: &str =
 
 #[cfg(windows)]
 pub fn set_low_memory(window: &tauri::WebviewWindow, low: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LOW_MEMORY: AtomicBool = AtomicBool::new(false);
+    // Resized fires continuously while the user drags the window edge; only
+    // cross the WebView2 COM boundary when the target level actually changes.
+    if LOW_MEMORY.swap(low, Ordering::AcqRel) == low {
+        return;
+    }
     let _ = window.with_webview(move |webview| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,

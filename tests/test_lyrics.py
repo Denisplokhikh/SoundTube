@@ -17,6 +17,8 @@ from app.core.lyrics import (
     clear_lyrics_cache,
     description_to_lyrics,
     get_track_lyrics,
+    lookup_track_lyrics,
+    read_local_lyrics,
     parse_lrc,
 )
 
@@ -227,7 +229,8 @@ async def test_lyrics_falls_back_to_search_on_404(tmp_path, monkeypatch):
                     }
                 ],
             )
-        raise AssertionError(f"Unexpected URL {url}")
+        assert url in ("https://lyrics-api.boidu.dev/getLyrics", "https://lrc.red/search.json")
+        return httpx.Response(404)
 
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
 
@@ -296,7 +299,7 @@ async def test_lyrics_falls_back_to_description_when_lrclib_misses(tmp_path, mon
     rel = "Artist/Artist - Underground.mp3"
     _make_track(tmp_path, rel)
 
-    async def no_lrclib(**kwargs):
+    async def no_lrclib(*args, **kwargs):
         return None
 
     async def fake_description(source_url):
@@ -304,6 +307,7 @@ async def test_lyrics_falls_back_to_description_when_lrclib_misses(tmp_path, mon
         return "Я меняю планы\nЯ меняю planes\nЛечу на багамы"
 
     monkeypatch.setattr("app.core.lyrics.fetch_lrclib", no_lrclib)
+    monkeypatch.setattr("app.core.lyrics.fetch_synced", no_lrclib)
     monkeypatch.setattr("app.core.lyrics.fetch_description_lyrics", fake_description)
 
     result = await get_track_lyrics(
@@ -327,7 +331,7 @@ async def test_lyrics_falls_back_to_lyrics_ovh(tmp_path, monkeypatch):
     rel = "Artist/Artist - Old Song.mp3"
     _make_track(tmp_path, rel)
 
-    async def no_lrclib(**kwargs):
+    async def no_lrclib(*args, **kwargs):
         return None
 
     async def no_description(source_url):
@@ -337,6 +341,7 @@ async def test_lyrics_falls_back_to_lyrics_ovh(tmp_path, monkeypatch):
         return "Простой текст\nВторая строка"
 
     monkeypatch.setattr("app.core.lyrics.fetch_lrclib", no_lrclib)
+    monkeypatch.setattr("app.core.lyrics.fetch_synced", no_lrclib)
     monkeypatch.setattr("app.core.lyrics.fetch_description_lyrics", no_description)
     monkeypatch.setattr("app.core.lyrics.fetch_lyrics_ovh", fake_ovh)
 
@@ -346,3 +351,32 @@ async def test_lyrics_falls_back_to_lyrics_ovh(tmp_path, monkeypatch):
     assert result.source == "lyrics.ovh"
     assert result.plain == "Простой текст\nВторая строка"
 
+
+
+@pytest.mark.parametrize("provider", ["BetterLyrics", "lrc.red"])
+async def test_synced_sources_upgrade_plain_and_cache(tmp_path, monkeypatch, provider):
+    xml = """<tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+        <p begin="1:02.345"><span>A</span> <span>B</span></p>
+        <p><span begin="64000ms">C</span></p>
+    </div></body></tt>"""
+    async def get(self, url, params=None, **kwargs):
+        if url == LRCLIB_GET_URL:
+            return httpx.Response(200, json={"plainLyrics": "old"})
+        if url == "https://lyrics-api.boidu.dev/getLyrics":
+            assert params == {"s": "Song", "a": "Artist", "d": 123}
+            return httpx.Response(200, json={"ttml": xml if provider == "BetterLyrics" else "<bad"})
+        if url == "https://lrc.red/search.json":
+            hit = dict(title="Song", artist="Artist", duration=123, isrc="GBAYE9200070")
+            return httpx.Response(200, json={"hits": [
+                dict(hit, artist="Other", isrc="AA0000000000"),
+                dict(hit, duration=222, isrc="BB0000000000"), hit,
+            ]})
+        assert url == "https://lrc.red/s/GBAYE9200070.ttml"
+        return httpx.Response(200, text=xml)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    result = await lookup_track_lyrics("song", title="Song", artist="Artist", duration=123)
+    assert result.synced and result.source == provider
+    assert [(line.time, line.text) for line in result.lines] == [(62.345, "A B"), (64, "C")]
+    (tmp_path / "song.lrc").write_text(result.lrc)
+    assert read_local_lyrics(tmp_path / "song.mp3", "song") == result
