@@ -286,17 +286,6 @@ The YouTube Music, session, account and web-library tests use mocked responses; 
 
 ---
 
-## 🗺 Roadmap
-
-- [x] Desktop application on Tauri 2
-- [x] Native Android app with offline playback
-- [x] Library export from the desktop app and import button on Android (JSON)
-- [x] Import JSON from PC to PC — missing tracks are re-downloaded as one “Library import” job
-- [x] Full desktop-to-Android library transfer over Wi-Fi
-- [x] Shared mobile interface and Android crossfade
-- [x] Desktop YouTube Music mode: web-session sign-in, multi-account, PoToken sidecar and unified library (OAuth fallback)
-- [ ] Add more download sources
-- [ ] Android widgets
 
 Got an idea or found a bug? [Open an issue](https://github.com/Denisplokhikh/SoundTube/issues) — pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Found a security issue? Please report it privately as described in [SECURITY.md](SECURITY.md).
 
