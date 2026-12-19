@@ -22,7 +22,7 @@ class MixTest {
             floatArrayOf(1f, 0f) else floatArrayOf(0f, 1f) }
         val votes = (1..13).map { Feedback(it.toString(), 1, now) } + Feedback("14", -1, now)
         val mix = Mix(tracks, emptyList(), votes, emptyList(), now, Random(5), audio = audio)
-        assertEquals(13, mix.analyzedLikes)
+        assertEquals(13, mix.sections.getValue("liked").size)
         assertFalse(mix.sections.getValue("personal").any { it.key == "14" })
         val profile = audio.meanDirection((1..13).map { it.toString() })!!
         assertTrue(profile.dot(audio["15"]) > 0.0)

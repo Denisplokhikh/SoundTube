@@ -81,8 +81,6 @@ internal class Mix(
     private val canonicalPool: Map<String, SoundTrack>
     private val scores: Map<String, Double>
     private val hasPreferenceSignals: Boolean
-    val analyzedCount get() = byId.values.count { !it.online && it.key in audio }
-    val analyzedLikes get() = ratings.count { (key, vote) -> vote == 1 && key in audio }
     val seeds: List<SoundTrack>
     val sections: Map<String, List<SoundTrack>>
 

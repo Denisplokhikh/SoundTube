@@ -17,7 +17,7 @@ android {
         applicationId = "com.example.localplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = if (project.hasProperty("musicnnPreview")) 10803 else 10800
+        versionCode = if (project.hasProperty("musicnnPreview")) 10804 else 10800
         versionName = "1.8.0"
 
         buildConfigField("boolean", "APK_UPDATES", "false")
@@ -62,8 +62,10 @@ android {
             // с обычным приложением: свой applicationId, своя библиотека и свои
             // настройки, release-сборка на телефоне не затрагивается.
             if (project.hasProperty("musicnnPreview")) {
+                // Preview builds are shared with testers and must not accept debug intents.
+                isDebuggable = false
                 applicationIdSuffix = ".musicnn"
-                versionNameSuffix = "-musicnn.4"
+                versionNameSuffix = "-musicnn.5"
                 manifestPlaceholders["appLabel"] = "SoundTube MusiCNN"
             } else if (project.hasProperty("liveTest")) {
                 applicationIdSuffix = ".livetest"
