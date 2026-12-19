@@ -7,7 +7,7 @@ on:
     tags:
       - 'android-v*'
 
-# Релизы идут по одному, чтобы android-latest всегда указывал на самый новый APK.
+# Релизы идут по одному: сборки не должны пересекаться.
 concurrency:
   group: release-android
   cancel-in-progress: false
@@ -28,7 +28,6 @@ jobs:
           VERSION="${GITHUB_REF_NAME#android-}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_NAME=SoundTube-${VERSION#v}-android.apk" >> "$GITHUB_ENV"
-          echo "LATEST_APK_NAME=SoundTube-android.apk" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -76,7 +75,7 @@ jobs:
       - name: Publish APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # true — собрать APK в черновик (релиз и android-latest не публикуются).
+          # true — собрать APK в черновик (релиз не публикуется).
           RELEASE_DRAFT: ${{ vars.ANDROID_RELEASE_DRAFT }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
@@ -99,30 +98,5 @@ jobs:
             gh release create "$GITHUB_REF_NAME" "$APK_NAME" "${create[@]}"
           fi
 
-      # Постоянная ссылка для README и постов:
-      # https://github.com/Denisplokhikh/SoundTube/releases/download/android-latest/SoundTube-android.apk
-      # Это pre-release, поэтому /releases/latest и десктопный апдейтер его не видят,
-      # а Android-апдейтер смотрит только релизы с тегом android-v*.
-      - name: Update android-latest alias
-        if: vars.ANDROID_RELEASE_DRAFT != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cp "$APK_NAME" "$LATEST_APK_NAME"
-          notes="Always points to the newest Android build (ARM64, Android 8.0+).
-
-          SoundTube updates itself from inside the app. Versioned release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
-          if gh release view android-latest >/dev/null 2>&1; then
-            gh release upload android-latest "$LATEST_APK_NAME" --clobber
-            gh release edit android-latest \
-              --title "SoundTube ${VERSION#v} (Android, latest)" \
-              --notes "$notes" \
-              --prerelease
-          else
-            gh release create android-latest "$LATEST_APK_NAME" \
-              --target "$GITHUB_SHA" \
-              --title "SoundTube ${VERSION#v} (Android, latest)" \
-              --notes "$notes" \
-              --prerelease \
-              --latest=false
-          fi
+      # Ссылку на APK в README обновляет workflow Sync Android download button
+      # при публикации релиза (on: release published).
