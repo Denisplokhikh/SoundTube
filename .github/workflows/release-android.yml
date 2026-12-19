@@ -76,22 +76,27 @@ jobs:
       - name: Publish APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # true — собрать APK в черновик (релиз и android-latest не публикуются).
+          RELEASE_DRAFT: ${{ vars.ANDROID_RELEASE_DRAFT }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$APK_NAME" --clobber
           else
-            # --latest=false обязателен: десктоп ищет обновления через /releases/latest
-            # и не должен получить андроидный релиз вместо своей сборки.
             notes="docs/releases/$GITHUB_REF_NAME.md"
             if [[ -f "$notes" ]]; then
               description=(--notes-file "$notes")
             else
               description=(--notes "APK для телефонов и планшетов (ARM64, Android 8.0+).")
             fi
-            gh release create "$GITHUB_REF_NAME" "$APK_NAME" \
-              --title "SoundTube ${VERSION#v} (Android)" \
-              "${description[@]}" \
-              --latest=false
+            create=(--title "SoundTube ${VERSION#v} (Android)" "${description[@]}")
+            if [[ "$RELEASE_DRAFT" == "true" ]]; then
+              create+=(--draft)
+            else
+              # --latest=false обязателен: десктоп ищет обновления через /releases/latest
+              # и не должен получить андроидный релиз вместо своей сборки.
+              create+=(--latest=false)
+            fi
+            gh release create "$GITHUB_REF_NAME" "$APK_NAME" "${create[@]}"
           fi
 
       # Постоянная ссылка для README и постов:
@@ -99,6 +104,7 @@ jobs:
       # Это pre-release, поэтому /releases/latest и десктопный апдейтер его не видят,
       # а Android-апдейтер смотрит только релизы с тегом android-v*.
       - name: Update android-latest alias
+        if: vars.ANDROID_RELEASE_DRAFT != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
