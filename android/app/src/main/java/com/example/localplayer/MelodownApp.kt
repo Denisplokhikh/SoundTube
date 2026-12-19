@@ -75,6 +75,7 @@ class MelodownApp : Application(), Configuration.Provider, ImageLoaderFactory {
         // Треки, приехавшие с ПК без длительности, досчитываем из самих файлов:
         // иначе в библиотеке вместо времени остаётся прочерк.
         appScope.launch { durationBackfill.run() }
+        MusicnnWorker.scheduleLikes(this, androidx.work.ExistingWorkPolicy.KEEP)
         appScope.launch {
             tracks.observeDownloadedCount().distinctUntilChanged().conflate().collect {
                 kotlinx.coroutines.delay(3000)

@@ -16,6 +16,32 @@ class MixTest {
         ratings: List<Feedback> = emptyList(),
     ) = Mix(tracks, plays, ratings, emptyList(), now, Random(5))
 
+    @Test fun olderLikesContributeToTheProfileAndHiddenTracksStayOut() {
+        val tracks = (1..16).map { song(it, online = true) }
+        val audio = tracks.associate { it.key to if (it.key.toInt() <= 12)
+            floatArrayOf(1f, 0f) else floatArrayOf(0f, 1f) }
+        val votes = (1..13).map { Feedback(it.toString(), 1, now) } + Feedback("14", -1, now)
+        val mix = Mix(tracks, emptyList(), votes, emptyList(), now, Random(5), audio = audio)
+        assertEquals(13, mix.analyzedLikes)
+        assertFalse(mix.sections.getValue("personal").any { it.key == "14" })
+        val profile = audio.meanDirection((1..13).map { it.toString() })!!
+        assertTrue(profile.dot(audio["15"]) > 0.0)
+        assertEquals(1.0, profile.dot(profile), 0.0001)
+    }
+
+    @Test fun guestLikeOutweighsThreeRecentPlaysAndRemovingItChangesThePick() {
+        val songs = (1..6).map { song(it, online = true) }
+        val audio = songs.associate { it.key to if (it.key in setOf("1", "6"))
+            floatArrayOf(1f, 0f) else floatArrayOf(0f, 1f) }
+        val history = (2..4).map { Listen(it.toString(), now, 170000, 3) }
+        fun pick(votes: List<Feedback>): String {
+            val mix = Mix(songs, history, votes, emptyList(), now, Random(5), audio = audio)
+            return mix.next(1, MixMode.NEW, emptyList(), null, setOf("1"), 1).single().key
+        }
+        assertEquals("6", pick(listOf(Feedback("1", 1, now))))
+        assertEquals("5", pick(emptyList()))
+    }
+
     @Test fun audioNeighborsInfluenceRadioButNeverOverrideDislikes() {
         val audio = mapOf("1" to floatArrayOf(1f, 0f), "2" to floatArrayOf(0f, 1f),
             "3" to floatArrayOf(1f, 0f), "4" to floatArrayOf(1f, 0f))

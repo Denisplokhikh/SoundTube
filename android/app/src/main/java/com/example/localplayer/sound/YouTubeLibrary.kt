@@ -140,7 +140,10 @@ internal class YouTubeLibrary @Inject constructor(
         }
         val previous = snapshot
         val age = System.currentTimeMillis() - prefs.getLong("lastSync", 0L)
-        if (!force && previous.lists.isNotEmpty() && age in 0L until 1_800_000L) return@withContext true
+        if (!force && previous.lists.isNotEmpty() && age in 0L until 1_800_000L) {
+            MusicnnWorker.scheduleLikes(context)
+            return@withContext true
+        }
         if (previous.lists.isNotEmpty()) progress(previous.songs.size, true)
         val lists = linkedMapOf<String, YouTubeList>()
         val unique = mutableSetOf<String>()
@@ -194,6 +197,7 @@ internal class YouTubeLibrary @Inject constructor(
             save(snapshot.merge(lists))
             prefs.edit().putLong("lastSync", if (complete) System.currentTimeMillis() else 0L).apply()
         }
+        MusicnnWorker.scheduleLikes(context)
         complete
     }
 }

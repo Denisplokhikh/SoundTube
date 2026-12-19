@@ -139,7 +139,8 @@ window.mySound = (() => {
     android.updateWelcome(Boolean(state.tracks.length || !empty || sections.recent.length));
     $("#sound-message").textContent = unavailable ? text("none") : !allowed ? text("local") : empty ? text("intro") : "";
     $("#sound-settings").innerHTML = `<h2>${text("title")}</h2>
-      <small>MusiCNN ? ${data.analyzed ?? 0} / ${state.tracks.length}</small>
+      <small>MusiCNN &middot; ${text("liked")} ${data.analyzedLikes ?? 0} / ${data.likeCount ?? 0}
+        &middot; ${t("views.library")} ${data.analyzed ?? 0} / ${state.tracks.length}</small>
       <label>${text("page")}<select id="sound-page"><option value="sound">${text("title")}</option>
         <option value="library">${t("views.library")}</option></select></label>
       <label>${text("wifi")}<input type="checkbox" id="sound-wifi"></label>

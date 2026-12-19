@@ -186,7 +186,7 @@ internal class SoundPlayback(
             val selected = sound.lookup(item.mediaId) ?: return@launch
             if (seed == null) seed = selected
             if (sound.allowed && !localOnly) {
-                sound.discover(selected)
+                sound.discover(selected, radio = true)
                 if (current == item || player.mediaItemCount - player.currentMediaItemIndex <= 6) rebuild()
             }
         }

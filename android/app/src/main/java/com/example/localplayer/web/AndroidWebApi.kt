@@ -431,6 +431,7 @@ internal class AndroidWebApi @Inject constructor(
         val sections = JSONObject()
         for ((key, list) in mix.sections) sections.put(key, JSONArray(list.map(::soundRow)))
         JSONObject().put("sections", sections).put("ratings", votes).put("analyzed", mix.analyzedCount)
+            .put("analyzedLikes", mix.analyzedLikes).put("likeCount", ratings.count { it.rating == 1 })
             .put("allowed", sound.allowed).put("preferences", preferences())
     }
 

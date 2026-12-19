@@ -42,7 +42,7 @@ internal enum class Change { FEED, RERANK, NETWORK, EMPTY }
 
 @Singleton
 internal class SoundRepository @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val db: AppDatabase,
     private val online: AndroidOnlineMusic,
     val youtubeLibrary: YouTubeLibrary,
@@ -114,6 +114,7 @@ internal class SoundRepository @Inject constructor(
             dao.rate(Feedback(item?.key ?: id, if (linked) 0 else value, System.currentTimeMillis()))
         }
         changes.emit(Change.RERANK)
+        MusicnnWorker.scheduleLikes(context)
     }
 
     suspend fun record(item: SoundTrack, event: Listen) {
@@ -126,11 +127,15 @@ internal class SoundRepository @Inject constructor(
 
     suspend fun clear(feedback: Boolean) {
         db.withTransaction {
-            if (feedback) dao.clearFeedback() else dao.clearHistory()
+            if (feedback) {
+                dao.clearFeedback()
+                dao.prunePreviews(emptySet())
+            } else dao.clearHistory()
             dao.expire(Long.MAX_VALUE)
             dao.prune()
         }
         changes.emit(Change.RERANK)
+        if (feedback) MusicnnWorker.scheduleLikes(context)
     }
 
     suspend fun local(id: String) = db.trackDao().findById(id)?.toDomain()
@@ -187,7 +192,7 @@ internal class SoundRepository @Inject constructor(
     }
 
     /** One lookup at a time. Never hold the Room transaction during a provider request. */
-    suspend fun discover(seed: SoundTrack) = withContext(Dispatchers.IO) {
+    suspend fun discover(seed: SoundTrack, radio: Boolean = false) = withContext(Dispatchers.IO) {
         refreshLock.withLock {
             val now = System.currentTimeMillis()
             if (!allowed || (retryAfter[seed.key] ?: 0) > now || dao.cached(now).any { it.seed == seed.key }) {
@@ -224,6 +229,9 @@ internal class SoundRepository @Inject constructor(
                 dao.cache(tracks.map { Suggestion(seed.key, it.key, now + 43_200_000L) })
             }
             changes.emit(Change.FEED)
+        }
+        if (radio && allowed && ratings().any { it.rating == 1 }) {
+            MusicnnWorker.scheduleLikes(context, radio = seed.key)
         }
     }
 }

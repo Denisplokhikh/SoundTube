@@ -81,7 +81,8 @@ internal class Mix(
     private val canonicalPool: Map<String, SoundTrack>
     private val scores: Map<String, Double>
     private val hasPreferenceSignals: Boolean
-    val analyzedCount get() = audio.size
+    val analyzedCount get() = byId.values.count { !it.online && it.key in audio }
+    val analyzedLikes get() = ratings.count { (key, vote) -> vote == 1 && key in audio }
     val seeds: List<SoundTrack>
     val sections: Map<String, List<SoundTrack>>
 
@@ -232,8 +233,11 @@ internal class Mix(
         }
         relation = relationMap
 
-        val references = (canonicalPlays.asSequence().filter { it.weight > 0 }.map { it.key } +
-            feedback.asSequence().filter { it.rating == 1 }.map { canonical(it.key) })
+        val likedAudio = feedback.asSequence().filter { it.rating == 1 }.map { canonical(it.key) }
+            .distinct().filter { it in audio && trackRating[it] == 1 }.toList()
+        val recentLikes = likedAudio.take(12)
+        val profile = audio.meanDirection(likedAudio)
+        val references = canonicalPlays.asSequence().filter { it.weight > 0 }.map { it.key }
             .distinct().filter { it in audio && it in canonicalPool && !isSkippedRecently(it) }.take(3).toList()
         val scoreMap = mutableMapOf<String, Double>()
         for (track in pool) {
@@ -257,6 +261,8 @@ internal class Mix(
             val sources = positiveSourceCount(track)
             if (sources > 1) value += 0.5 * (sources - 1)
             if (!isSkippedRecently(key)) {
+                value += 2.0 * (recentLikes.maxOfOrNull { audio.similarity(it, key) } ?: 0.0)
+                if (profile != null && !liked) value += 2.0 * profile.dot(audio[key])
                 value += 3.0 * (references.maxOfOrNull { audio.similarity(it, key) } ?: 0.0)
             }
             scoreMap[key] = value
@@ -476,7 +482,7 @@ internal class Mix(
         if (boundaryStrength > 0.0) boundary?.let { byId[it] }?.let { extraKnown += artistForms(it.artist) }
         if (sessionStrength > 0.0) sessionKey?.let { byId[it] }?.let { extraKnown += artistForms(it.artist) }
 
-        val neighbors = if (boundary != null && boundaryStrength > 0 && boundary in audio)
+        val neighbors = if ((previous.isNotEmpty() || seed != null) && boundary != null && boundaryStrength > 0 && boundary in audio)
             audio.mapValues { (key, _) -> audio.similarity(boundary, key) } else emptyMap()
         val result = mutableListOf<SoundTrack>()
         for (i in 0 until count) {
