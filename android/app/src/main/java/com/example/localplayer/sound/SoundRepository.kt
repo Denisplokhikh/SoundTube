@@ -170,7 +170,19 @@ internal class SoundRepository @Inject constructor(
             .map { it.toDomain().soundTrack() }
             .filter { it.isYoutube }
             .mapTo(items) { it }
-        Mix(items, events, ratings, links, now, followedSongs = subscriptions.followedSongs())
+        val followed = subscriptions.all()
+        val followedArtists = buildSet {
+            for (artist in followed) {
+                val name = artist.optString("name").trim()
+                if (name.isNotEmpty()) add(name)
+            }
+        }
+        Mix(
+            items, events, ratings, links, now,
+            followedSongs = subscriptions.followedSongs(),
+            followedArtists = followedArtists,
+            likedArtists = imported.likes.mapTo(mutableSetOf()) { it.artist },
+        )
     }
 
     /** One lookup at a time. Never hold the Room transaction during a provider request. */
@@ -179,6 +191,15 @@ internal class SoundRepository @Inject constructor(
             val now = System.currentTimeMillis()
             if (!allowed || (retryAfter[seed.key] ?: 0) > now || dao.cached(now).any { it.seed == seed.key }) {
                 return@withLock
+            }
+            // A hidden or freshly skipped track must not seed new recommendations.
+            val rating = dao.ratings().firstOrNull { it.key == seed.key }?.rating
+            if (rating == -1) return@withLock
+            if (rating != 1) {
+                val latest = dao.history().firstOrNull { it.key == seed.key }
+                if (latest != null && latest.weight < 0 && now - latest.time <= 30L * 86_400_000L) {
+                    return@withLock
+                }
             }
             val source = if (seed.online) seed.domain() else local(seed.mediaId) ?: return@withLock
             val tracks = try {

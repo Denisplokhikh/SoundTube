@@ -41,6 +41,7 @@ internal class SoundPlayback(
     private var seed: SoundTrack? = null
     private var fill: Job? = null
     private var discover: Job? = null
+    private var prefetch: Job? = null
     private val failed = mutableSetOf<String>()
     private var failures = 0
     private var localOnly = false
@@ -160,7 +161,7 @@ internal class SoundPlayback(
         if (changed) cancelRadio()
         if (nextSession == null) return
         session = nextSession
-        if (changed) fetch(mediaItem)
+        if (changed) fetch(mediaItem) else if (mediaItem != null) prefetch(mediaItem)
         if (player.currentMediaItemIndex > 50) player.removeMediaItems(0, player.currentMediaItemIndex - 50)
         if (player.mediaItemCount - player.currentMediaItemIndex <= 6) {
             rebuild()
@@ -172,6 +173,7 @@ internal class SoundPlayback(
         session = null
         seed = null
         discover?.cancel()
+        prefetch?.cancel()
         fill?.cancel()
         failed.clear()
         localOnly = false
@@ -179,6 +181,7 @@ internal class SoundPlayback(
     }
 
     private fun fetch(item: MediaItem) {
+        prefetch?.cancel()
         discover = scope.launch {
             val selected = sound.lookup(item.mediaId) ?: return@launch
             if (seed == null) seed = selected
@@ -186,6 +189,17 @@ internal class SoundPlayback(
                 sound.discover(selected)
                 if (current == item || player.mediaItemCount - player.currentMediaItemIndex <= 6) rebuild()
             }
+        }
+    }
+
+    /** Cache neighbours of the playing track so the next refill knows what it is connected to. */
+    private fun prefetch(item: MediaItem) {
+        if (!sound.allowed || localOnly || item.key in failed) return
+        prefetch?.cancel()
+        prefetch = scope.launch {
+            val selected = sound.lookup(item.mediaId) ?: return@launch
+            if (selected.key != item.key) return@launch
+            sound.discover(selected)
         }
     }
 
@@ -207,7 +221,7 @@ internal class SoundPlayback(
             val mix = sound.mix(localOnly)
             val index = player.currentMediaItemIndex
             val before = (0..index).map { player.getMediaItemAt(it).key }
-            val initial = seed?.key ?: before.last()
+            val initial = before.lastOrNull() ?: seed?.key
             val excluded = failed.toSet()
             val items = withContext(Dispatchers.IO) {
                 mix.next(20, sound.mode, before, initial, excluded, index + 1)
