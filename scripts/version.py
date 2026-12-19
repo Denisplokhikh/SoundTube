@@ -62,6 +62,14 @@ SEMVER_RE = re.compile(
     r"^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)" r"(?P<suffix>[-+][0-9A-Za-z.\-]+)?$"
 )
 
+# versionCode может быть числом или условием для превью-сборки:
+# versionCode = if (project.hasProperty("musicnnPreview")) 10804 else 10800
+VERSION_CODE_RE = re.compile(
+    r"(?m)^\s*versionCode\s*=\s*"
+    r"(?:if\s*\((?P<condition>.*?)\)\s*(?P<preview>\d+)\s+else\s+)?"
+    r"(?P<base>\d+)\s*$"
+)
+
 
 class VersionError(Exception):
     """Файл не найден или в нём неожиданный формат."""
@@ -213,12 +221,23 @@ def android_version(root: Path = ROOT) -> str:
     return match.group(1)
 
 
-def android_code(root: Path = ROOT) -> int:
-    text = _read(root / ANDROID_GRADLE)
-    match = re.search(r"versionCode\s*=\s*(\d+)", text)
+def _version_code_match(text: str, source: str) -> re.Match[str]:
+    match = VERSION_CODE_RE.search(text)
     if not match:
-        raise VersionError(f"{ANDROID_GRADLE}: нет versionCode")
-    return int(match.group(1))
+        raise VersionError(f"{source}: нет versionCode")
+    return match
+
+
+def android_codes(root: Path = ROOT) -> tuple[int, int | None]:
+    """Базовый versionCode и код превью-сборки (если он задан условием)."""
+
+    match = _version_code_match(_read(root / ANDROID_GRADLE), ANDROID_GRADLE)
+    preview = match.group("preview")
+    return int(match.group("base")), int(preview) if preview is not None else None
+
+
+def android_code(root: Path = ROOT) -> int:
+    return android_codes(root)[0]
 
 
 def read_all(root: Path = ROOT) -> list[FileVersion]:
@@ -262,9 +281,21 @@ def _apply_package_lock(path: Path, text: str, version: str) -> str:
 def _apply_android(path: Path, text: str, version: str) -> str:
     code = version_code_for(version)
     new_text = _sub_once(path, text, r'(versionName\s*=\s*")[^"]+(")', version)
-    new_text, count = re.subn(r"(versionCode\s*=\s*)\d+", rf"\g<1>{code}", new_text, count=1)
-    if count != 1:
-        raise VersionError(f"{path}: не нашёл versionCode")
+    match = _version_code_match(new_text, str(path))
+    preview_text = match.group("preview")
+    if preview_text is None:
+        start, end = match.span("base")
+        return new_text[:start] + str(code) + new_text[end:]
+
+    # У превью-сборки свой applicationId, но обновляться поверх прошлой
+    # превью она тоже должна, поэтому сохраняем её опережение базового кода.
+    base = int(match.group("base"))
+    preview = code + max(int(preview_text) - base, 0)
+    # Сначала заменяем правый span (base), затем левый (preview),
+    # чтобы не сбить индексы второго совпадения.
+    for group, value in (("base", code), ("preview", preview)):
+        start, end = match.span(group)
+        new_text = new_text[:start] + str(value) + new_text[end:]
     return new_text
 
 
@@ -352,18 +383,36 @@ def check(component: str = "all", root: Path = ROOT) -> bool:
     ok = True
 
     if component in ("all", "desktop"):
-        entries = read_desktop(root)
+        try:
+            entries = read_desktop(root)
+        except VersionError as error:
+            print(f"Ошибка: {error}", file=sys.stderr)
+            return False
         canonical = entries[0].version
         if any(entry.version != canonical for entry in entries):
             ok = False
 
     if component in ("all", "android"):
-        version = android_version(root)
         try:
+            version = android_version(root)
+            code, preview = android_codes(root)
             expected = version_code_for(version)
-        except VersionError:
-            expected = -1
-        if android_code(root) != expected:
+        except VersionError as error:
+            print(f"Ошибка: {error}", file=sys.stderr)
+            return False
+        if code != expected:
+            print(
+                f"Ошибка: {ANDROID_GRADLE}: versionCode={code}, "
+                f"а для versionName={version} ожидался {expected}",
+                file=sys.stderr,
+            )
+            ok = False
+        if preview is not None and preview < expected:
+            print(
+                f"Ошибка: {ANDROID_GRADLE}: versionCode превью ({preview}) "
+                f"меньше базового ({expected})",
+                file=sys.stderr,
+            )
             ok = False
 
     return ok
@@ -384,19 +433,20 @@ def _print_report(root: Path = ROOT) -> bool:
         print(f"  {mark}  {relative:<{width}}  {entry.version}")
 
     version = android_version(root)
-    code = android_code(root)
+    code, preview = android_codes(root)
     try:
         expected = version_code_for(version)
     except VersionError as error:
         expected = -1
         print(f"  !!  {ANDROID_GRADLE}  {error}")
 
-    android_ok = code == expected
+    android_ok = code == expected and (preview is None or preview >= expected)
     ok = ok and android_ok
     print("android")
+    preview_note = "" if preview is None else f", musicnnPreview={preview}"
     print(
         f"  {'ok' if android_ok else '!!'}  {ANDROID_GRADLE}  "
-        f"versionName={version} versionCode={code}"
+        f"versionName={version} versionCode={code}{preview_note}"
         + ("" if android_ok else f" (ожидался {expected})")
     )
 
