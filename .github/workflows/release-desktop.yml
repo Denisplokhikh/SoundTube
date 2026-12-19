@@ -209,8 +209,10 @@ jobs:
           assets = {asset["name"]: asset for asset in release["assets"]}
           platforms = {}
           for target, suffix in {
+              "windows-x86_64": "-setup.exe",
               "windows-x86_64-nsis": "-setup.exe",
               "windows-x86_64-msi": ".msi",
+              "linux-x86_64": ".AppImage",
               "linux-x86_64-appimage": ".AppImage",
               "linux-x86_64-deb": ".deb",
               "linux-x86_64-rpm": ".rpm",
@@ -242,10 +244,17 @@ jobs:
           if [ -n "$existing_id" ]; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$existing_id"
           fi
-          gh api --method POST \
-            -H "Content-Type: application/json" \
-            --input latest.json \
-            "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=latest.json" > /dev/null
+          # Загрузка ассета идёт через uploads.github.com: на api.github.com этот
+          # эндпоинт отвечает 404.
+          upload_url="https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=latest.json"
+          curl --fail --silent --show-error --retry 3 \
+            --request POST \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            --header "Content-Type: application/json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --data-binary @latest.json \
+            "$upload_url" > /dev/null
           # Подписи уже встроены в latest.json, поэтому .sig-файлы в ассетах не нужны.
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
             --jq '.[] | select(.name | endswith(".sig")) | .id' |
