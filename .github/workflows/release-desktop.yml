@@ -23,28 +23,34 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          notes="FFmpeg license texts and corresponding sources are attached to this release in SoundTube-${RELEASE_TAG#v}-licenses-and-sources.tar.gz. Android APKs are published under android-* tags."
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --verify-tag --draft \
               --title "SoundTube $RELEASE_TAG" \
-              --notes 'FFmpeg license texts and corresponding sources are attached to this release. Android APKs are published under android-* tags.'
+              --notes "$notes"
           fi
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
           id="$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
-      - name: Attach FFmpeg sources and third-party notices
+      - name: Attach licenses and corresponding sources
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          mkdir -p build/release-sources
+          bundle="build/release-bundle"
+          mkdir -p "$bundle/licenses"
+          cp THIRD_PARTY_NOTICES.md "$bundle/"
+          cp licenses/* "$bundle/licenses/"
           curl --fail --location --retry 3 \
             https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/8dca1586f468bfcbb78ae3ed618af1361d9f140a \
-            --output build/release-sources/ffmpeg-8dca1586f4-source.tar.gz
+            --output "$bundle/ffmpeg-8dca1586f4-source.tar.gz"
           curl --fail --location --retry 3 \
             https://codeload.github.com/FFmpeg-Builds/FFmpeg-Builds/tar.gz/5031c6f1082414e53688d39e521849905071070d \
-            --output build/release-sources/ffmpeg-build-recipes-5031c6f.tar.gz
-          gh release upload "$RELEASE_TAG" THIRD_PARTY_NOTICES.md licenses/* build/release-sources/* --clobber
+            --output "$bundle/ffmpeg-build-recipes-5031c6f.tar.gz"
+          archive="SoundTube-${RELEASE_TAG#v}-licenses-and-sources.tar.gz"
+          tar -czf "$archive" -C "$bundle" .
+          gh release upload "$RELEASE_TAG" "$archive" --clobber
 
   build:
     needs: draft
@@ -240,3 +246,9 @@ jobs:
             -H "Content-Type: application/json" \
             --input latest.json \
             "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=latest.json" > /dev/null
+          # Подписи уже встроены в latest.json, поэтому .sig-файлы в ассетах не нужны.
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name | endswith(".sig")) | .id' |
+            while read -r asset_id; do
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+            done

@@ -7,9 +7,9 @@
 
 **A music player and downloader for YouTube, YouTube Music, and SoundCloud on Windows, Linux, and Android.**
 
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#-download--install)
-[![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](#-download--install)
-[![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#-download--install)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#download-now)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](#download-now)
+[![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#download-now)
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Denisplokhikh/SoundTube?style=for-the-badge&color=ff6b35)](https://github.com/Denisplokhikh/SoundTube/releases/latest)
@@ -20,7 +20,7 @@
 [![CI](https://github.com/Denisplokhikh/SoundTube/actions/workflows/ci.yml/badge.svg?branch=main-desktop)](https://github.com/Denisplokhikh/SoundTube/actions/workflows/ci.yml)
 [![Android CI](https://github.com/Denisplokhikh/SoundTube/actions/workflows/android-ci.yml/badge.svg?branch=android)](https://github.com/Denisplokhikh/SoundTube/actions/workflows/android-ci.yml)
 
-<sub>[**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Download**](#-download--install) • [**❤️ Donate**](#donate) • [**Tech Stack**](#-tech-stack) • [**Build from Source**](#-build-from-source) • [**Roadmap**](#-roadmap)</sub>
+<sub>[**Features**](#-features) • [**Download**](#download-now) • [**Screenshots**](#-screenshots) • [**❤️ Donate**](#donate) • [**Tech Stack**](#-tech-stack) • [**Build from Source**](#-build-from-source) • [**Roadmap**](#-roadmap)</sub>
 
 </div>
 
@@ -42,34 +42,42 @@ The Android app brings the same interface to your phone with background playback
 
 ## ✨ Features
 
-### 🎧 Search, download & library
+- 🎧 **Three sources, one library** — search, stream and download from YouTube, YouTube Music and SoundCloud.
+- 📦 **Tidy downloads** — tracks and playlists saved with tags and cover art as `Artist/Album/Artist - Title`; MP3, M4A, Opus, FLAC or the original stream; no duplicates.
+- ▶️ **YouTube Music account** — stream with your account and sync likes, playlists and uploads; desktop supports several saved accounts.
+- ✨ **My Sound** — a personal mix from your likes and history: tune how familiar or fresh it is and follow artists you like.
+- 🌈 **Player** — living artwork that pulses with the beat, synced lyrics from LRCLIB, crossfade and similar-track picks.
+- 📱 **Android** — online and offline playback with lock-screen controls, plus Wi-Fi library transfer from desktop.
+- 🌐 **Anywhere at home** — open your library in a phone browser with a PIN lock, or run it on a home server with Docker.
+- 🗣️ **Two languages** — English and Russian.
 
-- 🎧 **Three sources, one window** — YouTube, YouTube Music and SoundCloud in one search and one library.
-- 📦 **Whole playlists in one click** — A single track, a playlist or a SoundCloud set.
-- 🎲 **Mixes without the scroll** — A mix link imports its first 50 tracks, not an endless feed.
-- 🏷️ **Tagged on arrival** — ID3 / MP4 / Vorbis / FLAC tags and artwork, saved as `Artist/Album/Artist - Title`.
-- 🎚️ **Formats on your terms** — Keep the original stream or convert to MP3, M4A, Opus or FLAC.
-- 🔁 **No duplicates** — Tracks are matched by their source URL, so nothing downloads twice.
+---
 
-### ▶️ YouTube Music & streaming
+<div align="center">
 
-- 🎵 **YouTube Music mode** — Sign in with Google to stream with your account on desktop and Android; desktop keeps several saved accounts and a separate optional OAuth fallback for the library.
-- 👥 **Multi-account** — Add and switch saved YouTube accounts; cookies rotate and refresh in the background without silently switching accounts.
-- 📚 **Unified library** — With the web session connected, likes, personal playlists and uploads (including a virtual *Uploaded tracks* playlist) load through it, with Google OAuth (`youtube.readonly`) as fallback.
-- 🔐 **PoToken at runtime** — The GPL-3.0 `bgutil-ytdlp-pot-provider-rs` sidecar is downloaded on first use, SHA-256 verified, and runs locally on `127.0.0.1:4416`; a custom provider URL is supported.
-- 📡 **Resilient streaming** — InnerTubeX (JVM helper) with SABR, URL tail validation (last 256 bytes), a streaming proxy with range caching, and a yt-dlp fallback using the saved session.
+<h2><a id="download-now"></a>Download now</h2>
 
-### ✨ Player, Android & web
+<h3>Android</h3>
+<p><sub>Android 8.0+ · ARM64 · updates itself from inside the app</sub></p>
+<p>
+  <a href="https://github.com/Denisplokhikh/SoundTube/releases/download/android-latest/SoundTube-android.apk"><img alt="Download the SoundTube Android APK (ARM64)" src="docs/badges/download-android.svg" height="56"></a>
+</p>
 
-- 📱 **Android playback** — Stream online, listen offline, with lock-screen controls and crossfade.
-- ✨ **My Sound** — A personal mix from your likes and history: tune how familiar or fresh it is, and follow artists from their profiles.
-- 🌈 **Living artwork** — The full-screen player borrows the cover's palette and pulses with the beat.
-- 📝 **Lyrics that follow the song** — Synced lyrics from LRCLIB, cached next to the audio; click a line to jump to it.
-- 🔎 **Similar tracks** — Open a track's menu and get YouTube and SoundCloud recommendations, ready to play or download.
-- 🔄 **Library transfer** — Audio, artwork and playlists from desktop to Android over Wi-Fi.
-- 🌐 **Two languages** — Russian and English.
-- 📱 **Your library in the browser** — The same library on any device at home, with a PIN lock and a home-screen icon.
-- 🐳 **Docker** — `docker compose up --build` puts the library on a home server.
+<h3>Windows</h3>
+<p><sub>Windows 10/11 PC · installer and auto-updates</sub></p>
+<p>
+  <a href="https://github.com/Denisplokhikh/SoundTube/releases/latest"><img alt="Download SoundTube for Windows" src="docs/badges/download-windows.svg" height="56"></a>
+</p>
+
+<h3>Linux</h3>
+<p><sub>Linux x64 PC · AppImage, deb and rpm packages</sub></p>
+<p>
+  <a href="https://github.com/Denisplokhikh/SoundTube/releases/latest"><img alt="Download SoundTube for Linux" src="docs/badges/download-linux.svg" height="56"></a>
+</p>
+
+<p><sub>All installers, checksums and older versions are on <a href="https://github.com/Denisplokhikh/SoundTube/releases">GitHub Releases</a>.</sub></p>
+
+</div>
 
 ---
 
@@ -129,9 +137,9 @@ New-NetFirewallRule -DisplayName "SoundTube LAN" -Direction Inbound -Protocol TC
 
 ## 📥 Download & Install
 
-Download the [latest desktop release](https://github.com/Denisplokhikh/SoundTube/releases/latest) or choose a build from the [Android releases](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v). Desktop releases are distributed under **GPL-3.0** and include [third-party notices](THIRD_PARTY_NOTICES.md), license texts, and corresponding FFmpeg sources and build recipes.
+Download the [latest desktop release](https://github.com/Denisplokhikh/SoundTube/releases/latest) or choose a build from the [Android releases](https://github.com/Denisplokhikh/SoundTube/releases?q=android-v). Desktop releases are distributed under **GPL-3.0**; [third-party notices](THIRD_PARTY_NOTICES.md), license texts, and corresponding FFmpeg sources and build recipes are attached to every release in `SoundTube-<version>-licenses-and-sources.tar.gz`.
 
-Desktop packages carry updater signatures (`.sig` files) and download new desktop releases in the background. Click **Update** once the package is ready, then restart SoundTube. Linux system packages may ask for administrator approval. Install the first build with updater support manually.
+Desktop packages are signed for the built-in updater (signatures live in `latest.json`) and download new desktop releases in the background. Click **Update** once the package is ready, then restart SoundTube. Linux system packages may ask for administrator approval. Install the first build with updater support manually.
 
 <details>
 <summary>Configure update signing for desktop releases</summary>
@@ -171,9 +179,9 @@ Windows and Linux desktop packages include Deno, FFmpeg and FFprobe. Docker also
 
 | File | What it is |
 | :--- | :--- |
-| `SoundTube-<version>-android.apk` | Universal APK — Android 8.0+ |
+| `SoundTube-<version>-android.apk` | ARM64 APK — Android 8.0+ |
 
-Enable *Install unknown apps* for your browser or file manager, then open the APK. `arm64-v8a` and `x86_64` are both included.
+Enable *Install unknown apps* for your browser or file manager, then open the APK. The APK is built for `arm64-v8a` phones and tablets; x86_64 emulator builds were published up to 1.7.1.
 
 <br>
 
