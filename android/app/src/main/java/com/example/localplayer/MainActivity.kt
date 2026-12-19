@@ -171,10 +171,11 @@ class MainActivity : ComponentActivity() {
         }
         ViewCompat.setOnApplyWindowInsetsListener(webContainer) { view, windowInsets ->
             val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime(),
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
             )
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            view.setPadding(insets.left, 0, insets.right, keyboard)
+            web.setSafeArea(insets.top, (insets.bottom - keyboard).coerceAtLeast(0))
             WindowInsetsCompat.CONSUMED
         }
         setContentView(webContainer)

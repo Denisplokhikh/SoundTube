@@ -1,4 +1,5 @@
 # youtubedl-android инициализируется через JNI, имена классов не обфусцируем.
+-keep class ai.onnxruntime.** { *; }
 -keep class com.yausername.** { *; }
 -keep class org.apache.commons.** { *; }
 

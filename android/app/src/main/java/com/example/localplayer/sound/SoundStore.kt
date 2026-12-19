@@ -34,8 +34,27 @@ data class Feedback(@PrimaryKey val key: String, val rating: Int, val time: Long
 @Entity(tableName = "sound_cache", primaryKeys = ["seed", "candidate"])
 data class Suggestion(val seed: String, val candidate: String, val expires: Long)
 
+@Entity(tableName = "musicnn")
+class AudioVector(@PrimaryKey val id: String, val revision: String, val data: ByteArray)
+
 @Dao
 interface SoundDao {
+    @Upsert suspend fun store(vector: AudioVector)
+
+    @Query("""SELECT t.* FROM tracks t LEFT JOIN musicnn m ON t.id = m.id
+        WHERE t.isDeleted = 0 AND t.localFilePath IS NOT NULL
+        AND (m.id IS NULL OR m.revision != COALESCE(t.fileHash, CAST(t.updatedAt AS TEXT)))
+        ORDER BY t.updatedAt DESC""")
+    suspend fun pendingAnalysis(): List<com.example.localplayer.data.local.db.entity.TrackEntity>
+
+    @Query("""SELECT m.* FROM musicnn m JOIN tracks t ON t.id = m.id
+        WHERE t.isDeleted = 0 AND t.localFilePath IS NOT NULL
+        AND m.revision = COALESCE(t.fileHash, CAST(t.updatedAt AS TEXT))""")
+    suspend fun vectors(): List<AudioVector>
+
+    @Query("DELETE FROM musicnn WHERE id NOT IN (SELECT id FROM tracks WHERE isDeleted = 0 AND localFilePath IS NOT NULL)")
+    suspend fun pruneVectors()
+
     @Upsert suspend fun save(items: List<SoundTrack>)
     @Upsert suspend fun log(event: Listen)
     @Upsert suspend fun rate(item: Feedback)

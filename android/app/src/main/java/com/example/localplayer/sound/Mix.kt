@@ -43,6 +43,7 @@ internal class Mix(
     followedSongs: Set<String> = emptySet(),
     followedArtists: Set<String> = emptySet(),
     likedArtists: Set<String> = emptySet(),
+    private val audio: Map<String, FloatArray> = emptyMap(),
 ) {
     private data class Choice(
         val track: SoundTrack,
@@ -80,6 +81,7 @@ internal class Mix(
     private val canonicalPool: Map<String, SoundTrack>
     private val scores: Map<String, Double>
     private val hasPreferenceSignals: Boolean
+    val analyzedCount get() = audio.size
     val seeds: List<SoundTrack>
     val sections: Map<String, List<SoundTrack>>
 
@@ -230,6 +232,9 @@ internal class Mix(
         }
         relation = relationMap
 
+        val references = (canonicalPlays.asSequence().filter { it.weight > 0 }.map { it.key } +
+            feedback.asSequence().filter { it.rating == 1 }.map { canonical(it.key) })
+            .distinct().filter { it in audio && it in canonicalPool && !isSkippedRecently(it) }.take(3).toList()
         val scoreMap = mutableMapOf<String, Double>()
         for (track in pool) {
             val key = track.key
@@ -251,6 +256,9 @@ internal class Mix(
             if (skip > 0.0 && !liked) value -= (skip * 0.25).coerceAtMost(2.0)
             val sources = positiveSourceCount(track)
             if (sources > 1) value += 0.5 * (sources - 1)
+            if (!isSkippedRecently(key)) {
+                value += 3.0 * (references.maxOfOrNull { audio.similarity(it, key) } ?: 0.0)
+            }
             scoreMap[key] = value
         }
         scores = scoreMap
@@ -468,6 +476,8 @@ internal class Mix(
         if (boundaryStrength > 0.0) boundary?.let { byId[it] }?.let { extraKnown += artistForms(it.artist) }
         if (sessionStrength > 0.0) sessionKey?.let { byId[it] }?.let { extraKnown += artistForms(it.artist) }
 
+        val neighbors = if (boundary != null && boundaryStrength > 0 && boundary in audio)
+            audio.mapValues { (key, _) -> audio.similarity(boundary, key) } else emptyMap()
         val result = mutableListOf<SoundTrack>()
         for (i in 0 until count) {
             val position = i + offset
@@ -480,10 +490,13 @@ internal class Mix(
             val recentArtists = recent.takeLast(20).mapNotNull { artists[it] }.filter { it.isNotEmpty() }
             val artistCounts = recentArtists.groupingBy { it }.eachCount()
 
-            val choices = available.map { track ->
+            // Apply recency before mode quotas so a lone familiar song cannot monopolize the queue.
+            val fresh = available.filterNot { it.key in seen }
+            val eligible = fresh.ifEmpty { listOf(available.minBy { seen.getValue(it.key) }) }
+            val choices = eligible.map { track ->
                 val key = track.key
                 val dynamic = directRelation(key, boundary, boundaryStrength, sessionKey, sessionStrength)
-                val score = (scores[key] ?: 0.0) + dynamic
+                val score = (scores[key] ?: 0.0) + dynamic + 6.0 * (neighbors[key] ?: 0.0)
                 val fam = familiar(track)
                 val skipped = isSkippedRecently(key)
                 val factor = knownFactorWith(track, extraKnown)
@@ -507,8 +520,6 @@ internal class Mix(
                 val artist = artists[key].orEmpty()
                 var value = choice.score
                 if (choice.relevant) value += minOf(choice.relevance, 8.0) * 0.35
-                val reuse = seen[key]?.let { index -> 1000.0 + index * 50.0 } ?: 0.0
-                value -= reuse
                 if (lastArtist.isNotEmpty() && artist == lastArtist) value -= 150.0
                 val repeats = if (artist.isNotEmpty()) artistCounts[artist] ?: 0 else 0
                 if (repeats > 0) value -= repeats * 18.0

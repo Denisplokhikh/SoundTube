@@ -18,6 +18,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.conflate
+import com.example.localplayer.sound.MusicnnWorker
 import javax.inject.Inject
 
 /**
@@ -36,6 +39,7 @@ class MelodownApp : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject
     lateinit var youtubeDL: YoutubeDLClient
 
+    @Inject lateinit var tracks: com.example.localplayer.data.local.db.dao.TrackDao
     @Inject lateinit var music: YouTubeMusic
 
     @Inject
@@ -71,6 +75,12 @@ class MelodownApp : Application(), Configuration.Provider, ImageLoaderFactory {
         // Треки, приехавшие с ПК без длительности, досчитываем из самих файлов:
         // иначе в библиотеке вместо времени остаётся прочерк.
         appScope.launch { durationBackfill.run() }
+        appScope.launch {
+            tracks.observeDownloadedCount().distinctUntilChanged().conflate().collect {
+                kotlinx.coroutines.delay(3000)
+                MusicnnWorker.schedule(this@MelodownApp)
+            }
+        }
     }
 
     /**

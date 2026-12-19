@@ -35,7 +35,7 @@ internal fun SoundTrack.domain() = Track(
     thumbnailPath = artwork,
 )
 
-/** My Sound recommends YouTube Music only; local YouTube downloads still count. */
+/** Online recommendations use YouTube Music. */
 internal val SoundTrack.isYoutube: Boolean get() = key.startsWith(TrackIds.YOUTUBE_PREFIX)
 
 internal enum class Change { FEED, RERANK, NETWORK, EMPTY }
@@ -156,6 +156,7 @@ internal class SoundRepository @Inject constructor(
         val ratings = ratings(imported)
         val events = dao.history()
         val links = dao.cached(now)
+        val audio = dao.audioIndex()
         val items = mutableListOf<SoundTrack>()
         if (!localOnly && allowed) {
             items.addAll(imported.songs.values)
@@ -168,7 +169,7 @@ internal class SoundRepository @Inject constructor(
         db.trackDao().findDownloaded()
             .filter { it.localFilePath?.let(::File)?.isFile == true }
             .map { it.toDomain().soundTrack() }
-            .filter { it.isYoutube }
+            .filter { it.isYoutube || it.key in audio }
             .mapTo(items) { it }
         val followed = subscriptions.all()
         val followedArtists = buildSet {
@@ -178,7 +179,7 @@ internal class SoundRepository @Inject constructor(
             }
         }
         Mix(
-            items, events, ratings, links, now,
+            items, events, ratings, links, now, audio = audio,
             followedSongs = subscriptions.followedSongs(),
             followedArtists = followedArtists,
             likedArtists = imported.likes.mapTo(mutableSetOf()) { it.artist },

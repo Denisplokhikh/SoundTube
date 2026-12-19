@@ -17,7 +17,7 @@ android {
         applicationId = "com.example.localplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10800
+        versionCode = if (project.hasProperty("musicnnPreview")) 10802 else 10800
         versionName = "1.8.0"
 
         buildConfigField("boolean", "APK_UPDATES", "false")
@@ -61,7 +61,11 @@ android {
             // `gradlew assembleDebug -PsideBySide` — APK, который ставится рядом
             // с обычным приложением: свой applicationId, своя библиотека и свои
             // настройки, release-сборка на телефоне не затрагивается.
-            if (project.hasProperty("liveTest")) {
+            if (project.hasProperty("musicnnPreview")) {
+                applicationIdSuffix = ".musicnn"
+                versionNameSuffix = "-musicnn.3"
+                manifestPlaceholders["appLabel"] = "SoundTube MusiCNN"
+            } else if (project.hasProperty("liveTest")) {
                 applicationIdSuffix = ".livetest"
             } else if (project.hasProperty("innerTubePreview")) {
                 applicationIdSuffix = ".innertube"
@@ -123,6 +127,7 @@ ksp {
 }
 
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation(libs.innertubex)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

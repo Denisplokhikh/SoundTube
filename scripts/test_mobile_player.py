@@ -33,6 +33,25 @@ def exercise(page):
         document.documentElement.classList.add("has-track");
         updateNowPlaying(track);
     }""")
+    page.set_viewport_size({"width": 320, "height": 720})
+    assert page.evaluate("""() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        const buttons = ['#prev', '#play', '#next'].map(box);
+        const reduced = matchMedia('(prefers-reduced-transparency: reduce)').matches;
+        const blur = getComputedStyle(document.querySelector('#player')).backdropFilter;
+        return buttons.every(b => b.width >= 48 && b.height >= 48) &&
+               box('#expand').right <= buttons[0].left &&
+               buttons[0].right <= buttons[1].left && buttons[1].right <= buttons[2].left &&
+               buttons[2].right <= innerWidth && blur === (reduced ? 'none' : 'blur(18px)');
+    }""")
+    page.evaluate("""() => {
+        window.realCommand = android.command;
+        android.command = name => window.sentCommand = name;
+    }""")
+    page.locator("#prev").tap()
+    assert page.evaluate("window.sentCommand === 'previous' && !state.fullscreen")
+    page.evaluate("() => { android.command = window.realCommand; }")
+    page.set_viewport_size({"width": 360, "height": 720})
     # Observe the animation in the release task, before history events run.
     page.evaluate("""() => {
         window.addEventListener('pointerup', () => {
@@ -105,14 +124,25 @@ def exercise(page):
     check(True)
     page.keyboard.press("Tab")
     assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle") != "none"
-    for width, height in [(320, 568), (480, 850), (720, 360), (568, 320)]:
+    for width, height, top, bottom in [
+        (320, 568, 0, 0), (480, 850, 0, 0), (720, 360, 0, 0), (568, 320, 0, 0),
+        (320, 568, 24, 48), (360, 680, 32, 48), (393, 873, 45, 24), (720, 360, 24, 0),
+    ]:
         page.set_viewport_size({"width": width, "height": height})
-        assert page.evaluate("""() => {
+        page.evaluate("""([top, bottom]) => {
+            const style = document.documentElement.style;
+            style.setProperty('--safe-top', top + 'px');
+            style.setProperty('--safe-bottom', bottom + 'px');
+        }""", [top, bottom])
+        assert page.evaluate("""([top, bottom]) => {
             const box = s => document.querySelector(s).getBoundingClientRect();
-            return box('.fs-cover').top >= box('#fs-sound').bottom &&
-                   box('.fs-pills').bottom <= innerHeight &&
+            const cover = box('.fs-cover');
+            return box('.fs-aurora').top === 0 && box('.fs-aurora').bottom === innerHeight &&
+                   ['#fs-sound', '#fs-queue', '.fs-mobile-close'].every(s => box(s).top >= top) &&
+                   cover.top >= box('#fs-sound').bottom && Math.abs(cover.width - cover.height) < 1 &&
+                   box('.fs-pills').bottom <= innerHeight - bottom &&
                    box('#fs-like').right <= innerWidth;
-        }"""), (width, height)
+        }""", [top, bottom]), (width, height, top, bottom)
     assert not errors, errors
 
 

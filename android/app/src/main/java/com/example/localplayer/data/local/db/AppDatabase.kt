@@ -14,11 +14,12 @@ import com.example.localplayer.domain.util.SystemPlaylists
 @Database(
     entities = [
         TrackEntity::class,
-        SoundTrack::class, Listen::class, Feedback::class, Suggestion::class,
+        AudioVector::class, SoundTrack::class, Listen::class, Feedback::class, Suggestion::class,
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class,
     ],
-    version = 2,
+    version = 3,
+    autoMigrations = [androidx.room.AutoMigration(from = 2, to = 3)],
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

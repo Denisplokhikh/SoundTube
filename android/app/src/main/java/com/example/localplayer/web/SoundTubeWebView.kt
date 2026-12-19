@@ -29,6 +29,18 @@ internal class SoundTubeWebView(
 ) : WebView(context) {
     private var port: WebMessagePort? = null
 
+    private var safeAreaScript = ""
+
+    fun setSafeArea(top: Int, bottom: Int) {
+        val script = """
+            document.documentElement.style.setProperty('--safe-top', ($top / devicePixelRatio) + 'px');
+            document.documentElement.style.setProperty('--safe-bottom', ($bottom / devicePixelRatio) + 'px');
+        """.trimIndent()
+        if (script == safeAreaScript) return
+        safeAreaScript = script
+        if (port != null) evaluateJavascript(script, null)
+    }
+
     init {
         // Debugging is process-wide, including the YouTube sign-in browser.
         setWebContentsDebuggingEnabled(false)
@@ -83,7 +95,10 @@ internal class SoundTubeWebView(
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                if (port == null && url.substringBefore('#') == HOME) connect()
+                if (port == null && url.substringBefore('#') == HOME) {
+                    view.evaluateJavascript(safeAreaScript, null)
+                    connect()
+                }
             }
         }
         loadUrl(HOME)

@@ -394,7 +394,11 @@ internal class AndroidWebApi @Inject constructor(
     private suspend fun similar(id: String, refresh: Boolean): JSONObject = withContext(Dispatchers.IO) {
         val original = track(id)
         val candidates = online.similar(original, refresh)
-        val local = tracks.findDownloaded().filter { it.id != id && it.artist.equals(original.artist, true) }
+        val audio = sound.dao.audioIndex()
+        val downloaded = tracks.findDownloaded().filter { it.id != id }
+        val nearest = downloaded.filter { it.id in audio && id in audio }
+            .sortedByDescending { audio.similarity(id, it.id) }.take(10)
+        val local = (nearest + downloaded.filter { it.artist.equals(original.artist, true) }).distinctBy { it.id }
         val items = local.map { row ->
             JSONObject().put("title", row.title).put("artist", row.artist)
                 .put("in_library", true).put("path", row.id).put("track", libraryEntry(row))
@@ -426,7 +430,7 @@ internal class AndroidWebApi @Inject constructor(
         }
         val sections = JSONObject()
         for ((key, list) in mix.sections) sections.put(key, JSONArray(list.map(::soundRow)))
-        JSONObject().put("sections", sections).put("ratings", votes)
+        JSONObject().put("sections", sections).put("ratings", votes).put("analyzed", mix.analyzedCount)
             .put("allowed", sound.allowed).put("preferences", preferences())
     }
 

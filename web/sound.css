@@ -277,7 +277,7 @@ html.mobile #view-sound { padding: 8px 14px; }
 }
 html.android-app.mobile .fs-mobile-close {
   left: 12px;
-  top: calc(env(safe-area-inset-top) + 16px);
+  top: calc(var(--safe-top) + 16px);
   transform: none;
 }
 #fs-sound {
@@ -319,7 +319,7 @@ html.android-app.mobile .fs-mobile-close {
 #fs-sound:active { transform: scale(.96); }
 #fs-queue {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 16px);
+  top: calc(var(--safe-top) + 16px);
   right: 12px;
   z-index: 5;
   display: grid;
@@ -335,7 +335,7 @@ html.android-app.mobile .fs-mobile-close {
 #fs-queue svg { width: 24px; height: 24px; stroke-width: 2.4; }
 #queue-sheet {
   margin: auto auto 0;
-  padding: 0 12px env(safe-area-inset-bottom);
+  padding: 0 12px var(--safe-bottom);
   width: 100%;
   max-width: 560px;
   height: 50vh;
@@ -409,7 +409,7 @@ html.android-app #sound-dialog {
   width: 100%;
   max-width: 560px;
   border: none;
-  padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+  padding: 10px 16px calc(16px + var(--safe-bottom));
 }
 html.android-app .menu-sheet {
   max-width: 560px;

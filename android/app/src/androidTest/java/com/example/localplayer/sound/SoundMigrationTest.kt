@@ -36,7 +36,7 @@ class SoundMigrationTest {
                 .build()
             try {
                     val db = database.openHelper.writableDatabase
-                    assertEquals(2, db.version)
+                    assertEquals(3, db.version)
                     db.query("SELECT title FROM tracks JOIN playlist_tracks ON id=trackId WHERE playlistId='p'").use {
                         it.moveToFirst()
                         assertEquals("Track", it.getString(0))

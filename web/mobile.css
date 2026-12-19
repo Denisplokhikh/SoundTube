@@ -31,7 +31,12 @@ html.mobile .titlebar {
   display: none;
 }
 
+html.android-app:not(.mobile) body {
+  padding-block: var(--safe-top) var(--safe-bottom);
+}
+
 html.mobile .shell {
+  margin-top: var(--safe-top);
   display: block;
   flex: 1;
   min-height: 0;
@@ -47,14 +52,13 @@ html.mobile .main {
   overflow-y: auto;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  padding-top: env(safe-area-inset-top);
   padding-bottom: calc(
-    var(--mini-player-height) + var(--mnav-height) + env(safe-area-inset-bottom) + 18px
+    var(--mini-player-height) + var(--mnav-height) + var(--safe-bottom) + 18px
   );
 }
 
 html.mobile:not(.has-track) .main {
-  padding-bottom: calc(var(--mnav-height) + env(safe-area-inset-bottom) + 18px);
+  padding-bottom: calc(var(--mnav-height) + var(--safe-bottom) + 18px);
 }
 
 html.mobile .topbar {
@@ -129,8 +133,8 @@ html.mobile .mnav {
   z-index: 65;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  height: calc(var(--mnav-height) + env(safe-area-inset-bottom));
-  padding: 4px 4px env(safe-area-inset-bottom);
+  height: calc(var(--mnav-height) + var(--safe-bottom));
+  padding: 4px 4px var(--safe-bottom);
   background: color-mix(in srgb, var(--bg-deep) 96%, transparent);
   border-top: 1px solid var(--line);
   backdrop-filter: blur(14px);
@@ -179,17 +183,24 @@ html.mobile .player {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--mnav-height) + env(safe-area-inset-bottom));
+  bottom: calc(var(--mnav-height) + var(--safe-bottom));
   z-index: 66;
   height: var(--mini-player-height);
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
   padding: 7px 10px;
   border-top: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg-deep) 96%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   overflow: hidden;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media not (prefers-reduced-transparency: reduce) {
+    html.mobile:not(.player-moving) .player {
+      background: color-mix(in srgb, var(--bg-deep) 70%, transparent);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+  }
 }
 
 html.mobile:not(.has-track) .player {
@@ -239,7 +250,6 @@ html.mobile .player-buttons {
 }
 
 html.mobile #shuffle,
-html.mobile #prev,
 html.mobile #repeat,
 html.mobile .timeline,
 html.mobile .player-right {
@@ -251,9 +261,8 @@ html.mobile .play-btn {
   height: 44px;
 }
 
-html.mobile #next {
-  width: 42px;
-  height: 42px;
+html.mobile .player :is(#prev, #next, .now-artist) {
+  color: color-mix(in srgb, var(--text) 70%, var(--dim));
 }
 
 /* ---------- полноэкранный плеер ---------- */
@@ -263,7 +272,7 @@ html.mobile #next {
 }
 
 html.mobile .fullscreen {
-  padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 18px);
+  padding: calc(var(--safe-top) + 14px) 16px calc(var(--safe-bottom) + 18px);
   transform: translateY(100%);
   pointer-events: none;
   transition:
@@ -324,7 +333,7 @@ html.android-app .fs-blob[data-tone="4"] {
 
 html.mobile .fs-mobile-close {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 8px);
+  top: calc(var(--safe-top) + 8px);
   left: 50%;
   z-index: 5;
   display: grid;
@@ -390,7 +399,10 @@ html.mobile .fs-play-btn svg {
    Селектор с .fullscreen перебивает desktop-медиазапросы, которые
    при has-lyrics меняют размер обложки. */
 html.mobile .fullscreen .fs-cover {
-  width: min(100%, 36vh, 340px);
+  width: auto;
+  max-width: 100%;
+  max-height: 340px;
+  flex: 0 1 min(36vh, 340px, calc(100vw - 32px));
   transition:
     opacity 0.32s ease,
     transform 0.7s cubic-bezier(0.22, 0.75, 0.24, 1),
@@ -407,6 +419,7 @@ html.mobile .fs-volume {
    коробку обложки — геометрию считает updateCoverBox в mobile.js. */
 html.mobile .fs-stage {
   position: relative;
+  max-height: 100%;
 }
 
 html.mobile .fs-stage > .fs-lyrics {
@@ -787,7 +800,7 @@ html.mobile .dialog-card {
   width: 100%;
   max-width: none;
   border-radius: 18px 18px 0 0;
-  padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+  padding: 18px 16px calc(16px + var(--safe-bottom));
   transform: translateY(100%);
 }
 
@@ -799,14 +812,14 @@ html.mobile .toast {
   left: 12px;
   right: 12px;
   bottom: calc(
-    var(--mini-player-height) + var(--mnav-height) + env(safe-area-inset-bottom) + 12px
+    var(--mini-player-height) + var(--mnav-height) + var(--safe-bottom) + 12px
   );
   max-width: none;
   z-index: 92;
 }
 
 html.mobile:not(.has-track) .toast {
-  bottom: calc(var(--mnav-height) + env(safe-area-inset-bottom) + 12px);
+  bottom: calc(var(--mnav-height) + var(--safe-bottom) + 12px);
 }
 
 .offline-banner {
@@ -815,7 +828,7 @@ html.mobile:not(.has-track) .toast {
 
 html.mobile .offline-banner {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 8px);
+  top: calc(var(--safe-top) + 8px);
   left: 12px;
   right: 12px;
   z-index: 95;
@@ -879,7 +892,7 @@ html.mobile .track-row.current:hover {
   }
 
   html.mobile .fullscreen {
-    padding-top: calc(env(safe-area-inset-top) + 8px);
+    padding-top: calc(var(--safe-top) + 8px);
   }
 
   html.mobile .fs-play-btn {
@@ -1009,7 +1022,7 @@ html.mobile :where(button, [role="button"], .track-row) {
 }
 html.mobile .cover img { -webkit-user-drag: none; }
 html.mobile :is(#player, #expand) { touch-action: pan-x; }
-html.mobile :is(#play, #next, .fs-controls .icon-btn, .fs-pills .icon-btn, #fs-mobile-close, .mnav-item) {
+html.mobile :is(#prev, #play, #next, .fs-controls .icon-btn, .fs-pills .icon-btn, #fs-mobile-close, .mnav-item) {
   min-width: 48px;
   min-height: 48px;
 }
@@ -1044,8 +1057,6 @@ html.mobile.player-moving :is(.player, .fullscreen) {
 }
 html.mobile.player-moving .player {
   transition: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 html.mobile.player-moving .fs-aurora { transition: none; }
 /* Capture a reversing gesture even while the closing dialog is inert. */
@@ -1086,7 +1097,7 @@ html.mobile .fs-pill { min-height: 48px; }
   html.mobile .fs-details, html.mobile .fs-stage { gap: 8px; }
   html.mobile .fs-meta h2 { font-size: 18px; -webkit-line-clamp: 1; }
   html.mobile .fs-controls { margin-top: 0; }
-  html.mobile .fullscreen .fs-cover { width: min(32vh, 100%); }
+  html.mobile .fullscreen .fs-cover { flex-basis: min(32vh, calc(100vw - 32px)); }
   html.mobile .fs-album { display: none; }
 }
 @media (orientation: landscape) and (max-height: 500px) {

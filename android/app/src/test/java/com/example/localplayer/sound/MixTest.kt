@@ -16,6 +16,16 @@ class MixTest {
         ratings: List<Feedback> = emptyList(),
     ) = Mix(tracks, plays, ratings, emptyList(), now, Random(5))
 
+    @Test fun audioNeighborsInfluenceRadioButNeverOverrideDislikes() {
+        val audio = mapOf("1" to floatArrayOf(1f, 0f), "2" to floatArrayOf(0f, 1f),
+            "3" to floatArrayOf(1f, 0f), "4" to floatArrayOf(1f, 0f))
+        val mix = Mix((1..4).map { song(it) }, emptyList(), listOf(Feedback("4", -1, now)),
+            emptyList(), now, Random(5), audio = audio)
+        assertEquals("3", mix.next(1, MixMode.FAMILIAR, listOf("1"), "1").single().key)
+        assertEquals(0.0, audio.similarity("1", "missing"), 0.0)
+        assertEquals(0.0, audio.similarity("1", "2"), 0.0)
+    }
+
     @Test fun importedLikesSeedFirstPlayWithoutOverwritingLocalFeedback() {
         val tracks = listOf(song(1, true), song(2, true), song(3, true))
         val library = YouTubeSnapshot(mapOf("LM" to YouTubeList("", tracks.take(2))))
@@ -85,6 +95,25 @@ class MixTest {
             if (index > 0) assertNotEquals(queue[index - 1].artist, queue[index].artist)
         }
         assertEquals(queue.size, queue.distinct().size)
+    }
+
+    @Test fun guestRadioDoesNotRecycleItsOnlyFamiliarSong() {
+        val songs = (1..23).map { song(it, online = true) }
+        val guest = mix(songs, listOf(Listen("1", now, 175000, 3)))
+        for (mode in MixMode.entries) {
+            val queue = guest.next(20, mode, listOf("1"), "1", offset = 1)
+            assertEquals(20, queue.size)
+            assertEquals(21, (listOf("1") + queue.map { it.key }).distinct().size)
+        }
+    }
+
+    @Test fun exhaustedGuestPoolRotatesAllPlayableTracks() {
+        val songs = (1..6).map { song(it, online = true) }
+        val guest = mix(songs, listOf(Listen("1", now, 175000, 3)))
+        val queue = guest.next(20, MixMode.BALANCED, listOf("1"), "1", offset = 1)
+        for (window in (listOf("1") + queue.map { it.key }).windowed(6)) {
+            assertEquals(6, window.distinct().size)
+        }
     }
 
     @Test fun smallLibraryNeverLoopsOneOrHiddenTrack() {
