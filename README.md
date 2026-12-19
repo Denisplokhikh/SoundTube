@@ -24,10 +24,6 @@
 
 </div>
 
-<p align="center">
-  <img src="docs/screenshots/desktop-my-sound.jpg" alt="SoundTube desktop: My Sound page with Recently played tracks" width="100%" />
-</p>
-
 ---
 
 ## About SoundTube
@@ -85,8 +81,17 @@ The Android app brings the same interface to your phone with background playback
 
 <table align="center">
   <tr>
-    <td colspan="3" align="center"><img src="docs/screenshots/desktop-my-sound.jpg" width="760" alt="SoundTube desktop: My Sound page with Recently played tracks" /><br /><sub><b>Desktop</b> — My Sound, recently played and personal mixes</sub></td>
+    <td colspan="2" align="center"><img src="docs/screenshots/desktop-my-sound.jpg" width="760" alt="SoundTube desktop: My Sound page with Recently played tracks" /><br /><sub><b>Desktop · My Sound</b> — personal mix, modes and recently played</sub></td>
   </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/desktop-player.jpg" width="374" alt="SoundTube desktop: fullscreen player with synced lyrics" /><br /><sub><b>Desktop · Player</b> — living artwork and synced lyrics</sub></td>
+    <td align="center"><img src="docs/screenshots/desktop-library.png" width="374" alt="SoundTube desktop: Library with artists and liked songs" /><br /><sub><b>Desktop · Library</b> — artists, liked songs and library</sub></td>
+  </tr>
+</table>
+
+<br>
+
+<table align="center">
   <tr>
     <td align="center"><img src="docs/screenshots/android/my-sound.png" width="230" alt="SoundTube Android: My Sound home screen with Recently played and Made for you" /><br /><sub><b>Android · My Sound</b> — personal mix, modes and fresh picks</sub></td>
     <td align="center"><img src="docs/screenshots/android/player.png" width="230" alt="SoundTube Android: fullscreen player with Nothing Else Matters by Metallica" /><br /><sub><b>Android · Player</b> — artwork, ratings and playback controls</sub></td>
