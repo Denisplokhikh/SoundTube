@@ -56,7 +56,7 @@ The Android app brings the same interface to your phone with background playback
 <h3>Android</h3>
 <p><sub>Android 8.0+ · ARM64 · updates itself from inside the app</sub></p>
 <p>
-  <a href="https://github.com/Denisplokhikh/SoundTube/releases/download/android-latest/SoundTube-android.apk"><img alt="Download the SoundTube Android APK (ARM64)" src="docs/badges/download-android.svg" height="56"></a>
+  <a href="https://github.com/Denisplokhikh/SoundTube/releases/download/android-v1.7.1/SoundTube-1.7.1-android.apk"><img alt="Download the SoundTube Android APK (ARM64)" src="docs/badges/download-android.svg" height="56"></a>
 </p>
 
 <h3>Windows</h3>

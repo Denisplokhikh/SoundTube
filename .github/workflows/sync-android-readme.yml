@@ -1,0 +1,74 @@
+name: Sync Android download button
+
+# После публикации Android-релиза (в том числе из черновика) обновляем
+# ссылку на APK в кнопке скачивания в README на main-desktop.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Android release tag (android-vX.Y.Z)'
+        required: true
+
+jobs:
+  sync:
+    if: startsWith(github.event.release.tag_name || inputs.tag || '', 'android-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Update README Android link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import subprocess
+          import time
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["TAG"]
+
+          release = json.loads(subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/releases/tags/{tag}"], text=True))
+          if release.get("draft") or release.get("prerelease"):
+              raise SystemExit(f"{tag} is not a published stable release")
+          assets = [a["name"] for a in release["assets"]]
+          apk = [n for n in assets if n.endswith("-android.apk") and "x86_64" not in n]
+          if len(apk) != 1:
+              raise SystemExit(f"Expected one ARM64 APK in {tag}, got: {assets}")
+          url = f"https://github.com/{repo}/releases/download/{tag}/{apk[0]}"
+          pattern = re.compile(
+              r'https://github\.com/[^/\s"]+/[^/\s"]+/releases/download/android-v[^/\s"]+/SoundTube-[^/\s"]+-android\.apk')
+
+          for attempt in range(3):
+              meta = json.loads(subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/contents/README.md?ref=main-desktop"], text=True))
+              text = base64.b64decode(meta["content"]).decode("utf-8")
+              if not pattern.search(text):
+                  raise SystemExit("Android download link not found in README.md")
+              updated = pattern.sub(url, text)
+              if updated == text:
+                  print(f"README already points to {url}")
+                  break
+              payload = json.dumps({
+                  "message": f"docs: point Android download button to {tag}",
+                  "content": base64.b64encode(updated.encode("utf-8")).decode("ascii"),
+                  "sha": meta["sha"],
+                  "branch": "main-desktop"
+              }).encode("utf-8")
+              proc = subprocess.run(
+                  ["gh", "api", "--method", "PUT", f"repos/{repo}/contents/README.md", "--input", "-"],
+                  input=payload, capture_output=True)
+              if proc.returncode == 0:
+                  print(f"README updated to {url}")
+                  break
+              if attempt == 2:
+                  raise SystemExit(proc.stderr.decode("utf-8", "replace"))
+              time.sleep(2)
+          PY
