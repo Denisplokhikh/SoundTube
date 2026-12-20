@@ -1,5 +1,0 @@
-MSD MusiCNN v1, Pablo Alonso, Music Technology Group, Universitat Pompeu Fabra (2020).
-Unmodified ONNX weights https://essentia.upf.edu/models/autotagging/msd/msd-musicnn-1.onnx
-CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/
-No endorsement implied. The model is provided without warranties.
-ONNX Runtime, Microsoft Corporation, MIT license https://github.com/microsoft/onnxruntime/blob/v1.22.0/LICENSE

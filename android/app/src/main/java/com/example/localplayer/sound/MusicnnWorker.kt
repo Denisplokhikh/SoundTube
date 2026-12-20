@@ -1,8 +1,5 @@
 package com.example.localplayer.sound
 
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.net.Uri
 import androidx.media3.datasource.DataSource
@@ -25,9 +22,9 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import kotlin.math.sqrt
 
+// Keep the class and job names compatible with persisted WorkManager requests.
 @HiltWorker
 internal class MusicnnWorker @AssistedInject constructor(
     @Assisted context: Context,
@@ -45,6 +42,7 @@ internal class MusicnnWorker @AssistedInject constructor(
     private suspend fun runAnalysis(): Result = coroutineScope {
         val dao = db.soundDao()
         try {
+            dao.clearLegacyVectors()
             val previews = if (LIKES in tags) pendingPreviews() else emptyList()
             val pending = if (LIKES in tags) emptyList() else {
                 dao.pruneVectors()
@@ -53,52 +51,51 @@ internal class MusicnnWorker @AssistedInject constructor(
             if (pending.isEmpty() && previews.isEmpty()) return@coroutineScope Result.success()
             if (engine.ensureInitialized().isFailure) return@coroutineScope Result.retry()
             var count = 0
-            Musicnn(applicationContext).use { model ->
-                for (track in pending) {
-                    ensureActive()
-                    val file = File(track.localFilePath ?: continue)
-                    if (!file.isFile) continue
-                    val data = try {
-                        model.analyze(file, track.durationMs)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        AppLog.w("MusiCNN skipped an unreadable track", e)
-                        continue
-                    }
-                    dao.store(AudioVector(track.id, track.fileHash ?: track.updatedAt.toString(), data))
-                    count++
+            val analyzer = AcousticAnalyzer(applicationContext)
+            for (track in pending) {
+                ensureActive()
+                val file = File(track.localFilePath ?: continue)
+                if (!file.isFile) continue
+                val data = try {
+                    analyzer.analyze(file, track.durationMs)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.w("Audio index skipped an unreadable track", e)
+                    continue
                 }
-                for (track in previews) {
-                    ensureActive()
-                    if (!sound.allowed) break
-                    val file = File.createTempFile("musicnn-", ".audio", applicationContext.cacheDir)
-                    val data = try {
-                        preview(track, file)
-                        model.analyze(file, 9000, preview = true)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        AppLog.w("MusiCNN preview unavailable: ${e.javaClass.simpleName}")
-                        continue
-                    } finally {
-                        file.delete()
-                    }
-                    ensureActive()
-                    dao.storePreview(AudioVector(track.key, "preview", data))
-                    count++
+                dao.store(AudioVector(track.id, AUDIO_REVISION + (track.fileHash ?: track.updatedAt.toString()), data))
+                count++
+            }
+            for (track in previews) {
+                ensureActive()
+                if (!sound.allowed) break
+                val file = File.createTempFile("acoustic-", ".audio", applicationContext.cacheDir)
+                val data = try {
+                    preview(track, file)
+                    analyzer.analyze(file, 9000, preview = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.w("Audio index preview unavailable: ${e.javaClass.simpleName}")
+                    continue
+                } finally {
+                    file.delete()
                 }
+                ensureActive()
+                dao.storePreview(AudioVector(track.key, PREVIEW_REVISION, data))
+                count++
             }
             if (count > 0) sound.changes.emit(Change.RERANK)
-            AppLog.i("MusiCNN indexed $count of ${pending.size + previews.size} tracks")
+            AppLog.i("Indexed $count of ${pending.size + previews.size} tracks")
             Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: LinkageError) {
-            AppLog.e("MusiCNN is unavailable", e)
+            AppLog.e("Audio index is unavailable", e)
             Result.failure()
         } catch (e: Exception) {
-            AppLog.e("MusiCNN analysis failed", e)
+            AppLog.e("Audio index analysis failed", e)
             if (runAttemptCount < 2) Result.retry() else Result.failure()
         }
     }
@@ -199,31 +196,15 @@ internal suspend fun writePreview(source: DataSource, uri: Uri, file: File) {
     }
 }
 
-internal class Musicnn(private val context: Context) : AutoCloseable {
-    private val env = OrtEnvironment.getEnvironment()
-    private val session = OrtSession.SessionOptions().use { options ->
-        options.setIntraOpNumThreads(1)
-        options.setInterOpNumThreads(1)
-        val weights = context.assets.open("msd-musicnn-1.onnx").use { it.readBytes() }
-        env.createSession(weights, options)
-    }
-
-    override fun close() = session.close()
-
+internal class AcousticAnalyzer(private val context: Context) {
     suspend fun analyze(file: File, durationMs: Long, preview: Boolean = false): ByteArray {
-        val sum = FloatArray(200)
+        val sum = FloatArray(AcousticFeatures.SIZE)
         val span = (durationMs - 3000).coerceAtLeast(0)
         for (offset in listOf(span / 5, span / 2, span * 4 / 5).distinct()) {
             currentCoroutineContext().ensureActive()
             val pcm = decode(file, offset, preview)
-            if (pcm.size < 16000 || pcm.all { it.toInt() == 0 }) continue
-            val features = FloatBuffer.wrap(MusicnnFeatures.patch(pcm))
-            OnnxTensor.createTensor(env, features, longArrayOf(1, 187, 96)).use { input ->
-                session.run(mapOf("melspectrogram" to input), setOf("embeddings")).use { result ->
-                    val vector = (result[0] as OnnxTensor).floatBuffer
-                    for (i in sum.indices) sum[i] += vector.get()
-                }
-            }
+            val vector = AcousticFeatures.extract(pcm) ?: continue
+            for (i in sum.indices) sum[i] += vector[i]
         }
         val norm = sqrt(sum.sumOf { it.toDouble() * it }).toFloat()
         require(norm.isFinite() && norm > 0)

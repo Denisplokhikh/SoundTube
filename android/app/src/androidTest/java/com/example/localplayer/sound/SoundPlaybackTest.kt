@@ -118,7 +118,7 @@ class SoundPlaybackTest {
             assertEquals(9, expected.distinct().size)
             // Simulate analysis finishing between opening the list and starting playback.
             for (t in listOf(seed, tracks.last())) {
-                sound.dao.store(AudioVector(t.id, "preview", ByteBuffer.allocate(4).putFloat(1f).array()))
+                sound.dao.store(AudioVector(t.id, PREVIEW_REVISION, ByteBuffer.allocate(4).putFloat(1f).array()))
             }
             assertEquals(expected, sound.similar(seed.soundTrack()).map { it.key })
             withContext(Dispatchers.Main) {

@@ -34,16 +34,23 @@ data class Feedback(@PrimaryKey val key: String, val rating: Int, val time: Long
 @Entity(tableName = "sound_cache", primaryKeys = ["seed", "candidate"])
 data class Suggestion(val seed: String, val candidate: String, val expires: Long)
 
+internal const val AUDIO_REVISION = "mfcc1:"
+internal const val PREVIEW_REVISION = AUDIO_REVISION + "preview"
+
+// Reuse the existing cache table so upgrading does not touch library or feedback data.
 @Entity(tableName = "musicnn")
 class AudioVector(@PrimaryKey val id: String, val revision: String, val data: ByteArray)
 
 @Dao
 interface SoundDao {
+    @Query("DELETE FROM musicnn WHERE substr(revision, 1, length('$AUDIO_REVISION')) != '$AUDIO_REVISION'")
+    suspend fun clearLegacyVectors()
+
     @Upsert suspend fun store(vector: AudioVector)
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun storePreview(vector: AudioVector)
 
-    @Query("DELETE FROM musicnn WHERE revision = 'preview' AND id IN (:ids)")
+    @Query("DELETE FROM musicnn WHERE revision = '$PREVIEW_REVISION' AND id IN (:ids)")
     suspend fun deletePreviews(ids: List<String>)
 
     @Transaction
@@ -51,22 +58,22 @@ interface SoundDao {
         previews().filterNot { it in keep }.chunked(500).forEach { deletePreviews(it) }
     }
 
-    @Query("SELECT id FROM musicnn WHERE revision = 'preview'")
+    @Query("SELECT id FROM musicnn WHERE revision = '$PREVIEW_REVISION'")
     suspend fun previews(): List<String>
 
     @Query("""SELECT t.* FROM tracks t LEFT JOIN musicnn m ON t.id = m.id
         WHERE t.isDeleted = 0 AND t.localFilePath IS NOT NULL
-        AND (m.id IS NULL OR m.revision != COALESCE(t.fileHash, CAST(t.updatedAt AS TEXT)))
+        AND (m.id IS NULL OR m.revision != '$AUDIO_REVISION' || COALESCE(t.fileHash, CAST(t.updatedAt AS TEXT)))
         ORDER BY t.updatedAt DESC""")
     suspend fun pendingAnalysis(): List<com.example.localplayer.data.local.db.entity.TrackEntity>
 
     @Query("""SELECT m.* FROM musicnn m JOIN tracks t ON t.id = m.id
         WHERE t.isDeleted = 0 AND t.localFilePath IS NOT NULL
-        AND m.revision = COALESCE(t.fileHash, CAST(t.updatedAt AS TEXT))
-        UNION ALL SELECT * FROM musicnn WHERE revision = 'preview'""")
+        AND m.revision = '$AUDIO_REVISION' || COALESCE(t.fileHash, CAST(t.updatedAt AS TEXT))
+        UNION ALL SELECT * FROM musicnn WHERE revision = '$PREVIEW_REVISION'""")
     suspend fun vectors(): List<AudioVector>
 
-    @Query("DELETE FROM musicnn WHERE revision != 'preview' AND id NOT IN (SELECT id FROM tracks WHERE isDeleted = 0 AND localFilePath IS NOT NULL)")
+    @Query("DELETE FROM musicnn WHERE revision != '$PREVIEW_REVISION' AND id NOT IN (SELECT id FROM tracks WHERE isDeleted = 0 AND localFilePath IS NOT NULL)")
     suspend fun pruneVectors()
 
     @Upsert suspend fun save(items: List<SoundTrack>)
