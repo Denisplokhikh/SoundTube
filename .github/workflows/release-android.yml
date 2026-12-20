@@ -76,7 +76,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # true — собрать APK в черновик (релиз не публикуется).
-          RELEASE_DRAFT: ${{ vars.ANDROID_RELEASE_DRAFT }}
+          RELEASE_DRAFT: "true"
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$APK_NAME" --clobber
