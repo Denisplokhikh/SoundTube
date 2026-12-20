@@ -86,6 +86,9 @@ interface SoundDao {
     suspend fun find(id: String): SoundTrack?
     @Query("SELECT * FROM sound_tracks WHERE mediaId LIKE 'online:%'")
     suspend fun online(): List<SoundTrack>
+    @Query("""SELECT s.* FROM sound_tracks s JOIN playlist_tracks pt ON pt.trackId = s.`key`
+        WHERE pt.playlistId = :playlistId AND pt.isDeleted = 0 AND s.mediaId LIKE 'online:%'""")
+    suspend fun playlistTracks(playlistId: String): List<SoundTrack>
     @Query("DELETE FROM sound_events")
     suspend fun clearHistory()
     @Query("DELETE FROM sound_feedback")
@@ -94,6 +97,7 @@ interface SoundDao {
     suspend fun expire(now: Long)
     @Query("""DELETE FROM sound_tracks WHERE `key` NOT IN (SELECT `key` FROM sound_events)
         AND `key` NOT IN (SELECT `key` FROM sound_feedback WHERE rating != 0)
+        AND `key` NOT IN (SELECT trackId FROM playlist_tracks WHERE isDeleted = 0)
         AND `key` NOT IN (SELECT candidate FROM sound_cache)""")
     suspend fun prune()
 }

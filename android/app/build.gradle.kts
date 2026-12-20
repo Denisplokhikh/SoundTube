@@ -17,8 +17,8 @@ android {
         applicationId = "com.example.localplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = if (project.hasProperty("musicnnPreview")) 10904 else 10900
-        versionName = "1.9.0"
+        versionCode = if (project.hasProperty("musicnnPreview")) 20004 else 20000
+        versionName = "2.0.0"
 
         buildConfigField("boolean", "APK_UPDATES", "false")
         buildConfigField("String", "APK_ABI", "\"$targetAbi\"")

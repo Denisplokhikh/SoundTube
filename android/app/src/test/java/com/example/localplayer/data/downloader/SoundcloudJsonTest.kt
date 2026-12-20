@@ -10,6 +10,12 @@ class SoundcloudJsonTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun `uses artist avatar when artwork is missing`() {
+        val body = """[{"id":1,"title":"Demo","user":{"avatar_url":"https://i1.sndcdn.com/avatar.jpg"}}]"""
+        assertEquals("https://i1.sndcdn.com/avatar.jpg", SoundcloudJson.parse(json, body).single().thumbnail)
+    }
+
+    @Test
     fun `parses title artist duration and artwork from api batch`() {
         val body = """
             [

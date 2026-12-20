@@ -109,6 +109,7 @@
     <string name="lyrics_not_found_message">Для этого трека текста пока нет — попробуйте позже.</string>
     <string name="lyrics_error_title">Не удалось загрузить текст</string>
     <string name="lyrics_error_message">Проверьте подключение к интернету и попробуйте ещё раз.</string>
+    <string name="player_runtime_error">Сбой плеера. Нажмите «Воспроизвести», чтобы продолжить.</string>
     <string name="player_device_this">Это устройство</string>
     <string name="player_added_to_playlist">Добавлено в плейлист</string>
     <string name="player_share">Поделиться</string>

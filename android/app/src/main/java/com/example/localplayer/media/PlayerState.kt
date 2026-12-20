@@ -9,6 +9,8 @@ data class QueueItem(
     val artist: String,
     val durationMs: Long,
     val artworkUri: String?,
+    val sourceUrl: String? = null,
+    val soundKey: String? = null,
 )
 
 /**

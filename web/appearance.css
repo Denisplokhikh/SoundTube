@@ -1,0 +1,83 @@
+.android-app #appearance { min-width: 0; }
+#appearance .color-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.color-pair button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.color-pair button[aria-pressed=true] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.color-pair i, #color-presets button {
+  border: 1px solid color-mix(in srgb, var(--text) 32%, transparent);
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+}
+#color-field {
+  position: relative;
+  height: clamp(125px, 22vh, 190px);
+  border-radius: 12px;
+  touch-action: none;
+  cursor: crosshair;
+  background: linear-gradient(transparent, black), linear-gradient(to right, white, hsl(var(--hue) 100% 50%));
+  box-shadow: inset 0 0 0 1px #8886;
+}
+#color-field i, #color-hue::-webkit-slider-thumb {
+  border: 3px solid white;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 1px #0006, 0 2px 6px #0006;
+  background: transparent;
+  opacity: 1;
+}
+#color-field i { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+#appearance #color-hue {
+  width: 100%;
+  height: 16px;
+  margin: 18px 0;
+  display: block;
+  border-radius: 12px;
+  background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+}
+#color-presets {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+  row-gap: 10px;
+}
+#color-presets button { width: 28px; height: 28px; padding: 0; }
+#color-presets button[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 2px; }
+.color-footer, .color-footer label { display: flex; align-items: center; gap: 8px; }
+.color-footer {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--dim);
+}
+#color-hex {
+  width: 7em;
+  font: 14px monospace;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  padding: 8px;
+}
+#color-hex[aria-invalid=true] { border-color: var(--bad); }

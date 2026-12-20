@@ -124,7 +124,12 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    AppLog.w("Playback error: ${error.errorCodeName}")
+                    // Log the failing component without exception text that may contain stream URLs.
+                    val cause = error.cause ?: error
+                    val frame = cause.stackTrace.firstOrNull { it.className.startsWith("com.example.localplayer.") }
+                        ?: cause.stackTrace.firstOrNull()
+                    AppLog.w("Playback error: ${error.errorCodeName}, ${cause.javaClass.simpleName} at $frame, " +
+                        "queue=${player.mediaItemCount}, crossfadeMs=${if (queueCrossfade) effects.transitionMs else 0L}")
                 }
             },
         )

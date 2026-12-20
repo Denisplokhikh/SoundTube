@@ -116,13 +116,18 @@ class YouTubeMusic @Inject constructor() {
         }
     }
 
-    private suspend fun libraryItems(first: List<YTItem>, next: PageContinuation?, receive: suspend (List<YTItem>) -> Unit) {
+    private suspend fun libraryItems(
+        first: List<YTItem>,
+        next: PageContinuation?,
+        setLogin: Boolean = true,
+        receive: suspend (List<YTItem>) -> Unit,
+    ) {
         receive(first)
         val seen = mutableSetOf<PageContinuation>()
         var cursor = next
         while (cursor != null) {
             check(seen.add(cursor))
-            val page = api.moreItems(cursor, setLogin = true)
+            val page = api.moreItems(cursor, setLogin = setLogin)
             receive(page.items)
             cursor = page.continuation
         }
@@ -168,6 +173,44 @@ class YouTubeMusic @Inject constructor() {
         val songs = page.sections.flatMap { it.items }.filterIsInstance<SongItem>()
             .distinctBy { it.id }.distinctBy { it.title.trim().lowercase() }.map { it.meta(page.artist) }
         return page to songs
+    }
+
+    suspend fun catalog(id: String): List<YTItem> {
+        val artist = api.artistPage(id) ?: throw IOException("Artist unavailable")
+        return artistItems(artist) { it is AlbumItem || it is PlaylistItem }
+    }
+
+    suspend fun popularSongs(id: String): List<TrackMeta> {
+        val artist = api.artistPage(id) ?: throw IOException("Artist unavailable")
+        return artistItems(artist) { it is SongItem }.filterIsInstance<SongItem>()
+            .distinctBy { it.title.trim().lowercase() }.map { it.meta(artist.artist) }
+    }
+
+    private suspend fun artistItems(artist: ArtistPage, include: (YTItem) -> Boolean): List<YTItem> {
+        val items = mutableListOf<YTItem>()
+        suspend fun collect(section: Section) {
+            libraryItems(section.items, section.continuation, setLogin = signedIn) { items.addAll(it) }
+        }
+        for (section in artist.sections) {
+            if (section.items.none(include)) continue
+            collect(section)
+            val more = section.more ?: continue
+            var page = api.browsePage(more.id, more.params, setLogin = signedIn)
+            val seen = mutableSetOf<PageContinuation>()
+            while (true) {
+                for (shelf in page.sections) collect(shelf)
+                val cursor = page.continuation ?: break
+                if (!seen.add(cursor)) break
+                page = api.moreSections(cursor, setLogin = signedIn)
+            }
+        }
+        return items.distinctBy { it.id }
+    }
+
+    suspend fun artistPlaylist(id: String): Pair<PlaylistItem, List<TrackMeta>> {
+        val page = api.playlistPage(id) ?: throw IOException("Playlist unavailable")
+        return page.playlist to collectSongs(page.items.items, page.items.continuation)
+            .distinctBy { it.id }.map { it.meta() }
     }
 
     suspend fun album(id: String): Pair<AlbumItem, List<TrackMeta>> {

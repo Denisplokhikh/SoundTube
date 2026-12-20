@@ -238,10 +238,10 @@ const android = location.origin === "https://appassets.androidplatform.net" ? ((
         "Connect YouTube Music to listen to your liked songs and playlists.")
       : session.syncing || session.failed ? status.textContent
       : text("В YouTube Music пока нет треков. Найдите музыку через поиск.", "No songs in YouTube Music yet. Try searching for music.");
-    connect.textContent = session.connected ? sync.textContent : text("Подключить YouTube Music", "Connect YouTube Music");
+    connect.textContent = session.connected ? sync.textContent : text("Войти в YouTube Music", "Sign in to YouTube Music");
     connect.hidden = !!session.syncing;
     connect.disabled = busy;
-    search.textContent = text("Найти музыку", "Find music");
+    search.textContent = text("Поиск в YouTube и SoundCloud", "Search YouTube and SoundCloud");
     skip.textContent = text("Пропустить", "Skip");
   }
   connect.onclick = () => submit(session.connected ? "sync" : "login");
@@ -323,8 +323,8 @@ const android = location.origin === "https://appassets.androidplatform.net" ? ((
     };
     sheet.addEventListener("touchstart", event => {
       if (event.touches.length !== 1) return finish(event);
-      // A long menu scrolls normally until it reaches the top. Its sticky header always drags.
-      start = sheet.scrollTop <= 0 || event.target.closest(".menu-head") ? event.touches[0] : null;
+      // A long menu scrolls normally until it reaches the top.
+      start = sheet.scrollTop <= 0 ? event.touches[0] : null;
     }, { passive: true });
     sheet.addEventListener("touchmove", event => {
       if (!start || !event.cancelable) return;

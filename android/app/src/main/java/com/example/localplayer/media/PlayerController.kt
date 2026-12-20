@@ -6,9 +6,11 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.localplayer.R
 import com.example.localplayer.core.AppLog
 import com.example.localplayer.domain.model.RepeatMode
 import com.example.localplayer.domain.model.Track
@@ -108,12 +110,6 @@ class PlayerController @Inject constructor(
         playMediaItems(tracks.map(::mediaItem), startIndex)
     }
 
-    // A YouTube stream and its downloaded copy can have different media IDs.
-    private val MediaItem.playbackKey: String
-        get() = if (mediaId.startsWith("online:youtube:")) {
-            TrackIds.youtube(mediaId.removePrefix("online:youtube:"))
-        } else mediaId
-
     fun playMediaItems(items: List<MediaItem>, startIndex: Int = 0) {
         if (items.isEmpty()) return
         val playing = controller
@@ -123,26 +119,7 @@ class PlayerController @Inject constructor(
             connect()
             return
         }
-        val index = startIndex.coerceIn(0, items.lastIndex)
-        val first = items[index]
-        var position = 0L
-        if (first.radioSession != null) {
-            val current = playing.currentMediaItem
-            if (current != null && current.playbackKey == first.playbackKey &&
-                playing.playbackState != Player.STATE_ENDED && playing.playbackState != Player.STATE_IDLE
-            ) {
-                if (current.radioSession != null && playing.playerError == null) {
-                    playing.play()
-                    return
-                }
-                position = playing.currentPosition.coerceAtLeast(0L)
-            }
-            playing.shuffleModeEnabled = false
-            playing.repeatMode = Player.REPEAT_MODE_OFF
-        }
-        playing.setMediaItems(items, index, position)
-        playing.prepare()
-        playing.play()
+        startPlayback(playing, items, startIndex)
     }
 
     fun setPlaying(playing: Boolean) {
@@ -280,13 +257,18 @@ class PlayerController @Inject constructor(
                 currentIndex = player.currentMediaItemIndex,
                 shuffle = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toRepeatMode(),
-                error = player.playerError?.cause?.message ?: player.playerError?.message,
+                error = player.playerError?.let { error ->
+                    if (error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK) {
+                        context.getString(R.string.player_runtime_error)
+                    } else error.cause?.message ?: error.message
+                },
             )
         }
     }
 
     private fun Player.queueSnapshot(): List<QueueItem> = (0 until mediaItemCount).map { index ->
         val item = getMediaItemAt(index)
+        val sourceUrl = item.requestMetadata.mediaUri?.toString()
         QueueItem(
             trackId = item.mediaId,
             title = item.mediaMetadata.title?.toString().orEmpty(),
@@ -294,6 +276,8 @@ class PlayerController @Inject constructor(
                 ?: item.mediaMetadata.albumArtist?.toString().orEmpty(),
             durationMs = item.mediaMetadata.durationMs ?: 0L,
             artworkUri = item.mediaMetadata.artworkUri?.toString(),
+            sourceUrl = sourceUrl,
+            soundKey = sourceUrl?.let(TrackIds::forUrl),
         )
     }
 
@@ -312,6 +296,35 @@ class PlayerController @Inject constructor(
         /** До 3 секунд «назад» — это перезапуск трека, а не переход к предыдущему. */
         const val RESTART_THRESHOLD_MS = 3_000L
     }
+}
+
+// An online stream and its downloaded copy can have different media IDs.
+private val MediaItem.playbackKey: String
+    get() = mediaMetadata.extras?.getString("soundKey")
+        ?: requestMetadata.mediaUri?.let { TrackIds.forUrl(it.toString()) }
+        ?: mediaId
+
+internal fun startPlayback(playing: Player, items: List<MediaItem>, startIndex: Int) {
+    val index = startIndex.coerceIn(0, items.lastIndex)
+    val first = items[index]
+    var position = 0L
+    if (first.radioSession != null) {
+        val current = playing.currentMediaItem
+        if (current != null && current.playbackKey == first.playbackKey &&
+            playing.playbackState != Player.STATE_ENDED && playing.playbackState != Player.STATE_IDLE
+        ) {
+            if (!first.similarSeed && current.radioSession != null && playing.playerError == null) {
+                playing.play()
+                return
+            }
+            position = playing.currentPosition.coerceAtLeast(0L)
+        }
+        playing.shuffleModeEnabled = false
+        playing.repeatMode = Player.REPEAT_MODE_OFF
+    }
+    playing.setMediaItems(items, index, position)
+    playing.prepare()
+    playing.play()
 }
 
 internal fun localItem(track: Track): MediaItem {

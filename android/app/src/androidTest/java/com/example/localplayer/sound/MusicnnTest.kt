@@ -1,6 +1,7 @@
 package com.example.localplayer.sound
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.localplayer.data.downloader.SoundcloudMetadata
 import com.example.localplayer.MelodownApp
 import com.example.localplayer.media.playbackUri
 import kotlinx.coroutines.runBlocking
@@ -16,7 +17,7 @@ class MusicnnTest {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("liveYouTube") == "true")
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as MelodownApp
         val music = com.example.localplayer.data.downloader.YouTubeMusic()
-        val provider = com.example.localplayer.web.AndroidOnlineMusic(app.youtubeDL, music, app)
+        val provider = com.example.localplayer.web.AndroidOnlineMusic(app.youtubeDL, SoundcloudMetadata(app), music, app)
         val audio = com.example.localplayer.media.YouTubeAudio(app, music)
         val file = File.createTempFile("musicnn-live", ".audio", app.cacheDir)
         try {

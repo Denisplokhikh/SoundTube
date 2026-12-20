@@ -109,6 +109,7 @@
     <string name="lyrics_not_found_message">Nothing for this track yet — try again later.</string>
     <string name="lyrics_error_title">Couldn’t load the lyrics</string>
     <string name="lyrics_error_message">Check your internet connection and try again.</string>
+    <string name="player_runtime_error">Playback stopped unexpectedly. Press Play to resume.</string>
     <string name="player_device_this">This device</string>
     <string name="player_added_to_playlist">Added to the playlist</string>
     <string name="player_share">Share</string>

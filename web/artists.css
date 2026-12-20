@@ -15,13 +15,31 @@ html.android-app.mobile #expand {
   background: transparent;
 }
 html.android-app.mobile #expand svg { display: none; }
-html.android-app.has-track .fs-meta {
+html.android-app .fs-meta:has(#fs-more:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  column-gap: 6px;
   position: relative;
   padding-left: 60px;
   min-height: 48px;
   text-align: left;
 }
+#fs-title, #fs-profile, #fs-album { grid-column: 1; min-width: 0; }
+html.android-app #fs-title {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#fs-more[hidden], #fs-profile[hidden] { display: none; }
+#fs-more {
+  grid-area: 1 / 2;
+  align-self: center;
+  margin-block: -14px;
+  color: var(--text);
+}
 #fs-profile {
+  justify-self: start;
   padding: 4px 0;
   border: none;
   background: none;
@@ -87,13 +105,26 @@ html.mobile #fs-profile.pressed { scale: none; filter: none; color: var(--accent
 }
 .artist-portrait svg { width: 44%; height: 44%; color: var(--accent); }
 .artist-portrait img, .artist-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.artist-card strong, .artist-card small { display: block; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 7px; }
-.artist-card small { color: var(--dim); margin-top: 2px; }
+.artist-card strong, .artist-card small { display: block; font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 7px; }
+.artist-card small { font-size: 13px; color: var(--dim); margin-top: 2px; }
+#view-artist h2.artist-section { margin: 12px 0 4px; }
+#view-artist .artist-section button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+.artist-section svg { width: 22px; height: 22px; flex: none; color: var(--accent); }
 .artist-grid strong { white-space: normal; overflow-wrap: anywhere; }
 .album-card { flex-basis: clamp(120px, 35vw, 162px); text-align: left; }
 .album-card .artist-portrait { border-radius: 14px; }
 #view-artist h1 { margin: 0; font-size: clamp(24px, 7vw, 38px); line-height: 1.15; letter-spacing: -.045em; overflow-wrap: anywhere; }
-#view-artist h2, #view-artist summary, #search-artists h2 { font-size: 17px; font-weight: 700; margin: 22px 0 12px; }
+#view-artist h2, #view-artist summary, #search-artists h2 { font-size: 19px; font-weight: 700; margin: 22px 0 12px; }
 .artist-hero {
   position: relative;
   isolation: isolate;
@@ -115,7 +146,7 @@ html.mobile #fs-profile.pressed { scale: none; filter: none; color: var(--accent
   z-index: -1;
   background: linear-gradient(180deg, transparent 22%, #10112140 45%, #0c0d19f7);
 }
-.artist-hero small { display: block; font-size: 13px; margin-top: 7px; color: #e0e0ef; }
+.artist-hero small { display: block; font-size: 14px; margin-top: 7px; color: #e0e0ef; }
 .artist-album { min-height: 180px; }
 .artist-album img { object-position: right; object-fit: contain; }
 .artist-album::before { background: linear-gradient(70deg, #0c0d19f7 10%, #14152299 60%, transparent); }
@@ -137,13 +168,22 @@ html.mobile #fs-profile.pressed { scale: none; filter: none; color: var(--accent
 #view-artist .artist-actions :is([aria-pressed="true"], [data-radio]) { background: var(--accent-soft); color: var(--accent); }
 .artist-actions svg { width: 18px; height: 18px; }
 .artist-actions [data-listen] svg { fill: currentColor; }
-#view-artist .online-row { gap: 4px; }
-#view-artist button.online-play { padding: 5px 0; border-radius: 10px; font-size: 12px; color: var(--dim); }
-#view-artist .online-play img { width: 46px; height: 46px; border-radius: 9px; }
-#view-artist .online-meta strong { color: var(--text); font-size: 14.5px; font-weight: 600; }
-#view-artist .online-meta small { margin-top: 3px; font-size: 12.5px; }
-#view-artist .online-play.current strong { color: var(--accent); }
-#view-artist [data-all-songs] { width: 100%; min-height: 44px; margin-top: 6px; border-radius: 22px; }
+html.android-app .online-row { gap: 4px; }
+html.android-app .online-row button.online-play {
+  min-height: 56px;
+  padding: 5px 0;
+  gap: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+html.android-app .online-play img { width: 46px; height: 46px; border-radius: 9px; }
+html.android-app .online-meta strong { color: var(--text); font-size: 15.5px; font-weight: 600; }
+html.android-app .online-meta small { margin-top: 3px; font-size: 13.5px; }
+html.android-app .online-play.current strong { color: var(--accent); }
+html.android-app .online-play.current { background: transparent; }
+html.android-app .online-play:active { background: var(--panel-2); }
 #view-artist summary { cursor: pointer; }
 #view-artist details p, .artist-status { font-size: 14px; color: var(--dim); white-space: pre-line; line-height: 1.55; overflow-wrap: anywhere; }
 .artist-status { margin-top: 14px; }

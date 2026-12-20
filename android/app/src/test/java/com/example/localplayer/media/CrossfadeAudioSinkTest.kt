@@ -101,6 +101,41 @@ class CrossfadeAudioSinkTest {
         assertEquals(listOf(10, 20, 30, 63, 96, 130, 140), output.samples)
     }
 
+    @Test
+    fun `enabling crossfade during a partial write finishes the same buffer before mixing`() {
+        val output = RecordingOutput()
+        var transition = 0L
+        val sink = CrossfadeAudioSink(output.sink) { transition }.apply { configure(format(1_000), 0, null) }
+        val first = pcm(1, 2, 3, 4, 5, 6)
+        output.partialWrite = true
+        assertFalse(sink.handleBuffer(first, 0, 1))
+        assertEquals(2, first.position())
+
+        // The radio queue grows between decoder retries, enabling crossfade.
+        transition = 4
+        assertTrue(sink.handleBuffer(first, 0, 1))
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), output.samples)
+        assertTrue(sink.handleBuffer(pcm(7, 8, 9, 10), 6_000, 1))
+        assertEquals(6, output.samples.size)
+        sink.playToEndOfStream()
+        assertEquals((1..10).toList(), output.samples)
+    }
+
+    @Test
+    fun `seek cancels a pending direct write and the new stream can fade immediately`() {
+        val output = RecordingOutput()
+        var transition = 0L
+        val sink = CrossfadeAudioSink(output.sink) { transition }.apply { configure(format(1_000), 0, null) }
+        output.partialWrite = true
+        assertFalse(sink.handleBuffer(pcm(1, 2, 3), 0, 1))
+        sink.flush()
+        transition = 4
+        assertTrue(sink.handleBuffer(pcm(4, 5, 6, 7), 0, 1))
+        assertEquals(listOf(1), output.samples)
+        sink.playToEndOfStream()
+        assertEquals(listOf(1, 4, 5, 6, 7), output.samples)
+    }
+
     private fun newSink(output: RecordingOutput) = CrossfadeAudioSink(output.sink) { 4L }.apply {
         configure(format(1_000), 0, null)
     }
@@ -122,17 +157,26 @@ class CrossfadeAudioSinkTest {
         val samples = mutableListOf<Int>()
         var positionUs = 0L
         var blocked = false
+        var partialWrite = false
+        private var pending: ByteBuffer? = null
         val sink = Proxy.newProxyInstance(
             AudioSink::class.java.classLoader,
             arrayOf(AudioSink::class.java),
         ) { _, method, args ->
             when (method.name) {
-                "handleBuffer" -> if (blocked) {
-                    false
-                } else {
+                "flush" -> { pending = null; null }
+                "handleBuffer" -> {
                     val buffer = args[0] as ByteBuffer
-                    while (buffer.hasRemaining()) samples.add(buffer.short.toInt())
-                    true
+                    // DefaultAudioSink requires reference identity until the write finishes.
+                    require(pending == null || pending === buffer)
+                    if (partialWrite) {
+                        partialWrite = false
+                        samples.add(buffer.short.toInt())
+                    } else if (!blocked) {
+                        while (buffer.hasRemaining()) samples.add(buffer.short.toInt())
+                    }
+                    pending = buffer.takeIf { it.hasRemaining() }
+                    pending == null
                 }
                 "getCurrentPositionUs" -> positionUs
                 else -> null

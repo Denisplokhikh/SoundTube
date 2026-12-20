@@ -1,5 +1,7 @@
 package com.example.localplayer.sound
 
+import com.example.localplayer.media.radioTail
+import kotlinx.coroutines.runBlocking
 import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +17,44 @@ class MixTest {
         plays: List<Listen> = emptyList(),
         ratings: List<Feedback> = emptyList(),
     ) = Mix(tracks, plays, ratings, emptyList(), now, Random(5))
+
+    @Test fun similarOpeningSurvivesRerankingAndFiltersUnavailableCopies() = runBlocking {
+        val cloud = song(8, true).copy(mediaId = "online:soundcloud:8")
+        val remote = song(5, true)
+        val page = listOf(cloud, song(1), song(7), remote, song(8), song(4), song(6), song(2))
+        val library = (1..40).map { song(it) }
+        for (mode in MixMode.values()) {
+            val tail = radioTail(page, listOf("1"), setOf("4"), false, mode,
+                media = { it.takeUnless { it.key == "7" } }, mix = { mix(library) })
+            assertEquals(listOf(cloud, remote, song(6), song(2)), tail.take(4))
+            assertTrue(tail.drop(4).isNotEmpty())
+            assertFalse(tail.drop(4).any { it.key in setOf("1", "4", "8", "5", "6", "2") })
+        }
+        val offline = radioTail(page, listOf("1"), setOf("4"), true, MixMode.NEW,
+            media = { it }, mix = { mix(emptyList()) })
+        assertEquals(listOf(song(7), song(8), song(6), song(2)), offline)
+    }
+
+    @Test fun longSimilarPageStaysOrderedUntilRefillAndEmptyPageFallsBack() = runBlocking {
+        val page = (1..20).map { song(it, true) }.reversed()
+        val tail = radioTail(page, listOf("0"), emptySet(), false, MixMode.NEW,
+            media = { it }, mix = { error("Too early for a mix") })
+        assertEquals(page, tail)
+        val fallback = radioTail(emptyList(), listOf("0"), emptySet(), false, MixMode.BALANCED,
+            media = { it }, mix = { mix(page) })
+        assertTrue(fallback.isNotEmpty())
+    }
+
+    @Test fun repeatedPlaysAndUnheardSongsByKnownArtistsHaveSeparateShelves() {
+        val repeated = song(1, true)
+        val fresh = song(2, true).copy(artist = repeated.artist)
+        val hidden = song(3, true).copy(artist = repeated.artist)
+        val plays = listOf(Listen("1", now, 178000, 3), Listen("1", now - 86400000, 175000, 3))
+        val sections = mix(listOf(repeated, fresh, hidden, song(4, true)), plays,
+            listOf(Feedback("3", -1, now))).sections
+        assertEquals(listOf(repeated), sections["onRepeat"])
+        assertEquals(listOf(fresh), sections["artists"])
+    }
 
     @Test fun olderLikesContributeToTheProfileAndHiddenTracksStayOut() {
         val tracks = (1..16).map { song(it, online = true) }

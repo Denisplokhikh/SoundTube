@@ -17,7 +17,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Операции над уже скачанной библиотекой: удаление трека и ручные плейлисты.
+ * Удаление скачанных файлов и управление пользовательскими плейлистами.
  *
  * Удаление — всегда надгробие (`isDeleted`), а не `DELETE`: так трек не «воскреснет»
  * после слияния JSON с другим устройством. Файл при этом стирается с диска сразу.
@@ -36,8 +36,7 @@ class LibraryRepository @Inject constructor(
     /**
      * Удаляет трек из библиотеки: файл с диска плюс надгробие в базе.
      *
-     * Из плейлистов он исчезает сам — запросы INNER JOIN'ят `tracks` и отбрасывают
-     * `isDeleted = 1`.
+     * В плейлисте может остаться онлайн-версия с тем же ключом.
      *
      * @return true, если трек существовал и был помечен удалённым.
      */
@@ -60,7 +59,9 @@ class LibraryRepository @Inject constructor(
     suspend fun addToPlaylist(playlistId: String, trackId: String): Boolean =
         withContext(Dispatchers.IO) {
             val playlist = playlistDao.findById(playlistId) ?: return@withContext false
-            val track = trackDao.findById(trackId) ?: return@withContext false
+            val title = trackDao.findById(trackId)?.title
+                ?: playlistDao.onlineTitle(trackId)
+                ?: return@withContext false
             val now = System.currentTimeMillis()
 
             val existing = playlistDao.findCrossRef(playlistId, trackId)
@@ -79,7 +80,7 @@ class LibraryRepository @Inject constructor(
                 ),
             )
             playlistDao.touch(playlistId, now)
-            AppLog.i("Added to playlist «${playlist.name}»: ${track.title}")
+            AppLog.i("Added to playlist «${playlist.name}»: $title")
             true
         }
 

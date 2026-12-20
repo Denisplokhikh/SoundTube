@@ -6,8 +6,10 @@ window.artistProfiles = (() => {
     find: ["Найти исполнителя", "Find an artist"], follow: ["Подписаться", "Follow"],
     following: ["Вы подписаны", "Following"], unfollow: ["Отписаться", "Unfollow"],
     popular: ["Популярные треки", "Popular songs"], albums: ["Альбомы и синглы", "Albums and singles"],
+    catalog: ["Альбомы и плейлисты", "Albums and playlists"],
+    sets: ["Плейлисты", "Playlists"],
     related: ["Похожие исполнители", "Similar artists"], about: ["Об исполнителе", "About"],
-    subscribers: ["подписчиков", "subscribers"], all: ["Показать все", "Show all"],
+    subscribers: ["подписчиков", "subscribers"],
     failed: ["Не удалось загрузить страницу", "Couldn't load this page"],
     offline: ["На устройстве", "On this device"], tracks: ["Треки", "Songs"],
   };
@@ -40,6 +42,10 @@ window.artistProfiles = (() => {
   async function player(track) {
     const profile = $("#fs-profile");
     profile.hidden = !track;
+    const more = $("#fs-more");
+    more.hidden = !track;
+    more.dataset.more = track?.id || "";
+    more.setAttribute("aria-label", track ? t("track.actionsAria", { title: track.title }) : mySound.text("more"));
     if (!track) {
       playing = null;
       return;
@@ -79,7 +85,7 @@ window.artistProfiles = (() => {
   function cards(items, album = false, grid = false) {
     return `<div class="artist-cards ${grid ? "artist-grid" : "sound-strip"}">${items.map(item => `
       <button type="button" class="artist-card ${album ? "album-card" : ""}"
-        data-${album ? "album" : "artist"}="${esc(item.id)}" data-name="${esc(item.name)}">
+        data-${item.playlist ? "set" : album ? "album" : "artist"}="${esc(item.id)}" data-name="${esc(item.name)}">
         <span class="artist-portrait">${icon(album ? "sound" : "artist")}${image(item)}</span>
         <strong>${esc(item.name)}</strong>${item.year ? `<small>${esc(item.year)}</small>` : ""}
       </button>`).join("")}</div>`;
@@ -153,16 +159,19 @@ window.artistProfiles = (() => {
     }
   }
 
+  function sectionHeading(label, action) {
+    return `<h2 class="artist-section"><button type="button" data-${action}>${text(label)}${icon("arrow")}</button></h2>`;
+  }
+
   function profile() {
     syncTracks(page);
     const { data, tracks, kind, offline } = page;
-    const album = kind === "album";
+    const album = kind === "album" || kind === "set";
     let meta = album ? data.year : data.subscribers;
     if (!album && meta && !/подпис|subscr/i.test(meta)) meta += ` ${text("subscribers")}`;
-    const collapsed = !album && !page.expanded && tracks.length > 5;
-    const rows = (collapsed ? tracks.slice(0, 5) : tracks).map(track => searchRow(track,
-      `<button type="button" class="sound-icon" data-more="${esc(track.id)}" aria-label="${mySound.text("more")}">${icon("more")}</button>`,
-      false)).join("");
+    const popular = !album && !offline;
+    const heading = popular ? sectionHeading("popular", "all-songs") : `<h2>${text(offline ? "offline" : "tracks")}</h2>`;
+    const rows = (popular ? tracks.slice(0, 5) : tracks).map(track => searchRow(track)).join("");
     return `<header class="artist-hero ${album ? "artist-album" : ""}">
         ${image(data)}
         <div><h1>${esc(data.name)}</h1>${meta ? `<small>${esc(meta)}</small>` : ""}</div>
@@ -173,9 +182,8 @@ window.artistProfiles = (() => {
         ${tracks.length && !album ? `<button type="button" data-radio>${icon("sound")}${mySound.text("title")}</button>` : ""}
       </div>
       ${offline ? retry() : ""}
-      ${tracks.length ? `<h2>${text(offline ? "offline" : album ? "tracks" : "popular")}</h2>${rows}` : ""}
-      ${collapsed ? `<button type="button" class="ghost" data-all-songs>${text("all")} · ${tracks.length}</button>` : ""}
-      ${data.albums?.length ? `<h2>${text("albums")}</h2>${cards(data.albums, true)}` : ""}
+      ${tracks.length ? heading + rows : ""}
+      ${data.albums?.length ? sectionHeading("catalog", "catalog") + cards(data.albums, true) : ""}
       ${data.related?.length ? `<h2>${text("related")}</h2>${cards(data.related)}` : ""}
       ${data.description ? `<details><summary>${text("about")}</summary><p>${esc(data.description)}</p></details>` : ""}`;
   }
@@ -192,6 +200,18 @@ window.artistProfiles = (() => {
       content = retry();
     } else if (!page.data) {
       content = `<h1>${esc(page.name)}</h1><p role="status">${mySound.text("loading")}</p>`;
+    } else if (page.kind === "songs") {
+      syncTracks(page);
+      content = `<h1>${esc(page.name)}</h1><h2>${text("popular")}</h2>` +
+        page.tracks.map(track => searchRow(track)).join("") +
+        (page.failedMore ? retry() : page.loading ? `<p role="status">${mySound.text("loading")}</p>` : "");
+    } else if (page.kind === "catalog") {
+      const albums = page.data.filter(item => !item.playlist);
+      const sets = page.data.filter(item => item.playlist);
+      content = `<h1>${esc(page.name)}</h1>` +
+        (albums.length ? `<h2>${text("albums")}</h2>${cards(albums, true, true)}` : "") +
+        (sets.length ? `<h2>${text("sets")}</h2>${cards(sets, true, true)}` : "") +
+        (!page.data.length ? mySound.text("empty") : "");
     } else if (page.kind === "credits") {
       content = `<h1>${text(page.data.exact ? "choose" : "artists")}</h1>` +
         (page.data.items.length ? cards(page.data.items, false, true) : esc(t("empty.notFound")));
@@ -202,6 +222,22 @@ window.artistProfiles = (() => {
   }
 
   async function load(entry) {
+    if (entry.kind === "songs") {
+      // Show the artist preview immediately, even if fetching the full shelf fails.
+      entry.data = stack.at(-1).data;
+      entry.loading = true;
+      entry.failedMore = false;
+      render();
+      try {
+        const tracks = await api(`/api/artists/${encodeURIComponent(entry.id)}/songs`);
+        if (tracks.length) entry.data = { tracks };
+      } catch {
+        entry.failedMore = true;
+      }
+      entry.loading = false;
+      if (entry === page) render();
+      return;
+    }
     entry.failed = false;
     entry.offline = false;
     entry.data = null;
@@ -278,6 +314,8 @@ window.artistProfiles = (() => {
       subscriptions = items;
       library();
     }).catch(error => showToast(error.message));
+    $("#fs-title").insertAdjacentHTML("afterend", `<button type="button" id="fs-more" hidden
+      class="sound-icon" aria-haspopup="dialog">${icon("moreVertical")}</button>`);
     $("#fs-artist").outerHTML = `<button type="button" id="fs-profile" hidden>
       <span class="artist-portrait" id="fs-avatar" aria-hidden="true"></span>
       <span id="fs-artist"></span></button>`;
@@ -289,6 +327,8 @@ window.artistProfiles = (() => {
       if (!button) return;
       const d = button.dataset;
       if (d.artist) return navigate("artist", d.artist, d.name);
+      if ("catalog" in d) return navigate("catalog", page.id, page.data.name);
+      if (d.set) return navigate("set", d.set, d.name);
       if (d.album) return navigate("album", d.album, d.name);
       if (d.profileTrack) return navigate("credits", d.profileTrack, d.name);
       if ("followed" in d) return navigate("library");
@@ -297,12 +337,7 @@ window.artistProfiles = (() => {
       if ("artistBack" in d) return back();
       if ("reload" in d) return load(page);
       if ("follow" in d) return toggleFollow();
-      if ("allSongs" in d) {
-        page.expanded = true;
-        render();
-        return;
-      }
-      if (d.more) return openTrackMenu(button, d.more);
+      if ("allSongs" in d) return navigate("songs", page.id, page.data.name);
       if (d.play) return playFromList(d.play, page.tracks);
       if ("listen" in d) {
         state.queue = page.tracks.slice();

@@ -38,6 +38,7 @@ import com.example.localplayer.sound.YouTubeSyncWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -60,7 +61,7 @@ class MainActivity : ComponentActivity() {
     private val youtubeLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (music.signedIn) {
             YouTubeSyncWorker.schedule(this)
-            syncYouTube()
+            syncYouTube(afterLogin = true)
         } else web.event("youtube-session", youtubeState())
     }
 
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun syncYouTube(force: Boolean = true) {
+    private fun syncYouTube(force: Boolean = true, afterLogin: Boolean = false) {
         if (!music.signedIn || syncJob?.isActive == true) return
         syncing = true
         syncFailed = false
@@ -95,8 +96,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         syncJob = lifecycleScope.launch {
-            syncFailed = try {
-                !youtubeLibrary.sync(force) { count, reload ->
+            val generation = music.sessionGeneration
+            suspend fun importLibrary() = try {
+                youtubeLibrary.sync(force) { count, reload ->
                     withContext(Dispatchers.Main) {
                         imported = count
                         web.event("youtube-session", youtubeState(reload))
@@ -105,8 +107,15 @@ class MainActivity : ComponentActivity() {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                true
+                false
             }
+            var complete = importLibrary()
+            // A new session can return a successful but empty library on its first read.
+            if (afterLogin && youtubeLibrary.snapshot.songs.isEmpty()) {
+                delay(1500)
+                if (music.signedIn && generation == music.sessionGeneration) complete = importLibrary()
+            }
+            syncFailed = !complete
             syncing = false
             imported = youtubeLibrary.snapshot.songs.size
             web.event("youtube-session", youtubeState(true))

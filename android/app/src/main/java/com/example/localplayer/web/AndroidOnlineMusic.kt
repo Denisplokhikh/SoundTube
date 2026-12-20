@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import com.example.localplayer.R
 import com.example.localplayer.data.downloader.YouTubeMusic
+import com.example.localplayer.data.downloader.SoundcloudMetadata
+import com.metrolist.innertubex.pages.PlaylistItem
+import com.metrolist.innertubex.pages.YTItem
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
 import com.metrolist.innertubex.extraction.ExtractedStream
@@ -19,6 +22,7 @@ import com.example.localplayer.data.downloader.TrackMeta
 import com.example.localplayer.data.downloader.YoutubeDLClient
 import com.example.localplayer.domain.model.SourcePlatform
 import com.example.localplayer.domain.model.Track
+import com.example.localplayer.domain.util.TrackIds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +38,7 @@ private fun normalizedTitle(value: String) = value.lowercase().replace(titleNois
 @Singleton
 internal class AndroidOnlineMusic @Inject constructor(
     private val engine: YoutubeDLClient,
+    private val soundcloud: SoundcloudMetadata,
     private val youtube: YouTubeMusic,
     @ApplicationContext private val context: Context,
 ) {
@@ -62,13 +67,25 @@ internal class AndroidOnlineMusic @Inject constructor(
             throw IOException(context.getString(message))
         }
     }
+    val sessionGeneration get() = youtube.sessionGeneration
     private val youtubeSession get() = "youtube:${youtube.sessionGeneration}"
+
+    private suspend fun cloudTracks(url: String): List<TrackMeta> {
+        val tracks = engine.getTracks(url, limit = 20)
+        val missing = tracks.filter { it.thumbnail.isNullOrBlank() }.mapNotNull { it.soundcloudId }
+        val details = soundcloud.fetchTracks(missing)
+        return tracks.map { track ->
+            val info = details[track.soundcloudId] ?: return@map track
+            track.copy(thumbnail = info.thumbnail, title = info.title, artist = info.artist ?: track.artist,
+                durationMs = info.durationMs.takeIf { it > 0 } ?: track.durationMs)
+        }
+    }
 
     suspend fun search(source: String, query: String): List<JSONObject> {
         require(query.isNotBlank() && query.length <= 200) { "Enter a track name" }
         return when (source) {
             "youtube" -> youtube.search(query)
-            "soundcloud" -> engine.getTracks("scsearch20:$query")
+            "soundcloud" -> cloudTracks("scsearch20:$query")
             else -> error("Unsupported music source")
         }.mapNotNull { remember(source, it) }
     }
@@ -96,13 +113,32 @@ internal class AndroidOnlineMusic @Inject constructor(
         return JSONObject().put("exact", false).put("items", JSONArray(results))
     }
 
+    private fun releases(items: List<YTItem>) = JSONArray(items.mapNotNull { item ->
+        when (item) {
+            is AlbumItem -> albumCard(item)
+            is PlaylistItem -> JSONObject().put("id", item.id.removePrefix("VL")).put("playlist", true)
+                .put("name", item.title).put("thumbnail", item.thumbnail)
+            else -> null
+        }
+    })
+
+    suspend fun popularSongs(id: String) = JSONArray(youtube.popularSongs(id).mapNotNull { remember("youtube", it) })
+
+    suspend fun catalog(id: String) = releases(youtube.catalog(id))
+
+    suspend fun artistPlaylist(id: String): JSONObject {
+        val (playlist, songs) = youtube.artistPlaylist(id)
+        return JSONObject().put("name", playlist.title).put("thumbnail", playlist.thumbnail)
+            .put("tracks", JSONArray(songs.mapNotNull { remember("youtube", it) }))
+    }
+
     suspend fun artist(id: String): JSONObject {
         val (page, songs) = youtube.artist(id)
         val items = page.sections.flatMap { it.items }.distinctBy { it.id }
         return artistCard(page.artist).put("id", id).put("description", page.description)
             .put("subscribers", page.subscriberCountText)
             .put("tracks", JSONArray(songs.mapNotNull { remember("youtube", it) }))
-            .put("albums", JSONArray(items.filterIsInstance<AlbumItem>().map(::albumCard)))
+            .put("albums", releases(items))
             .put("related", JSONArray(items.filterIsInstance<ArtistItem>().filter { it.id != id }.map(::artistCard)))
     }
 
@@ -118,7 +154,7 @@ internal class AndroidOnlineMusic @Inject constructor(
         if (!refresh) cache.get(cacheKey)?.let { return it }
         val direct = attempt {
             if (source == "youtube") youtube.radio(requireNotNull(YouTubeMusic.videoId(track.sourceUrl)))
-            else engine.getTracks(track.sourceUrl.trimEnd('/') + "/recommended", limit = 20)
+            else cloudTracks(track.sourceUrl.trimEnd('/') + "/recommended")
         }.orEmpty().mapNotNull { remember(source, it) }
         val suggestions = direct.ifEmpty {
             attempt { search(source, track.artist.take(200)) }.orEmpty()
@@ -134,10 +170,7 @@ internal class AndroidOnlineMusic @Inject constructor(
         entries.put(id, TrackMeta(id.substringAfter(':'), item.title, item.artist, item.duration, item.url, item.artwork))
     }
 
-    /**
-     * My Sound is a YouTube Music mix: even a SoundCloud or local seed is matched
-     * to the YouTube Music catalogue before asking InnerTubeX for radio tracks.
-     */
+    /** Match local seeds against the YouTube Music catalogue. */
     suspend fun youtubeMatch(track: Track): Track? {
         if (track.sourcePlatform == SourcePlatform.YOUTUBE &&
             YouTubeMusic.videoId(track.sourceUrl) != null
@@ -163,11 +196,13 @@ internal class AndroidOnlineMusic @Inject constructor(
     }
 
     suspend fun recommendations(seed: Track): List<Track> {
-        val youtubeSeed = youtubeMatch(seed) ?: return emptyList()
-        return similar(youtubeSeed, true)
-            .filter { it.optString("source") == "youtube" }
+        val source = if (seed.sourcePlatform == SourcePlatform.SOUNDCLOUD) seed
+            else youtubeMatch(seed) ?: return emptyList()
+        val platform = source.sourcePlatform.key
+        return similar(source, true)
+            .filter { it.optString("source") == platform }
             .mapNotNull { row ->
-                runCatching { track("youtube", row.getString("source_id")) }.getOrNull()
+                runCatching { track(platform, row.getString("source_id")) }.getOrNull()
             }
     }
 
@@ -177,6 +212,7 @@ internal class AndroidOnlineMusic @Inject constructor(
         val id = metadata.sourceId?.takeIf(String::isNotBlank) ?: url
         entries.put("$source:$id", metadata)
         return JSONObject().put("id", "online:$source:$id").put("source_id", id)
+            .put("soundKey", if (source == "youtube") TrackIds.youtube(id) else TrackIds.forUrl(url))
             .put("source", source).put("title", metadata.displayTitle).put("artist", metadata.displayArtist)
             .put("source_url", url).put("url", url).put("duration", metadata.durationMs / 1000.0)
             .put("thumbnail", metadata.thumbnail)

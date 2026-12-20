@@ -530,7 +530,7 @@ const SIZE_UNITS = {
 };
 
 /** Порядок совпадает с точками в переключателе темы. */
-const THEMES = ["phosphor", "midnight", "graphite", "ultraviolet", "paper"];
+const THEMES = ["phosphor", "midnight", "graphite", "ultraviolet", "paper", ...(android ? ["amoled"] : [])];
 
 // ?theme=paper — посмотреть схему по ссылке, не меняя сохранённый выбор.
 const requestedTheme = new URLSearchParams(window.location.search).get("theme");
@@ -688,6 +688,7 @@ function setLanguage(lang) {
 /** Палитра живёт в themes.css, здесь только выбор и запоминание. */
 function applyTheme() {
   document.documentElement.dataset.theme = state.theme;
+  appearance?.render();
   for (const button of document.querySelectorAll("[data-theme-choice]")) {
     button.setAttribute("aria-checked", button.dataset.themeChoice === state.theme ? "true" : "false");
   }
@@ -870,13 +871,14 @@ function prepareOnlineTrack(track) {
   api(`${streamUrl(track)}/prepare`, { method: "POST" }).catch(() => {});
 }
 
-function searchRow(track, action = "", showSeed = android && state.view === "sound") {
+function searchRow(track, action = "") {
+  if (android) action = mySound.moreButton(track);
   const current = track.id === state.currentId ? " current" : "";
   const metadata = [track.artist, track.album].filter(Boolean).join(" · ");
   return `<div class="online-row"><button type="button" class="online-play${current}" data-play="${esc(track.id)}">
     <img src="${esc(artworkUrl(track))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">
     <span class="online-meta"><strong>${esc(track.title)}</strong><small>${esc(metadata)}</small></span>
-    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}${showSeed ? mySound.seedButton(track) : ""}</div>`;
+    <span>${track.duration ? formatTime(track.duration) : ""}</span></button>${action}</div>`;
 }
 
 function renderLibrarySearch() {
@@ -903,6 +905,7 @@ function renderOnlineGroup(source) {
   } else if (!group?.rows) content = esc(t("online.loading"));
   else if (!tracks.length) content = esc(t("empty.notFound"));
   else content = tracks.map(track => {
+    if (android) return searchRow(track);
     const action = track.relative_path ? esc(t("online.saved")) :
       `<button type="button" class="ghost" data-save="${esc(track.id)}" ${savingOnline.has(track.id) ? "disabled" : ""}>${esc(t("online.download"))}</button>`;
     return searchRow(track, action);
@@ -979,7 +982,7 @@ function startOnlineSearch(query, signal) {
 
 async function onlineAction(event) {
   const button = event.target.closest("button");
-  if (!button || !onlineQuery) return;
+  if (!button || !onlineQuery || button.hasAttribute("data-more")) return;
   const source = button.closest("[data-search-group]").dataset.searchGroup;
   if (source === "artists") return;
   const tracks = searchTracks[source];
@@ -1034,7 +1037,8 @@ function closeSimilar({ restore = true } = {}) {
 }
 
 function openSimilar(track) {
-  if (!track?.relative_path) return;
+  if (!track?.relative_path && !(android && track?.id)) return;
+  if (android && state.fullscreen) setFullscreen(false);
   if (android) artistProfiles.close();
   closeTrackMenu();
   closeSimilar({ restore: false });
@@ -1056,7 +1060,7 @@ async function loadSimilar(track, { refresh = false } = {}) {
   const timeout = setTimeout(() => controller.abort(), 55000);
   setSimilarFeedback("loading");
 
-  const params = new URLSearchParams({ path: track.relative_path, limit: "20", preview: "1" });
+  const params = new URLSearchParams({ path: track.relative_path || track.id, limit: "20", preview: "1" });
   const request = () => api(`/api/similar?${params}`, { signal: controller.signal });
   try {
     let data = await request();
@@ -1136,6 +1140,7 @@ function similarRow(item, index) {
     )}</button>`;
   }
 
+  if (android && track) action = mySound.moreButton(track);
   const disabled = item.state === "missing" ? " disabled" : "";
   return `<div class="online-row">
     <button type="button" class="online-play${current}" data-similar-play="${index}"${disabled}>
@@ -1304,7 +1309,7 @@ function updateVisibleRows(force = false) {
 
 function trackRow(track, index, style = "") {
   const current = track.id === state.currentId;
-  const action = `<button
+  const action = android ? mySound.moreButton(track) : `<button
           class="row-action"
           type="button"
           data-more="${esc(track.id)}"
@@ -1417,7 +1422,7 @@ async function deleteTrack(trackId) {
   updatePlaylistSubtitle();
   renderTracks();
   loadPlaylists();
-  if (android && (track.inYoutube || state.playlistId?.startsWith("sys:yt:"))) await loadLibrary(true);
+  if (android) await loadLibrary(true);
   showToast(t("track.deleted", { title: track.title }));
 }
 
@@ -1431,12 +1436,13 @@ async function loadLibrary(force = false) {
     if (android) mySound.refresh();
     state.libraryDirty = false;
     if (force && isLikedPlaylist()) await refreshLikedPlaylist();
-    if (android && force && state.view === "playlist" && state.playlistId?.startsWith("sys:yt:")) {
+    if (android && force && state.view === "playlist" && !isLikedPlaylist() && state.playlistId) {
       const playlistId = state.playlistId;
       const playlist = await api(`/api/playlists/${encodeURIComponent(playlistId)}`).catch(() => null);
       if (state.view === "playlist" && state.playlistId === playlistId) {
         if (playlist) {
           state.playlistTracks = playlist.entries;
+          state.playlistMissing = playlist.missing;
           updatePlaylistSubtitle();
         } else switchView("library");
       }
@@ -2432,7 +2438,7 @@ function visualTick(now) {
 }
 
 function startVisuals() {
-  if (!state.fullscreen) return;
+  if (document.hidden || !state.fullscreen) return;
   ensureBlobs();
   applyBlobColors(ambient.tones.length ? ambient.tones : buildTones(accentPalette()));
   resumeAudioGraph();
@@ -3062,13 +3068,16 @@ function importSource(url) {
 }
 
 async function downloadTrack(track) {
-  if (!track?.source_url) return;
+  if (!track?.source_url || savingOnline.has(track.id)) return;
+  savingOnline.add(track.id);
   try {
     await importSource(track.source_url);
     showToast(t("online.queued"));
     await loadJobs();
   } catch (error) {
     showToast(error.message);
+  } finally {
+    savingOnline.delete(track.id);
   }
 }
 
@@ -3190,7 +3199,7 @@ async function openPlaylist(playlistId) {
   }
 }
 
-async function createPlaylist(name, trackId = null) {
+async function createPlaylist(name, track = null) {
   const trimmed = (name || "").trim();
   if (!trimmed) return null;
 
@@ -3201,10 +3210,7 @@ async function createPlaylist(name, trackId = null) {
     });
     await loadPlaylists();
 
-    if (trackId) {
-      const track = trackById(trackId);
-      if (track) await addTrackToPlaylist(playlist.id, track);
-    }
+    if (track) await addTrackToPlaylist(playlist.id, track);
     return playlist;
   } catch (error) {
     showToast(error.message);
@@ -3360,11 +3366,10 @@ function trapNameDialogFocus(event) {
   }
 }
 
-async function promptNewPlaylist(trackId = null) {
-  const track = trackId ? state.tracks.find((item) => item.id === trackId) : null;
+async function promptNewPlaylist(track = null) {
   const name = await askPlaylistName({ mode: "create", track });
   if (name === null) return;
-  const playlist = await createPlaylist(name, trackId);
+  const playlist = await createPlaylist(name, track);
   if (playlist) showToast(t("playlist.created", { name: playlist.name }));
 }
 
@@ -3375,7 +3380,7 @@ async function addTrackToPlaylist(playlistId, track) {
   try {
     const detail = await api(`/api/playlists/${encodeURIComponent(playlistId)}/tracks`, {
       method: "POST",
-      body: JSON.stringify({ paths: [track.relative_path] }),
+      body: JSON.stringify({ paths: [track.relative_path || track.id] }),
     });
 
     const name = playlist ? playlist.name : t("playlist.fallback");
@@ -3394,19 +3399,21 @@ async function addTrackToPlaylist(playlistId, track) {
   }
 }
 
-async function removeFromPlaylist(trackId) {
-  const track = state.playlistTracks.find((item) => item.id === trackId);
-  if (!track || !state.playlistId) return;
+async function removeFromPlaylist(track, playlistId = state.playlistId) {
+  if (!track || !playlistId) return;
+  const key = track.relative_path || track.soundKey || track.id;
 
   try {
     await api(
-      `/api/playlists/${encodeURIComponent(state.playlistId)}/tracks?path=${encodeURIComponent(track.relative_path)}`,
+      `/api/playlists/${encodeURIComponent(playlistId)}/tracks?path=${encodeURIComponent(key)}`,
       { method: "DELETE" },
     );
 
-    state.playlistTracks = state.playlistTracks.filter((item) => item.id !== trackId);
-    updatePlaylistSubtitle();
-    renderTracks();
+    if (state.view === "playlist" && state.playlistId === playlistId) {
+      state.playlistTracks = state.playlistTracks.filter(item => (item.soundKey || item.id) !== key && item.id !== track.id);
+      updatePlaylistSubtitle();
+      renderTracks();
+    }
     await loadPlaylists();
   } catch (error) {
     showToast(error.message);
@@ -3465,6 +3472,8 @@ function trackById(trackId) {
     state.tracks.find((track) => track.id === trackId) ||
     state.playlistTracks.find((track) => track.id === trackId) ||
     state.queue.find((track) => track.id === trackId) ||
+    (android && (Object.values(searchTracks).flat().find(track => track.id === trackId) ||
+      similarItems.find(item => item.track?.id === trackId)?.track || mySound.findTrack(trackId))) ||
     null
   );
 }
@@ -3475,25 +3484,44 @@ function closeTrackMenu() {
   trackMenu = null;
 }
 
+function webTrackActions(track, sheet) {
+  const role = sheet ? "" : ' role="menuitem"';
+  const inPlaylist = state.view === "playlist";
+  const managed = state.playlists.find(p => p.id === state.playlistId)?.system || state.playlistId?.startsWith("sys:");
+  const remove = inPlaylist && !managed && track.relative_path
+    ? `<button class="menu-item" type="button"${role} data-remove-from-playlist="${esc(track.id)}">${esc(t("track.removeFromPlaylist"))}</button>`
+    : "";
+  if (!track.relative_path) return track.source_url
+    ? `<button class="menu-item" type="button"${role} data-download-track="${esc(track.id)}">${esc(t("online.download"))}</button>` : "";
+  const choices = state.playlists.filter(p => !p.system && !(inPlaylist && p.id === state.playlistId))
+    .map(p => `<button class="menu-item" type="button"${role} data-add-to="${esc(p.id)}">
+        ${esc(p.name)}<span class="pl-count">${p.track_count}</span></button>`).join("");
+  return `${remove}<div class="menu-label">${esc(t("menu.addToPlaylist"))}</div>${choices}
+    <button class="menu-item" type="button"${role} data-new-playlist="1">+ ${esc(t("menu.newPlaylist"))}</button>
+    <div class="menu-sep"></div>
+    <button class="menu-item" type="button"${role} disabled>${esc(t("track.downloaded"))}</button>
+    <button class="menu-item danger" type="button"${role} data-delete-disk="${esc(track.id)}">${esc(t("menu.deleteFromDisk"))}</button>
+    <div class="menu-sep"></div>
+    <button class="menu-item" type="button"${role} data-similar="${esc(track.id)}">${esc(t("menu.similar"))}</button>`;
+}
+
 function openTrackMenu(button, trackId) {
   closeTrackMenu();
-  const track = trackById(trackId);
+  let track = trackById(trackId);
   if (!track) return;
-
+  if (android && !track.relative_path) {
+    track = state.tracks.find(item => item.relative_path && (item.id === track.soundKey ||
+      (track.source_url && item.source_url === track.source_url))) || track;
+  }
   const sheet = android || isMobileLayout();
-  const local = Boolean(track.relative_path);
-  const inPlaylist = state.view === "playlist" && !(android && artistProfiles.open);
-  const currentPlaylist = state.playlists.find((playlist) => playlist.id === state.playlistId);
-  const managed = Boolean(currentPlaylist?.system) || Boolean(state.playlistId?.startsWith("sys:"));
-  const seedLabel = android ? mySound.text("seed") : "";
-  const role = sheet ? "" : ' role="menuitem"';
-
   const menu = document.createElement("div");
   menu.className = sheet ? "menu menu-sheet" : "menu";
   menu.setAttribute("role", sheet ? "dialog" : "menu");
   if (sheet) menu.setAttribute("aria-modal", "true");
   menu.setAttribute("aria-label", t("track.actionsAria", { title: track.title }));
-  menu.dataset.track = trackId;
+  menu.dataset.track = track.id;
+  // Keep actions bound to this song even if playback advances or a shelf refreshes.
+  menu.track = track;
 
   const header = sheet
     ? `<div class="menu-head">
@@ -3506,52 +3534,7 @@ function openTrackMenu(button, trackId) {
        </div>`
     : "";
 
-  const menuIcon = name => android ? mySound.icon(name) : "";
-  const seed = android
-    ? `<button class="menu-item" type="button"${role} data-sound-action="seed" data-id="${esc(track.id)}" aria-label="${esc(seedLabel)}" title="${esc(seedLabel)}">${menuIcon("sound")}${esc(seedLabel)}</button>`
-    : "";
-
-  const remove = inPlaylist && !managed && local
-    ? `<button class="menu-item" type="button"${role} data-remove-from-playlist="${esc(track.id)}">${menuIcon("remove")}${esc(t("track.removeFromPlaylist"))}</button>`
-    : "";
-
-  const choices = local
-    ? state.playlists
-        .filter((playlist) => !playlist.system && !(inPlaylist && playlist.id === state.playlistId))
-        .map(
-          (playlist) => `<button class="menu-item" type="button"${role} data-add-to="${esc(playlist.id)}">
-            ${menuIcon("playlist")}${esc(playlist.name)}<span class="pl-count">${playlist.track_count}</span>
-          </button>`,
-        )
-        .join("")
-    : "";
-
-  const add = local
-    ? `<div class="menu-label">${esc(t("menu.addToPlaylist"))}</div>${choices}
-       <button class="menu-item" type="button"${role} data-new-playlist="1">${menuIcon("add") || "+ "}${esc(t("menu.newPlaylist"))}</button>`
-    : "";
-
-  const fileActions = local
-    ? `<div class="menu-sep"></div>
-       <button class="menu-item" type="button"${role} disabled>${menuIcon("saved")}${esc(t("track.downloaded"))}</button>
-       <button class="menu-item danger" type="button"${role} data-delete-disk="${esc(track.id)}">${menuIcon("trash")}${esc(t("menu.deleteFromDisk"))}</button>`
-    : track.source_url
-      ? `<div class="menu-sep"></div>
-         <button class="menu-item" type="button"${role} data-download-track="${esc(track.id)}">${menuIcon("download")}${esc(t("online.download"))}</button>`
-      : "";
-
-  const feedback = android
-    ? `<div class="menu-sep"></div>${mySound.feedback(track)}`
-    : "";
-
-  const extras = local
-    ? `<div class="menu-sep"></div>
-       <button class="menu-item" type="button"${role} data-similar="${esc(track.id)}">${menuIcon("similar")}${esc(t("menu.similar"))}</button>
-       ${android ? `<button class="menu-item" type="button"${role} data-export-track="${esc(track.id)}">${menuIcon("export")}${esc(t("track.exportMusic"))}</button>` : ""}`
-    : "";
-
-  const artist = android ? artistProfiles.menu(track) : "";
-  menu.innerHTML = `${header}${seed}${artist}${remove}${add}${fileActions}${feedback}${extras}`;
+  menu.innerHTML = header + (android ? mySound.menu(track) : webTrackActions(track, sheet));
 
   if (sheet) {
     const layer = document.createElement("div");
@@ -4308,20 +4291,14 @@ function bindEvents() {
 
   $("#track-list").addEventListener("click", (event) => {
     if (event.target.closest("[data-sound-action]")) return;
-    const more = event.target.closest("[data-more]");
-    if (more) {
-      event.stopPropagation();
-      openTrackMenu(more, more.dataset.more);
-      return;
-    }
-
+    if (event.target.closest("[data-more]")) return;
     const row = event.target.closest(".track-row");
     if (row) playFromList(row.dataset.id);
   });
 
   $("#track-list").addEventListener("keydown", (event) => {
     if (event.code !== "Enter" && event.code !== "Space") return;
-    if (event.target.closest(".row-action")) return;
+    if (event.target.closest("[data-more]")) return;
     const row = event.target.closest(".track-row");
     if (!row) return;
     event.preventDefault();
@@ -4329,7 +4306,8 @@ function bindEvents() {
   });
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest("[data-more]")) return;
+    const more = event.target.closest("[data-more]");
+    if (more) return openTrackMenu(more, more.dataset.more);
 
     const menu = event.target.closest(".menu");
     if (!menu) {
@@ -4338,7 +4316,7 @@ function bindEvents() {
     }
 
     const item = event.target.closest(
-      "[data-add-to], [data-new-playlist], [data-similar], [data-delete-disk], [data-remove-from-playlist], [data-download-track], [data-close-menu]",
+      "[data-add-to], [data-remove-from], [data-new-playlist], [data-similar], [data-delete-disk], [data-remove-from-playlist], [data-download-track], [data-close-menu]",
     );
     if (!item) return;
 
@@ -4347,25 +4325,14 @@ function bindEvents() {
       return;
     }
 
-    const trackId = menu.dataset.track;
+    const track = menu.track;
     closeTrackMenu();
-
-    if (item.dataset.addTo) {
-      const track = trackById(trackId);
-      if (track) addTrackToPlaylist(item.dataset.addTo, track);
-    } else if (item.dataset.newPlaylist) {
-      promptNewPlaylist(trackId);
-    } else if (item.dataset.similar) {
-      const track = trackById(item.dataset.similar);
-      if (track) openSimilar(track);
-    } else if (item.dataset.deleteDisk) {
-      deleteTrack(item.dataset.deleteDisk);
-    } else if (item.dataset.removeFromPlaylist) {
-      removeFromPlaylist(item.dataset.removeFromPlaylist);
-    } else if (item.dataset.downloadTrack) {
-      const track = trackById(item.dataset.downloadTrack);
-      if (track) downloadTrack(track);
-    }
+    if (item.dataset.addTo) addTrackToPlaylist(item.dataset.addTo, track);
+    else if (item.dataset.newPlaylist) promptNewPlaylist(track);
+    else if (item.dataset.similar) openSimilar(track);
+    else if (item.dataset.deleteDisk) deleteTrack(track.id);
+    else if (item.dataset.removeFromPlaylist || item.dataset.removeFrom) removeFromPlaylist(track, item.dataset.removeFrom);
+    else if (item.dataset.downloadTrack) downloadTrack(track);
   });
 
   $(".main").addEventListener("scroll", () => {
@@ -4525,7 +4492,11 @@ function bindEvents() {
   // Android усыпляет AudioContext, пока страница в фоне: возвращаемся — будим,
   // иначе после разблокировки экрана звук на время пропадает или щёлкает.
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) resumeAudioGraph();
+    if (document.hidden) stopVisuals();
+    else {
+      resumeAudioGraph();
+      if (state.playing) startVisuals();
+    }
   });
 
   $("#import-form").addEventListener("submit", submitImport);
@@ -4544,7 +4515,7 @@ function bindEvents() {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
 
     if (event.code === "Space") {
-      if (event.target.closest("#fs-profile, #expand")) return;
+      if (event.target.closest("#fs-profile, #expand, [data-more]")) return;
       event.preventDefault();
       if (!audio.src) playAll();
       else if (audio.paused) audio.play();
@@ -4665,8 +4636,8 @@ function setupAndroid() {
   android.events.addEventListener("downloads", () => loadJobs(true));
   android.events.addEventListener("youtube-session", async ({ detail }) => {
     if (!detail.reload) return;
-    await Promise.all([loadLibrary(true), loadPlaylists()]);
     mySound.refresh(detail.connected && !detail.syncing);
+    await Promise.allSettled([loadLibrary(true), loadPlaylists()]);
   });
   android.events.addEventListener("player", ({ detail }) => showNativePlayer(detail));
   android.events.addEventListener("position", ({ detail }) => {
@@ -4695,7 +4666,7 @@ function setupAndroid() {
   android.events.addEventListener("error", ({ detail }) => showToast(detail));
   api("/api/android/ready").then(({ url: sharedLink, player, tab, preferences }) => {
     if (!localStorage.getItem("melodown.lang") && preferences?.language) setLanguage(preferences.language);
-    if (!localStorage.getItem("melodown.theme") && preferences?.theme) {
+    if (!localStorage.getItem("melodown.appearance") && !localStorage.getItem("melodown.theme") && preferences?.theme) {
       state.theme = preferences.theme;
       applyTheme();
     }
@@ -4868,4 +4839,5 @@ function init() {
   if (!android) setInterval(checkForUpdates, UPDATE_CHECK_MS);
 }
 
+const appearance = android ? setupAppearance() : null;
 init();

@@ -35,7 +35,6 @@ internal fun SoundTrack.domain() = Track(
     thumbnailPath = artwork,
 )
 
-/** Online recommendations use YouTube Music. */
 internal val SoundTrack.isYoutube: Boolean get() = key.startsWith(TrackIds.YOUTUBE_PREFIX)
 
 internal enum class Change { FEED, RERANK, NETWORK, EMPTY }
@@ -168,13 +167,13 @@ internal class SoundRepository @Inject constructor(
             val valid = links.mapTo(mutableSetOf()) { it.candidate }
             events.forEach { valid.add(it.key) }
             ratings.forEach { valid.add(it.key) }
-            items.addAll(dao.online().filter { it.isYoutube && it.key in valid })
+            items.addAll(dao.online().filter { it.key in valid && (it.isYoutube || it.key.startsWith(TrackIds.SOUNDCLOUD_PREFIX)) })
         }
         // Local entries come last and replace matching online versions by canonical ID.
         db.trackDao().findDownloaded()
             .filter { it.localFilePath?.let(::File)?.isFile == true }
             .map { it.toDomain().soundTrack() }
-            .filter { it.isYoutube || it.key in audio }
+            .filter { it.isYoutube || it.key.startsWith(TrackIds.SOUNDCLOUD_PREFIX) || it.key in audio }
             .mapTo(items) { it }
         val followed = subscriptions.all()
         val followedArtists = buildSet {
@@ -189,6 +188,47 @@ internal class SoundRepository @Inject constructor(
             followedArtists = followedArtists,
             likedArtists = imported.likes.mapTo(mutableSetOf()) { it.artist },
         )
+    }
+
+    // Keep the exact order shown by "Show similar" even as background audio analysis finishes.
+    private data class SimilarPage(val time: Long, val tracks: List<SoundTrack>)
+    private val similarPages = android.util.LruCache<String, SimilarPage>(24)
+
+    suspend fun similar(seed: SoundTrack, refresh: Boolean = false): List<SoundTrack> = withContext(Dispatchers.IO) {
+        val network = allowed
+        val cacheKey = "${online.sessionGeneration}:$network:${seed.key}"
+        val now = android.os.SystemClock.elapsedRealtime()
+        val cached = similarPages.get(cacheKey)?.takeIf { !refresh && now - it.time < 300_000 }
+        val original = if (seed.online) seed.domain() else local(seed.key) ?: return@withContext emptyList()
+        val candidates = cached?.tracks ?: run {
+            val remote = if (network) withTimeoutOrNull(15_000) {
+                online.similar(original, refresh).map { row ->
+                    SoundTrack(row.getString("soundKey"), row.getString("id"), row.getString("title"),
+                        row.optString("artist"), (row.optDouble("duration", 0.0) * 1000).toLong(),
+                        row.getString("source_url"), row.optString("thumbnail").ifBlank { null })
+                }
+            }.orEmpty() else emptyList()
+            val audio = dao.audioIndex()
+            val downloaded = db.trackDao().findDownloaded().filter { it.id != seed.key }
+            val nearest = downloaded.filter { seed.key in audio && it.id in audio }
+                .sortedByDescending { audio.similarity(seed.key, it.id) }.take(10)
+            val local = nearest + downloaded.filter { it.artist.equals(original.artist, true) }
+            (local.map { it.toDomain().soundTrack() } + remote)
+                .filterNot { it.key == seed.key }.distinctBy { it.key }
+        }
+        val hidden = dao.ratings().filter { it.rating == -1 }.mapTo(hashSetOf()) { it.key }
+        val copies = candidates.map { it.key }.chunked(500).flatMap { db.trackDao().findByIds(it) }
+            .filter { !it.isDeleted && it.localFilePath?.let(::File)?.isFile == true }.associateBy { it.id }
+        val allowOnline = allowed
+        val results = candidates.asSequence().filterNot { it.key in hidden }.mapNotNull { item ->
+            copies[item.key]?.toDomain()?.soundTrack() ?: item.takeIf { it.online && allowOnline }
+        }.take(20).toList()
+        ensureActive()
+        if (cached == null && results.isNotEmpty() && network == allowed) {
+            similarPages.put(cacheKey, SimilarPage(now, results))
+        }
+        results.filter { it.online }.forEach(online::restore)
+        results
     }
 
     /** One lookup at a time. Never hold the Room transaction during a provider request. */

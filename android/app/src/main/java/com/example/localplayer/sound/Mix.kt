@@ -301,6 +301,9 @@ internal class Mix(
         sections = linkedMapOf(
             "recent" to recentTracks,
             "personal" to ranked.take(30),
+            "onRepeat" to ranked.filter { (positive[it.key] ?: 0.0) >= 5 && !isSkippedRecently(it.key) }
+                .sortedByDescending { positive[it.key] }.take(30),
+            "artists" to discoverRanked.filter { staticKnownFactor(it) > 0 }.take(30),
             "discover" to discoverRanked.take(30),
             "liked" to likedTracks,
             "again" to againTracks,

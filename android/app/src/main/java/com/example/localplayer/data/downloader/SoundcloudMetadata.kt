@@ -247,7 +247,7 @@ internal object SoundcloudJson {
                 ?: clean(publisher?.artist)
                 ?: clean(artist),
             durationMs = duration ?: 0L,
-            thumbnail = clean(artworkUrl),
+            thumbnail = clean(artworkUrl) ?: clean(user?.avatarUrl),
         )
     }
 
@@ -273,7 +273,10 @@ internal object SoundcloudJson {
     )
 
     @Serializable
-    private data class User(val username: String? = null)
+    private data class User(
+        val username: String? = null,
+        @SerialName("avatar_url") val avatarUrl: String? = null,
+    )
 
     @Serializable
     private data class Publisher(val artist: String? = null)

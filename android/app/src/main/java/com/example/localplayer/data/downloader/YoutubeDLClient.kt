@@ -182,7 +182,8 @@ class YoutubeDLClient @Inject constructor(
         durationMs = ((duration ?: 0.0) * 1000.0).toLong(),
         // В плоском списке SoundCloud отдаёт permalink в `url`, а `webpage_url` нет.
         webpageUrl = webpageUrl ?: url,
-        thumbnail = thumbnail,
+        thumbnail = thumbnail?.takeIf { it.startsWith("https://") }
+            ?: thumbnails.orEmpty().lastOrNull { it?.url?.startsWith("https://") == true }?.url,
     )
 
     /** Один и тот же трек из плоского и полного прохода склеиваем по ссылке. */
@@ -203,7 +204,11 @@ class YoutubeDLClient @Inject constructor(
         /** В плоском списке вместо `webpage_url` приходит `url`. */
         val url: String? = null,
         val thumbnail: String? = null,
+        val thumbnails: List<Thumbnail?>? = null,
     )
+
+    @Serializable
+    private data class Thumbnail(val url: String? = null)
 
     /**
      * Скачивает лучший аудиопоток и конвертирует в m4a с вшитыми метаданными и обложкой.

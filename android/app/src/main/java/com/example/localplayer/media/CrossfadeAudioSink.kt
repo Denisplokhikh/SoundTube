@@ -39,6 +39,7 @@ internal class CrossfadeAudioSink(
     private var pendingConfiguration: Configuration? = null
     private val tail = ArrayDeque<Chunk>()
     private val ready = ArrayDeque<Chunk>()
+    private var directWritePending = false
     private var tailBytes = 0
     private var readyBytes = 0
     private var mixFrames = 0
@@ -75,6 +76,10 @@ internal class CrossfadeAudioSink(
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        // After a partial direct write Media3 requires the exact decoder buffer again.
+        // Queue updates and user settings may enable crossfade between retries.
+        if (directWritePending) return writeDirect(buffer, presentationTimeUs, encodedAccessUnitCount)
+
         val drained = drainReady()
         if (drained) pendingConfiguration?.let { applyConfiguration(it) }
         val config = checkNotNull(configuration)
@@ -101,7 +106,7 @@ internal class CrossfadeAudioSink(
         if (fadeBytes == 0 && mixFrames == 0) {
             releaseTail()
             if (!drainReady()) return false
-            return super.handleBuffer(buffer, presentationTimeUs - overlapUs, encodedAccessUnitCount)
+            return writeDirect(buffer, presentationTimeUs, encodedAccessUnitCount)
         }
 
         var timeUs = presentationTimeUs
@@ -115,6 +120,12 @@ internal class CrossfadeAudioSink(
         }
         drainReady()
         return true
+    }
+
+    private fun writeDirect(buffer: ByteBuffer, timeUs: Long, accessUnits: Int): Boolean {
+        val consumed = super.handleBuffer(buffer, timeUs - overlapUs, accessUnits)
+        directWritePending = !consumed
+        return consumed
     }
 
     private fun mix(incoming: ByteBuffer, incomingTimeUs: Long, config: Configuration): Long {
@@ -218,6 +229,7 @@ internal class CrossfadeAudioSink(
     override fun hasPendingData(): Boolean = ready.isNotEmpty() || tail.isNotEmpty() || super.hasPendingData()
 
     override fun flush() {
+        directWritePending = false
         tail.clear()
         ready.clear()
         tailBytes = 0

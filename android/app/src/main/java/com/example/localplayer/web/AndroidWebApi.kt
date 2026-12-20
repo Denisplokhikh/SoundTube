@@ -142,8 +142,11 @@ internal class AndroidWebApi @Inject constructor(
             "artists" -> withContext(Dispatchers.IO) {
                 if (id == null) online.artists(uri.getQueryParameter("q").orEmpty(), uri.getQueryParameter("video"))
                 else if (parts.getOrNull(3) == "portrait") online.portrait(id)
+                else if (parts.getOrNull(3) == "songs") online.popularSongs(id)
                 else online.artist(id)
             }
+            "catalogs" -> withContext(Dispatchers.IO) { online.catalog(requireNotNull(id)) }
+            "sets" -> withContext(Dispatchers.IO) { online.artistPlaylist(requireNotNull(id)) }
             "albums" -> withContext(Dispatchers.IO) { online.album(requireNotNull(id)) }
             "history" -> {
                 require(method == "DELETE")
@@ -300,9 +303,13 @@ internal class AndroidWebApi @Inject constructor(
                     section == "tracks" && method == "POST" -> {
                         val paths = body.getJSONArray("paths")
                         for (index in 0 until paths.length()) {
-                            val key = paths.getString(index)
+                            val path = paths.getString(index)
+                            val remote = if (path.startsWith("online:")) requireNotNull(sound.lookup(path)) else null
+                            val key = remote?.key ?: path
+                            if (remote != null) sound.dao.save(listOf(remote))
                             val added = playlists.findCrossRef(id, key)?.isDeleted != false
-                            if (library.addToPlaylist(id, key) && added) {
+                            check(library.addToPlaylist(id, key)) { "Track not found" }
+                            if (added) {
                                 sound.dao.log(Listen(key, now, 0, 2))
                             }
                         }
@@ -338,14 +345,24 @@ internal class AndroidWebApi @Inject constructor(
 
     private suspend fun playlistDetail(id: String, includeTracks: Boolean = true): JSONObject {
         val playlist = requireNotNull(playlists.findById(id))
-        val rows = playlists.findEntries(id)
-        val entries = rows.map { it.track }.filter { it.localFilePath != null }.map(::libraryEntry)
-        return JSONObject().put("id", id).put("name", playlist.name).put("track_count", rows.size)
-            .put("system", id.startsWith("sys:"))
-            .put("cover_path", rows.firstOrNull { it.track.thumbnailPath != null }?.track?.id)
-            .put("covers", JSONArray(rows.take(4).map { "/api/artwork?path=${Uri.encode(it.track.id)}&v=2" }))
-            .apply {
-                if (includeTracks) put("entries", JSONArray(entries)).put("missing", rows.size - entries.size)
+        // Playlist links use the same key before and after download. Never queue a file just to save a song.
+        val local = playlists.findEntries(id).associate { it.track.id to it.track }
+        val remote = sound.dao.playlistTracks(id).associateBy { it.key }
+        val keys = playlists.findTrackIds(id).filter { it in local || it in remote }
+        val covers = keys.asSequence().mapNotNull { key ->
+            if (local[key]?.localFilePath != null) "/api/artwork?path=${Uri.encode(key)}&v=2"
+            else remote[key]?.artwork
+        }.take(4).toList()
+        return JSONObject().put("id", id).put("name", playlist.name).put("track_count", keys.size)
+            .put("system", id.startsWith("sys:")).put("track_keys", JSONArray(keys))
+            .put("covers", JSONArray(covers)).apply {
+                if (includeTracks) {
+                    val entries = keys.mapNotNull { key ->
+                        local[key]?.takeIf { it.localFilePath != null }?.let(::libraryEntry)
+                            ?: remote[key]?.let(::soundRow)
+                    }
+                    put("entries", JSONArray(entries)).put("missing", keys.size - entries.size)
+                }
             }
     }
 
@@ -392,22 +409,17 @@ internal class AndroidWebApi @Inject constructor(
         .put("lines", JSONArray(result.lines.map { JSONObject().put("time", it.timeMs / 1000.0).put("text", it.text) }))
 
     private suspend fun similar(id: String, refresh: Boolean): JSONObject = withContext(Dispatchers.IO) {
-        val original = track(id)
-        val candidates = online.similar(original, refresh)
-        val audio = sound.dao.audioIndex()
-        val downloaded = tracks.findDownloaded().filter { it.id != id }
-        val nearest = downloaded.filter { it.id in audio && id in audio }
-            .sortedByDescending { audio.similarity(id, it.id) }.take(10)
-        val local = (nearest + downloaded.filter { it.artist.equals(original.artist, true) }).distinctBy { it.id }
-        val items = local.map { row ->
-            JSONObject().put("title", row.title).put("artist", row.artist)
-                .put("in_library", true).put("path", row.id).put("track", libraryEntry(row))
-        } + candidates.map { candidate ->
-            JSONObject().put("title", candidate.optString("title")).put("artist", candidate.optString("artist"))
-                .put("in_library", false).put("track", candidate)
+        val original = requireNotNull(sound.lookup(id))
+        val page = sound.similar(original, refresh)
+        val local = tracks.findByIds(page.filterNot { it.online }.map { it.key }).associateBy { it.id }
+        val items = page.mapNotNull { item ->
+            val row = if (item.online) soundRow(item).put("url", item.url)
+                else libraryEntry(local[item.key] ?: return@mapNotNull null)
+            JSONObject().put("title", item.title).put("artist", item.artist)
+                .put("in_library", !item.online).put("path", row.opt("relative_path")).put("track", row)
         }
         JSONObject().put("title", original.title).put("artist", original.artist)
-            .put("items", JSONArray(items.take(20))).put("online_status", "complete")
+            .put("items", JSONArray(items)).put("online_status", "complete")
     }
 
     private fun soundRow(item: SoundTrack): JSONObject {
@@ -452,7 +464,10 @@ internal class AndroidWebApi @Inject constructor(
                         else sound.mix().next(1, sound.mode, emptyList(), null).firstOrNull()
                     if (seed == null) return@withContext null
                     val playable = if (seed.online) sound.local(seed.key)?.soundTrack() ?: seed else seed
-                    sound.media(playable, online)?.forRadio(UUID.randomUUID().toString(), playable.key)
+                    sound.media(playable, online)?.forRadio(
+                        UUID.randomUUID().toString(), playable.key,
+                        similarSeed = selection.isNotBlank() && body.optBoolean("similar"),
+                    )
                 } ?: return false
                 if (request != playRequest) return false
                 player.playMediaItems(listOf(first))
@@ -516,7 +531,12 @@ internal class AndroidWebApi @Inject constructor(
             .put("queue", JSONArray(state.queue.map { item ->
                 JSONObject().put("id", item.trackId).put("title", item.title)
                     .put("artist", item.artist).put("duration", item.durationMs / 1000.0)
-                    .apply { if (item.trackId.startsWith("online:")) put("thumbnail", item.artworkUri) }
+                    .apply {
+                        if (item.trackId.startsWith("online:")) {
+                            put("thumbnail", item.artworkUri).put("source_url", item.sourceUrl)
+                            put("soundKey", item.soundKey)
+                        }
+                    }
             }))
     }
 

@@ -2,10 +2,15 @@
 window.mySound = (() => {
   const labels = {
     queue: ["Очередь", "Queue"],
+    playlists: ["В плейлист", "Save to playlist"],
+    remove: ["Убрать из", "Remove from"],
+    needsFile: ["Доступно после скачивания", "Available after download"],
     home: ["Главная", "Home"], title: ["Мой звук", "My Sound"], start: ["Слушать", "Listen"], pause: ["Пауза", "Pause"],
     resume: ["Продолжить", "Resume"], seed: ["Запустить Мой звук", "Start My Sound"],
     FAMILIAR: ["Больше знакомого", "More familiar"], BALANCED: ["Баланс", "Balanced"], NEW: ["Больше нового", "More new"],
     recent: ["Недавно слушали", "Recently played"], personal: ["Специально для вас", "Made for you"],
+    onRepeat: ["На повторе", "On repeat"], artists: ["Ещё от любимых исполнителей", "More from your artists"],
+    soundcloud: ["Для вас в SoundCloud", "SoundCloud picks"],
     discover: ["Музыкальные открытия", "Discover"], liked: ["Понравившиеся", "Liked songs"], again: ["Снова в эфире", "Back on air"],
     like: ["В «Понравившиеся»", "Like"], unlike: ["Убрать из «Понравившихся»", "Unlike"],
     likedHint: ["Откройте меню «⋯» у трека и выберите «В понравившиеся».", "Open the song’s ⋯ menu and choose Like."],
@@ -40,11 +45,14 @@ window.mySound = (() => {
     trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
     similar: "M5 6h4l6 12h5m-3-3 3 3-3 3M5 18h4l1-2m4-8 1-2h5m-3-3 3 3-3 3",
     export: "M13 4h7v7M20 4 10 14M10 5H4v15h15v-6",
-    more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
   };
   function icon(name, filled = false) {
+    if (name === "moreVertical") return `<svg class="filled" aria-hidden="true" viewBox="0 0 24 24">
+      <circle cx="12" cy="5" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="19" r="2.4"/></svg>`;
+    if (name === "more") return `<svg class="filled" aria-hidden="true" viewBox="0 0 24 24">
+      <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`;
     return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${filled ? "currentColor" : "none"}"
-      stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="${name === "more" ? 4 : 2}"><path d="${paths[name]}"/></svg>`;
+      stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="${paths[name]}"/></svg>`;
   }
 
   let data, detail, snapshot, timer, colorUrl;
@@ -61,19 +69,53 @@ window.mySound = (() => {
     return `<button type="button" class="${cls}" data-sound-action="${name}" data-id="${esc(id)}"
        aria-label="${text(label)}" title="${text(label)}">${contents}</button>`;
   }
-  function seedButton(track) {
-    return action("seed", track.id, "seed", icon("sound"), "sound-icon");
+  function moreButton(track) {
+    return `<button type="button" class="sound-icon" aria-haspopup="dialog" data-more="${esc(track.id)}"
+      aria-label="${esc(t("track.actionsAria", { title: track.title }))}">${icon("more")}</button>`;
+  }
+  function findTrack(id) {
+    for (const list of Object.values(data?.sections || {})) {
+      const item = list.find(track => track.id === id);
+      if (item) return item;
+    }
   }
   function feedback(track) {
     const id = track.id;
-    const like = rating(id) === 1 ? "unlike" : "like";
-    const hide = rating(id) === -1 ? "unhide" : "hide";
+    const score = rating(track.soundKey || id) || rating(id);
+    const like = score === 1 ? "unlike" : "like";
+    const hide = score === -1 ? "unhide" : "hide";
     return action(like, id, like, icon("heart") + text(like), "menu-item") +
       action(hide, id, hide, icon("hide") + text(hide), "menu-item");
   }
 
   function menu(track) {
-    return action("seed", track.id, "seed", icon("sound") + text("seed"), "menu-item") + artistProfiles.menu(track) + feedback(track);
+    const id = esc(track.id);
+    const local = Boolean(track.relative_path);
+    const choices = state.playlists.filter(p => !p.system && !p.id.startsWith("sys:")).map(p => {
+      const saved = p.track_keys?.includes(track.soundKey || track.id);
+      const attr = saved ? "data-remove-from" : "data-add-to";
+      const label = saved ? `${text("remove")} «${esc(p.name)}»` : esc(p.name);
+      return `<button class="menu-item" type="button" ${attr}="${esc(p.id)}">
+        ${icon(saved ? "remove" : "add")}${label}<span class="pl-count">${p.track_count}</span></button>`;
+    }).join("");
+    const download = local ? "track.downloaded" : "online.download";
+    const disabled = local ? "" : "disabled";
+    return `${action("seed", track.id, "seed", icon("sound") + text("seed"), "menu-item")}
+      ${artistProfiles.menu(track)}
+      <button type="button" class="menu-item" data-similar="${id}">${icon("similar")}${esc(t("menu.similar"))}</button>
+      ${feedback(track)}
+      <details class="menu-playlists">
+        <summary class="menu-item">${icon("playlist")}${text("playlists")}${icon("arrow")}</summary>
+        <button class="menu-item" type="button" data-new-playlist="1">${icon("add")}${esc(t("menu.newPlaylist"))}</button>
+        ${choices}
+      </details>
+      <div class="menu-sep"></div>
+      <button class="menu-item" type="button" data-download-track="${id}"
+        ${local || !track.source_url || savingOnline.has(track.id) ? "disabled" : ""}>
+        ${icon(local ? "saved" : "download")}${esc(t(download))}</button>
+      ${local ? "" : `<div class="menu-label">${text("needsFile")}</div>`}
+      <button class="menu-item" type="button" data-export-track="${id}" ${disabled}>${icon("export")}${esc(t("track.exportMusic"))}</button>
+      <button class="menu-item danger" type="button" data-delete-disk="${id}" ${disabled}>${icon("trash")}${esc(t("menu.deleteFromDisk"))}</button>`;
   }
 
   function controls() {
@@ -126,7 +168,7 @@ window.mySound = (() => {
     return `<div class="sound-card"><button type="button" data-song="${index}" data-group="${group}">
       <span class="sound-cover">${icon("sound")}<img src="${esc(artworkUrl(item))}" loading="lazy" alt="" onerror="this.remove()"></span>
       <strong>${esc(item.title)}</strong><small>${esc(item.artist || "")}</small></button>
-      ${action("options", item.id, "more", icon("more"), "sound-icon")}</div>`;
+      ${moreButton(item)}</div>`;
   }
 
   function render() {
@@ -147,7 +189,8 @@ window.mySound = (() => {
     $("#sound-wifi").checked = preferences.wifiOnly;
     const home = $("#sound-sections");
     const positions = new Map([...home.querySelectorAll(".sound-strip")].map(el => [el.id, el.scrollLeft]));
-    home.innerHTML = Object.entries(sections).filter(([, list]) => list.length).map(([key, list]) =>
+    const order = ["recent", "personal", "soundcloud", "onRepeat", "artists", "discover", "liked", "again"];
+    home.innerHTML = order.map(key => [key, sections[key] || []]).filter(([, list]) => list.length).map(([key, list]) =>
       `<section><button type="button" class="sound-heading" data-section="${key}">${text(key)}${icon("arrow")}</button>
         <div id="sound-${key}" class="sound-strip">${list.slice(0, 10).map((item, i) => card(item, key, i)).join("")}</div></section>`).join("");
     for (const [id, scroll] of positions) if (document.getElementById(id)) document.getElementById(id).scrollLeft = scroll;
@@ -162,6 +205,41 @@ window.mySound = (() => {
     $("#sound-home").hidden = true;
   }
 
+  // Keep provider requests independent of home rendering and playback updates.
+  let cloud = { key: "", rows: [] };
+  async function loadCloud(sections) {
+    const seeds = [...sections.liked.slice(0, 1), ...sections.recent, ...sections.personal];
+    const artists = [...new Set(seeds.map(track => track.artist?.trim())
+      .filter(name => name && name !== "Unknown artist" && name !== "SoundCloud"))].slice(0, 2);
+    const key = JSON.stringify(artists);
+    if (!artists.length || (cloud.key === key && Date.now() < cloud.expires)) return;
+    const request = cloud = { key, rows: [], expires: Date.now() + 900000 };
+    const groups = [];
+    // One yt-dlp process at a time. Show the first artist while the second loads.
+    for (const q of artists) {
+      const rows = await api(`/api/search?${new URLSearchParams({ source: "soundcloud", q })}`).catch(() => []);
+      if (cloud !== request || !data?.allowed) return;
+      groups.push(rows);
+      const unique = new Map();
+      const longest = Math.max(...groups.map(group => group.length));
+      for (let i = 0; i < longest; i++) {
+        for (const group of groups) {
+          const track = group[i];
+          if (track) unique.set(track.id, track);
+        }
+      }
+      request.rows = [...unique.values()];
+      showCloud();
+      render();
+    }
+    if (!request.rows.length) request.expires = Date.now() + 60000;
+  }
+
+  function showCloud() {
+    const soundcloud = data.allowed ? cloud.rows.filter(track => rating(track.id) !== -1) : [];
+    data.sections.soundcloud = soundcloud;
+  }
+
   function refresh(discover = false) {
     discoverPending = discoverPending || discover;
     const n = ++version;
@@ -171,7 +249,12 @@ window.mySound = (() => {
         const next = await api("/api/home");
         if (n !== version) return;
         data = next;
+        if (!next.allowed || !next.sections.personal.length) cloud = { key: "", rows: [] };
+        showCloud();
         render();
+        if (state.view === "sound" && data.allowed && (discoverPending || !cloud.key)) {
+          loadCloud(next.sections);
+        }
         if (discoverPending && state.view === "sound" && data.allowed) {
           discoverPending = false;
           post("/api/recommendations/refresh", {}).catch(() => {});
@@ -222,7 +305,7 @@ window.mySound = (() => {
     }
   }
 
-  async function start(id) {
+  async function start(id, similar = false) {
     if (starting) return;
     if (!id && !active() && data?.allowed && !data.sections.personal.length) {
       $("#search").focus();
@@ -230,13 +313,13 @@ window.mySound = (() => {
     }
     starting = true;
     try {
-      if (active() && (!id || id === snapshot.id)) {
+      if (!similar && active() && (!id || id === snapshot.id)) {
         if (!id) await android.command(snapshot.playing ? "pause" : "play");
         else if (!snapshot.playing) await android.command("play");
         return;
       }
       if (id && (state.view !== "sound" || artistProfiles.open)) switchView("sound");
-      unavailable = !await android.command("radio", id ? { id } : {});
+      unavailable = !await android.command("radio", id ? { id, similar } : {});
       if (unavailable) showToast(text(data?.allowed ? "none" : "local"));
       if (onlineQuery && !unavailable) back();
       render();
@@ -258,14 +341,8 @@ window.mySound = (() => {
     const dialog = $("#sound-dialog");
     closeTrackMenu();
     if (key === "hidden") return hidden();
-    if (key === "options") {
-      const track = trackById(id) || Object.values(data?.sections || {}).flat().find(item => item.id === id);
-      dialog.innerHTML = menu(track || { id });
-      dialog.showModal();
-      return;
-    }
     if (dialog.open) dialog.close();
-    if (key === "seed") return start(id);
+    if (key === "seed") return start(id, true);
     if (key === "clear" || key === "reset") {
       if (!confirm(text(key) + "? " + text(key === "reset" ? "resetWarning" : "confirm"))) return;
       await api(key === "clear" ? "/api/history" : "/api/recommendations/feedback", { method: "DELETE" });
@@ -431,6 +508,10 @@ window.mySound = (() => {
       await post("/api/preferences", target.id === "sound-wifi" ? { wifiOnly: target.checked } : { startPage: target.value });
       refresh(true);
     }));
+    android.events.addEventListener("youtube-session", ({ detail }) => {
+      if (!detail.connected) cloud = { key: "", rows: [] };
+      if (detail.reload && detail.count) unavailable = false;
+    });
     android.events.addEventListener("sound", ({ detail: change }) => {
       if (change === "EMPTY") unavailable = true;
       if (change === "NETWORK") unavailable = false;
@@ -445,5 +526,5 @@ window.mySound = (() => {
     renderQueue();
     controls();
   }
-  return { init, enter, refresh, translate, start, player, back, menu, feedback, seedButton, text, icon, get active() { return active(); } };
+  return { init, enter, refresh, translate, start, player, back, menu, findTrack, moreButton, text, icon, get active() { return active(); } };
 })();

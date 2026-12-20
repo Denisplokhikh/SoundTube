@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -149,15 +150,22 @@ internal class YouTubeLibrary @Inject constructor(
         val unique = mutableSetOf<String>()
         var complete = true
         var nextPreview = 1
-        suspend fun <T> attempt(block: suspend () -> T): T? = try {
-            currentCoroutineContext().ensureActive()
-            check(connected())
-            block()
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
+        suspend fun <T> attempt(block: suspend () -> T): T? {
+            // Keep the published preview while retrying only the failed request.
+            for (pause in listOf(0L, 800L, 2400L)) {
+                delay(pause)
+                currentCoroutineContext().ensureActive()
+                if (!connected()) return null
+                try {
+                    return block()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    continue
+                }
+            }
             complete = false
-            null
+            return null
         }
         suspend fun load(id: String, name: String) {
             val tracks = linkedMapOf<String, SoundTrack>()

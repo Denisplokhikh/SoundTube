@@ -38,6 +38,9 @@ interface PlaylistDao {
     )
     fun observeSummaries(): Flow<List<PlaylistSummaryRow>>
 
+    @Query("SELECT title FROM sound_tracks WHERE `key` = :trackId AND mediaId LIKE 'online:%'")
+    suspend fun onlineTitle(trackId: String): String?
+
     @Query("SELECT * FROM playlists WHERE isDeleted = 0 AND id = :id")
     suspend fun findById(id: String): PlaylistEntity?
 

@@ -146,9 +146,219 @@ def exercise(page):
     assert not errors, errors
 
 
+def exercise_home(page):
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.set_default_timeout(4000)
+    page.route("**/*", serve_asset)
+    page.goto("https://appassets.androidplatform.net/")
+    page.evaluate("""() => {
+        const song = {id:"online:youtube:1", title:"Echo", artist:"June"};
+        const set = {id:"PL1", name:"Live", playlist:true};
+        const album = {id:"AL1", name:"Studio"};
+        const sections = {personal:[], recent:[], liked:[], again:[], discover:[]};
+        android.request = async path => {
+            if (path === "/api/home") return {sections:structuredClone(sections), ratings:{},
+                allowed:true, preferences:{mix:"BALANCED", startPage:"sound"}};
+            if (path.startsWith("/api/library")) return {entries:[], total_size:0};
+            if (path.startsWith("/api/search?")) return [{...song, id:"online:soundcloud:2"}];
+            if (path === "/api/artists/A") return {id:"A", name:"June", tracks:[song], albums:[album]};
+            if (path === "/api/artists/A/songs") return [song,{...song,id:"online:youtube:3",title:"More"}];
+            if (path === "/api/catalogs/A") return [album, set];
+            if (path === "/api/sets/PL1") return {...set, tracks:[song]};
+            return [];
+        };
+        window.finishImport = () => {
+            sections.personal = sections.liked = [song];
+            android.events.dispatchEvent(new CustomEvent("youtube-session",
+                {detail:{connected:true,reload:true,count:1,syncing:false}}));
+        };
+        setLanguage("ru");
+        switchView("sound");
+    }""")
+    button = page.locator("#yt-welcome .primary")
+    button.wait_for()
+    assert button.evaluate("""b => getComputedStyle(b).backgroundColor === "rgb(255, 255, 255)"
+        && getComputedStyle(b).color === "rgb(23, 23, 46)" && b.scrollWidth <= b.clientWidth""")
+    page.evaluate("finishImport()")
+    page.locator("#sound-soundcloud .sound-card").wait_for()
+    assert not button.is_visible()
+    page.evaluate("""() => {
+        const b=document.createElement("button");
+        b.dataset.artist="A";
+        document.body.append(b);
+        b.click();
+    }""")
+    page.locator(".artist-section [data-all-songs] svg").tap()
+    page.locator("#view-artist .online-row").nth(1).wait_for()
+    page.locator("[data-artist-back]").click()
+    page.locator(".artist-section [data-catalog] svg").tap()
+    page.locator("[data-set]").click()
+    page.locator("#view-artist .online-row").wait_for()
+    page.locator("[data-artist-back]").click()
+    assert page.locator("[data-set]").is_visible()
+    assert not errors, errors
+
+
+def exercise_appearance(page):
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.route("**/*", serve_asset)
+    page.goto("https://appassets.androidplatform.net/")
+    page.evaluate("switchView('settings')")
+    assert page.locator("#appearance").evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert page.locator("#appearance .theme-picker, #look-style, #look-glow").count() == 0
+    assert page.locator("#color-presets button").count() == 14
+    page.locator("#color-presets button").first.tap()
+    assert page.evaluate("document.documentElement.style.getPropertyValue('--bg')") == "#000000"
+    page.locator("[data-color=secondary]").tap()
+    page.locator("#color-hue").fill("0")
+    page.locator("#color-field").tap(position={"x": 200, "y": 15})
+    picked = page.locator("#color-hex").input_value()
+    assert picked.startswith("#e") and picked[3:5] == picked[5:]
+    page.reload()
+    page.evaluate("switchView('settings')")
+    page.locator("[data-color=secondary]").tap()
+    assert page.locator("#color-hex").input_value() == picked
+    page.locator("#color-hex").fill("#ffffff")
+    assert page.evaluate("document.documentElement.style.getPropertyValue('--accent')") == "#ffffff"
+    page.locator("[data-color=primary]").tap()
+    page.locator("#color-hex").fill("#ffffff")
+    assert page.evaluate("document.documentElement.style.getPropertyValue('--accent-ink')") == "#ffffff"
+    page.locator("#color-reset").tap()
+    assert page.locator("#color-hex").input_value() == "#0b0c0b"
+    assert not errors, errors
+
+
+def exercise_track_menus(page):
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.set_default_timeout(4500)
+    page.route("**/*", serve_asset)
+    page.goto("https://appassets.androidplatform.net/")
+    page.evaluate("""() => {
+        const local = {id:"yt:local", relative_path:"yt:local", title:"Arlekin", artist:"June", duration:130};
+        const cloud = {id:"online:soundcloud:42", source_id:"42", title:"Arlekin 40 000 — oblivion",
+            artist:"Kabel_Naruzhniy", duration:82, soundKey:"sc:kabel/track", source:"soundcloud",
+            source_url:"https://soundcloud.com/kabel/track"};
+        const list = {id:"road", name:"Road trip", track_keys:[], track_count:0};
+        const likes = {id:"sys:liked", name:"Likes", system:true, entries:[cloud], track_count:1};
+        window.changes = [];
+        android.request = async (path, opts = {}) => {
+            if (path === "/api/home") return {sections:{personal:[cloud], recent:[], liked:[cloud]},
+                ratings:{[cloud.id]:1}, allowed:true, preferences:{mix:"BALANCED", startPage:"sound"}};
+            if (path.startsWith("/api/library")) return {entries:[local], total_size:0};
+            if (path.startsWith("/api/search?")) return path.includes("soundcloud") ? [cloud] :
+                [{...cloud, id:"online:youtube:5", soundKey:"yt:5", source:"youtube", title:"Arlekin"}];
+            if (path === "/api/playlists") return [likes,list];
+            if (path === "/api/playlists/sys%3Aliked") return likes;
+            if (path.startsWith("/api/playlists/road/tracks")) {
+                changes.push([path,opts.method,opts.body]);
+                list.track_keys = opts.method === "POST" ? [cloud.soundKey] : [];
+                list.track_count = list.track_keys.length;
+                return list;
+            }
+            if (path.startsWith("/api/similar?")) {
+                window.seedPath = new URL(path,location.href).searchParams.get("path");
+                return {items:[{track:cloud}]};
+            }
+            return [];
+        };
+        window.cloud = cloud;
+        setLanguage("ru");
+        switchView("sound");
+        return Promise.all([loadPlaylists(), loadLibrary()]);
+    }""")
+    def check_menu(selector, local=False):
+        page.locator(selector).first.tap()
+        sheet = page.locator(".menu-sheet")
+        sheet.wait_for()
+        assert sheet.locator("[data-download-track]").is_enabled() != local
+        assert sheet.locator("[data-export-track]").is_enabled() == local
+        assert sheet.locator("[data-delete-disk]").is_enabled() == local
+        assert sheet.locator("[data-similar], [data-profile-track], [data-sound-action], summary").count() == 6
+        assert sheet.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert not errors, errors
+
+    check_menu("#sound-personal [data-more]")
+    assert page.evaluate("dismissTrackMenu()")
+    page.locator("#search").fill("arlekin")
+    page.locator("#search-soundcloud [data-more]").wait_for()
+    assert not page.locator("#online-results [data-save], #online-results [data-sound-action]").count()
+    for group in ["library", "youtube", "soundcloud"]:
+        check_menu(f"#search-{group} [data-more]", local=group == "library")
+        assert page.evaluate("!state.currentId")
+        if group != "soundcloud":
+            page.evaluate("dismissTrackMenu()")
+    page.locator(".menu-playlists summary").tap()
+    page.locator("[data-add-to='road']").tap()
+    assert page.evaluate("JSON.parse(changes[0][2]).paths[0] === cloud.id")
+    page.evaluate("openPlaylist('sys:liked')")
+    check_menu("#track-list [data-more]")
+    page.locator(".menu-playlists summary").tap()
+    page.locator("[data-remove-from='road']").tap()
+    assert page.evaluate("changes[1][1] === 'DELETE' && changes[1][0].endsWith('path=sc%3Akabel%2Ftrack')")
+    page.evaluate("switchView('offline')")
+    check_menu("#track-list [data-more]", local=True)
+    page.evaluate("""() => {
+        dismissTrackMenu();
+        state.queue = [cloud];
+        state.currentId = cloud.id;
+        document.documentElement.classList.add("has-track");
+        setFullscreen(true);
+    }""")
+    page.wait_for_function("!document.querySelector('.player-moving')")
+    for width, height in [(360, 720), (320, 568), (720, 360)]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.evaluate("""() => {
+            cloud.title = "ОченьДлинноеНазваниеБезПробелов".repeat(5);
+            updateNowPlaying(cloud);
+        }""")
+        assert page.evaluate("""() => {
+            const box = s => document.querySelector(s).getBoundingClientRect();
+            const more = box("#fs-more"), title = box("#fs-title");
+            const heading = document.querySelector("#fs-title"), style = getComputedStyle(heading);
+            if (style.whiteSpace !== "nowrap" || style.textOverflow !== "ellipsis" ||
+                style.overflow !== "hidden" || heading.scrollWidth <= heading.clientWidth ||
+                title.height > parseFloat(style.lineHeight) + 1) return false;
+            const dots = [...document.querySelectorAll("#fs-more circle")].map(dot => dot.getBoundingClientRect());
+            return dots.length === 3 && dots.every(dot => dot.left === dots[0].left && dot.width > 4) &&
+                dots[0].bottom < dots[1].top && dots[1].bottom < dots[2].top &&
+                more.width >= 48 && more.height >= 48 && more.right <= innerWidth &&
+                title.right <= more.left && title.bottom <= box("#fs-artist").top &&
+                Math.abs(more.top + more.height/2 - title.top - title.height/2) <= 1 &&
+                box(".fs-pills").bottom <= innerHeight;
+        }"""), (width, height)
+    page.set_viewport_size({"width":360,"height":720})
+    check_menu("#fs-more")
+    assert page.locator(".menu-meta strong").evaluate("""el => el.textContent === cloud.title &&
+        el.clientHeight >= el.scrollHeight && el.clientWidth >= el.scrollWidth""")
+    page.locator(".menu-sheet [data-similar]").tap()
+    page.locator("#similar-list [data-more]").wait_for()
+    assert page.evaluate("seedPath === cloud.id && !state.fullscreen")
+    check_menu("#similar-list [data-more]")
+    page.evaluate("""() => {
+        window.commands = [];
+        android.command = async (name, body) => { commands.push([name, body]); return true; };
+        mySound.player({id:cloud.id, radio:true, playing:true, queue:[cloud], index:0});
+    }""")
+    page.locator(".menu-sheet [data-sound-action=seed]").tap()
+    page.wait_for_function("commands.length === 1")
+    assert page.evaluate("commands[0][0] === 'radio' && commands[0][1].similar && commands[0][1].id === cloud.id")
+    page.evaluate("mySound.start()")
+    assert page.evaluate("commands[1][0] === 'pause'")
+    assert not errors, errors
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=which("chromium"))
         exercise(browser.new_page(viewport={"width": 360, "height": 720},
                                   has_touch=True, is_mobile=True))
+        exercise_appearance(browser.new_page(viewport={"width": 320, "height": 568},
+                                             has_touch=True, is_mobile=True))
+        exercise_home(browser.new_page(viewport={"width": 360, "height": 720},
+                                       has_touch=True, is_mobile=True))
+        exercise_track_menus(browser.new_page(viewport={"width": 360, "height": 720},
+                                              has_touch=True, is_mobile=True))
         browser.close()
